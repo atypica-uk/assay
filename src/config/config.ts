@@ -1,0 +1,147 @@
+import { readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { parse as parseYaml } from "yaml";
+import { z } from "zod";
+import { AssayError } from "../errors.js";
+import { formatIssues } from "../zodError.js";
+
+const envName = z
+  .string()
+  .regex(/^[A-Z][A-Z0-9_]*$/, "must be an environment variable name");
+
+const httpUrl = z
+  .url()
+  .refine(
+    (value) => value.startsWith("https://") || value.startsWith("http://"),
+    "must use http or https",
+  );
+
+const modelSchema = z.strictObject({
+  provider: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z0-9][a-z0-9._-]*$/, "must be a provider id"),
+  model: z.string().min(1).max(200),
+  variant: z.string().min(1).max(100).optional(),
+});
+
+const providerSchema = z.strictObject({
+  baseUrl: httpUrl.optional(),
+  apiKeyEnv: envName.optional(),
+  includeUsage: z.boolean().optional(),
+});
+
+/** Defaults and hard bounds for one review run. */
+export const limitsSchema = z.strictObject({
+  maxFiles: z.number().int().min(1).max(5_000).default(200),
+  maxDiffBytes: z.number().int().min(1).max(20_000_000).default(1_000_000),
+  maxTurns: z.number().int().min(1).max(1_000).default(80),
+  maxTokens: z.number().int().min(1).max(10_000_000).default(500_000),
+  maxCostUsd: z.number().min(0).max(1_000).default(5),
+  timeoutMs: z.number().int().min(1_000).max(86_400_000).default(900_000),
+});
+
+const reviewSchema = z.strictObject({
+  criteria: z.array(z.string().min(1).max(120)).min(1).max(20).optional(),
+  maxFindings: z.number().int().min(1).max(200).default(50),
+});
+
+const githubSchema = z.strictObject({
+  apiUrl: httpUrl.default("https://api.github.com"),
+  tokenEnv: envName.default("GITHUB_TOKEN"),
+});
+
+const pathsSchema = z.strictObject({
+  workspace: z.string().min(1).max(4096).default("."),
+});
+
+/** The strict Assay configuration schema. */
+export const assayConfigSchema = z.strictObject({
+  version: z.literal(1),
+  model: modelSchema,
+  provider: providerSchema.optional(),
+  review: z.prefault(reviewSchema, {}),
+  limits: z.prefault(limitsSchema, {}),
+  github: z.prefault(githubSchema, {}),
+  paths: z.prefault(pathsSchema, {}),
+});
+
+/** A validated Assay configuration with defaults applied. */
+export type AssayConfig = z.infer<typeof assayConfigSchema>;
+/** The effective review limits. */
+export type AssayLimits = z.infer<typeof limitsSchema>;
+
+/** A validated configuration and the absolute paths resolved from its location. */
+export interface LoadedConfig {
+  path: string;
+  directory: string;
+  workspace: string;
+  config: AssayConfig;
+}
+
+function invalid(message: string, details?: unknown, cause?: unknown): never {
+  throw new AssayError({ code: "CONFIG_INVALID", message, details, cause });
+}
+
+function parseConfigFile(file: string, text: string): unknown {
+  const extension = path.extname(file).toLowerCase();
+  if (extension === ".yaml" || extension === ".yml") {
+    try {
+      return parseYaml(text);
+    } catch (error) {
+      invalid(`Configuration is not valid YAML: ${file}`, undefined, error);
+    }
+  }
+  if (extension === ".json") {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch (error) {
+      invalid(`Configuration is not valid JSON: ${file}`, undefined, error);
+    }
+  }
+  invalid(`Configuration must be a .json, .yaml or .yml file: ${file}`);
+}
+
+/** Loads, parses and validates an Assay configuration file. */
+export function loadConfig(file: string, cwd: string = process.cwd()): LoadedConfig {
+  const configPath = path.resolve(cwd, file);
+  let text: string;
+  try {
+    text = readFileSync(configPath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new AssayError({
+        code: "CONFIG_MISSING",
+        message: `Configuration file not found: ${configPath}`,
+        cause: error,
+      });
+    }
+    invalid(`Configuration file could not be read: ${configPath}`, undefined, error);
+  }
+
+  const parsed = assayConfigSchema.safeParse(parseConfigFile(configPath, text));
+  if (!parsed.success) {
+    throw new AssayError({
+      code: "CONFIG_INVALID",
+      message: `Configuration is invalid: ${configPath}\n${formatIssues(parsed.error)
+        .map((line) => `  ${line}`)
+        .join("\n")}`,
+      details: formatIssues(parsed.error),
+    });
+  }
+
+  const directory = path.dirname(configPath);
+  const workspace = path.resolve(directory, parsed.data.paths.workspace);
+  let stats;
+  try {
+    stats = statSync(workspace);
+  } catch (error) {
+    invalid(`Configured workspace does not exist: ${workspace}`, undefined, error);
+  }
+  if (!stats.isDirectory()) {
+    invalid(`Configured workspace is not a directory: ${workspace}`);
+  }
+
+  return { path: configPath, directory, workspace, config: parsed.data };
+}

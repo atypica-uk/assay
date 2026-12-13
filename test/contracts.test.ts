@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import { REVIEW_PAYLOAD_EXAMPLE } from "../src/contracts/examples.js";
+import {
+  findingId,
+  parseReviewPayload,
+  partitionFindings,
+  reviewPayloadSchema,
+  type ReviewPayload,
+} from "../src/contracts/review.js";
+import { AssayError } from "../src/errors.js";
+
+function payload(): ReviewPayload {
+  return structuredClone(REVIEW_PAYLOAD_EXAMPLE) as ReviewPayload;
+}
+
+function invalid(input: unknown, pattern?: RegExp): AssayError {
+  try {
+    parseReviewPayload(input);
+  } catch (error) {
+    expect(error).toBeInstanceOf(AssayError);
+    expect((error as AssayError).code).toBe("CONTRACT_INVALID");
+    if (pattern) expect((error as AssayError).message).toMatch(pattern);
+    return error as AssayError;
+  }
+  throw new Error("expected the payload to be rejected");
+}
+
+describe("review contract", () => {
+  it("accepts the exported example", () => {
+    const parsed = parseReviewPayload(structuredClone(REVIEW_PAYLOAD_EXAMPLE));
+    expect(parsed.contractVersion).toBe(1);
+    expect(parsed.findings).toHaveLength(2);
+    expect(reviewPayloadSchema.safeParse(parsed).success).toBe(true);
+  });
+
+  it("rejects unknown fields anywhere", () => {
+    invalid({ ...payload(), extra: true });
+    const withExtraFinding = payload();
+    (withExtraFinding.findings[0] as unknown as Record<string, unknown>).extra = true;
+    invalid(withExtraFinding);
+  });
+
+  it("requires a unique verification for every finding", () => {
+    const missing = payload();
+    missing.verifications.pop();
+    invalid(missing, /no verification verdict/);
+
+    const duplicate = payload();
+    duplicate.findings[1]!.id = duplicate.findings[0]!.id;
+    duplicate.verifications[1]!.findingId = duplicate.verifications[0]!.findingId;
+    invalid(duplicate, /unique/);
+
+    const unknown = payload();
+    unknown.verifications[0]!.findingId = "F-000000000000";
+    invalid(unknown, /unknown finding/);
+  });
+
+  it("only allows confirmed findings to block and keeps verdicts consistent", () => {
+    const refutedBlock = payload();
+    refutedBlock.summary.blockingFindingIds = [refutedBlock.findings[1]!.id];
+    invalid(refutedBlock, /must be confirmed/);
+
+    const approve = payload();
+    approve.summary.verdict = "approve";
+    invalid(approve, /cannot carry blocking/);
+
+    const noBlock = payload();
+    noBlock.summary.verdict = "request_changes";
+    noBlock.summary.blockingFindingIds = [];
+    invalid(noBlock, /requires at least one blocking/);
+
+    const unknownBlock = payload();
+    unknownBlock.verifications[0]!.status = "unknown";
+    invalid(unknownBlock, /must be confirmed/);
+  });
+
+  it("rejects bad anchors, suggestions and enum values", () => {
+    const traversal = payload();
+    traversal.findings[0]!.anchor!.path = "../etc/passwd";
+    invalid(traversal, /relative path|traversal/);
+
+    const suggestion = payload();
+    suggestion.findings[0]!.suggestion!.path = "src/other.ts";
+    invalid(suggestion, /suggestion path/);
+
+    const status = payload();
+    (status.verifications[0] as unknown as Record<string, unknown>).status = "maybe";
+    invalid(status);
+
+    const sha = payload();
+    sha.pr.headSha = "abc";
+    invalid(sha, /40-character/);
+  });
+
+  it("classifies unanchored findings without dropping them", () => {
+    const { anchored, unanchored } = partitionFindings(payload().findings);
+    expect(anchored).toHaveLength(1);
+    expect(unanchored).toHaveLength(1);
+    expect(unanchored[0]!.anchor).toBeNull();
+  });
+
+  it("derives stable finding ids from location, criterion and title", () => {
+    const base = {
+      criterion: "correctness",
+      title: "Example",
+      anchor: { path: "src/a.ts", startLine: 4, side: "RIGHT" as const },
+    };
+    expect(findingId(base)).toBe(findingId({ ...base }));
+    expect(findingId(base)).not.toBe(
+      findingId({ ...base, anchor: { ...base.anchor, startLine: 5 } }),
+    );
+    expect(findingId(base)).toMatch(/^F-[0-9a-f]{12}$/);
+    expect(findingId({ ...base, anchor: null })).not.toBe(findingId(base));
+  });
+});

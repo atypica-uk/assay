@@ -1,0 +1,49 @@
+import type { LoadedConfig } from "../config/config.js";
+import { parseReviewPayload, type ReviewPayload } from "../contracts/review.js";
+import { loadContext, type ReviewContext } from "../context/context.js";
+import { AssayError } from "../errors.js";
+import { noopReviewEngine, type ReviewEngine } from "./engine.js";
+
+/** Inputs for a local review run. */
+export interface RunReviewOptions {
+  config: LoadedConfig;
+  fixture?: string;
+  event?: string;
+  env?: NodeJS.ProcessEnv;
+  cwd?: string;
+  engine?: ReviewEngine;
+}
+
+/** A completed review plus the normalized context that produced it. */
+export interface ReviewRun {
+  context: ReviewContext;
+  engine: string;
+  payload: ReviewPayload;
+}
+
+/** Loads review context, runs the engine and validates the payload contract. */
+export async function runReview(options: RunReviewOptions): Promise<ReviewRun> {
+  const context = loadContext({
+    ...(options.fixture === undefined ? {} : { fixture: options.fixture }),
+    ...(options.event === undefined ? {} : { event: options.event }),
+    ...(options.env === undefined ? {} : { env: options.env }),
+    ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+    limits: options.config.config.limits,
+  });
+  const engine = options.engine ?? noopReviewEngine;
+  const payload = parseReviewPayload(await engine.review(context, options.config.config));
+  if (payload.pr.number !== context.pr.number) {
+    throw new AssayError({
+      code: "CONTRACT_INVALID",
+      message: `Review payload is for PR #${payload.pr.number}, but the context is PR #${context.pr.number}`,
+    });
+  }
+  if (payload.pr.baseSha !== context.pr.baseSha || payload.pr.headSha !== context.pr.headSha) {
+    throw new AssayError({
+      code: "CONTRACT_INVALID",
+      message:
+        "Review payload base/head SHAs do not match the reviewed context; refusing to continue",
+    });
+  }
+  return { context, engine: engine.name, payload };
+}
