@@ -1,0 +1,8 @@
+# Follow-ups
+
+Known gaps that are not scheduled yet. Move an item to an issue or roadmap when
+it is picked up; keep the audit trail.
+
+| ID | Gap | Source | Size |
+| --- | --- | --- | --- |
+| FUP-1 | `npm audit` reports a transitive `glob` advisory through `@opencode/util` (pulled by `@opencode/sdk`/Foundry). No fixed version is available in that tree; re-check when OpenCode updates its dependency. Assay does not call the affected glob paths directly. | #5 dependency review | S |

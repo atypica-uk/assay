@@ -69,7 +69,7 @@ describe("cli", () => {
         "assay.example.json",
         "--fixture",
         "fixtures/pr-basic",
-        "--dry-run",
+        "--engine", "noop", "--dry-run",
       ],
       run.io,
     );
@@ -94,7 +94,7 @@ describe("cli", () => {
         "assay.example.json",
         "--fixture",
         "fixtures/pr-basic",
-        "--dry-run",
+        "--engine", "noop", "--dry-run",
         "--output",
         output,
       ],
@@ -103,6 +103,44 @@ describe("cli", () => {
 
     expect(code).toBe(0);
     expect(JSON.parse(readFileSync(output, "utf8"))).toEqual(JSON.parse(run.stdout()));
+  });
+
+  it("reports a missing provider credential for the foundry engine", async () => {
+    const run = capture({});
+    const code = await runCli(
+      [
+        "review",
+        "--config",
+        "assay.example.json",
+        "--fixture",
+        "fixtures/pr-basic",
+        "--dry-run",
+      ],
+      run.io,
+    );
+    expect(code).toBe(1);
+    expect(run.stderr()).toContain("REVIEW_FAILED");
+    expect(run.stderr()).toContain("ANTHROPIC_API_KEY");
+  });
+
+  it("rejects an unknown engine", async () => {
+    const run = capture();
+    expect(
+      await runCli(
+        [
+          "review",
+          "--config",
+          "assay.example.json",
+          "--fixture",
+          "fixtures/pr-basic",
+          "--engine",
+          "other",
+          "--dry-run",
+        ],
+        run.io,
+      ),
+    ).toBe(2);
+    expect(run.stderr()).toContain("--engine must be");
   });
 
   it("refuses to submit and reports usage errors", async () => {
@@ -134,7 +172,7 @@ describe("cli", () => {
           "fixtures/pr-basic",
           "--event",
           "event.json",
-          "--dry-run",
+          "--engine", "noop", "--dry-run",
         ],
         both.io,
       ),
@@ -165,7 +203,7 @@ describe("cli", () => {
           "assay.example.json",
           "--fixture",
           "fixtures/nope",
-          "--dry-run",
+          "--engine", "noop", "--dry-run",
         ],
         missingFixture.io,
       ),

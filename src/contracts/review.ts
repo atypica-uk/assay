@@ -53,32 +53,43 @@ export const suggestionSchema = z.strictObject({
   rationale: z.string().min(1).max(2_000),
 });
 
+const findingBaseSchema = z.strictObject({
+  criterion: z.string().min(1).max(100),
+  severity: z.enum(findingSeverities),
+  title: z.string().min(1).max(200),
+  body: z.string().min(1).max(20_000),
+  confidence: z.number().min(0).max(1),
+  anchor: anchorSchema.nullable(),
+  evidence: z.array(evidenceSchema).max(32).default([]),
+  suggestion: suggestionSchema.nullable().optional(),
+});
+
+function refineFinding(
+  finding: { anchor: Anchor | null; suggestion?: Suggestion | null },
+  context: z.RefinementCtx,
+): void {
+  if (
+    finding.suggestion &&
+    finding.anchor &&
+    finding.suggestion.path !== finding.anchor.path
+  ) {
+    context.addIssue({
+      code: "custom",
+      message: "suggestion path must match the finding anchor path",
+      path: ["suggestion", "path"],
+    });
+  }
+}
+
+/** A finder's finding before the host assigns an id and verification. */
+export const findingDraftSchema = findingBaseSchema.superRefine(refineFinding);
+
 /** One review finding, anchored or explicitly unanchored. */
-export const findingSchema = z
-  .strictObject({
+export const findingSchema = findingBaseSchema
+  .extend({
     id: z.string().regex(findingIdPattern, "must look like F-<12 hex characters>"),
-    criterion: z.string().min(1).max(100),
-    severity: z.enum(findingSeverities),
-    title: z.string().min(1).max(200),
-    body: z.string().min(1).max(20_000),
-    confidence: z.number().min(0).max(1),
-    anchor: anchorSchema.nullable(),
-    evidence: z.array(evidenceSchema).max(32).default([]),
-    suggestion: suggestionSchema.nullable().optional(),
   })
-  .superRefine((finding, context) => {
-    if (
-      finding.suggestion &&
-      finding.anchor &&
-      finding.suggestion.path !== finding.anchor.path
-    ) {
-      context.addIssue({
-        code: "custom",
-        message: "suggestion path must match the finding anchor path",
-        path: ["suggestion", "path"],
-      });
-    }
-  });
+  .superRefine(refineFinding);
 
 /** Independent verification outcomes. */
 export const verificationStatuses = ["confirmed", "refuted", "unknown"] as const;
@@ -96,6 +107,13 @@ export const verificationSchema = z.strictObject({
 /** Overall review verdicts. */
 export const reviewVerdicts = ["approve", "comment", "request_changes"] as const;
 export type ReviewVerdict = (typeof reviewVerdicts)[number];
+
+/** The model-authored part of a summary; the host owns the verdict and coverage. */
+export const summaryDraftSchema = z.strictObject({
+  overview: z.string().min(1).max(4_000),
+  residualRisks: z.array(z.string().min(1).max(500)).max(20).default([]),
+});
+export type SummaryDraft = z.infer<typeof summaryDraftSchema>;
 
 const uniqueStrings = (values: readonly string[]): boolean =>
   new Set(values).size === values.length;
@@ -239,6 +257,10 @@ export type Evidence = z.infer<typeof evidenceSchema>;
 export type Anchor = z.infer<typeof anchorSchema>;
 /** A suggested replacement. */
 export type Suggestion = z.infer<typeof suggestionSchema>;
+/** One review finding. */
+/** A finder draft before normalization. */
+export type FindingDraft = z.infer<typeof findingDraftSchema>;
+
 /** One review finding. */
 export type Finding = z.infer<typeof findingSchema>;
 /** One finding verdict. */

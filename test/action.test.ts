@@ -13,9 +13,15 @@ describe("action metadata", () => {
   };
 
   it("documents the config, dry-run and output inputs", () => {
-    expect(Object.keys(action.inputs).sort()).toEqual(["config", "dry-run", "output"]);
+    expect(Object.keys(action.inputs).sort()).toEqual([
+      "config",
+      "dry-run",
+      "engine",
+      "output",
+    ]);
     expect(action.inputs.config?.default).toBe("assay.json");
     expect(action.inputs["dry-run"]?.default).toBe("true");
+    expect(action.inputs.engine?.default).toBe("foundry");
   });
 
   it("runs the packaged CLI entrypoint with the same review command", () => {
@@ -24,6 +30,7 @@ describe("action metadata", () => {
     expect(run).toBeDefined();
     expect(run).toContain("review --config");
     expect(run).toContain("--dry-run");
+    expect(run).toContain("--engine");
     expect(run).toContain("--event");
   });
 

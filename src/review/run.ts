@@ -4,13 +4,14 @@ import { loadContext, type ReviewContext } from "../context/context.js";
 import { AssayError } from "../errors.js";
 import { noopReviewEngine, type ReviewEngine } from "./engine.js";
 
-/** Inputs for a local review run. */
 export interface RunReviewOptions {
   config: LoadedConfig;
   fixture?: string;
   event?: string;
   env?: NodeJS.ProcessEnv;
   cwd?: string;
+  signal?: AbortSignal;
+  onEvent?: (event: unknown) => void;
   engine?: ReviewEngine;
 }
 
@@ -31,7 +32,14 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewRun> {
     limits: options.config.config.limits,
   });
   const engine = options.engine ?? noopReviewEngine;
-  const payload = parseReviewPayload(await engine.review(context, options.config.config));
+  const payload = parseReviewPayload(
+    await engine.review(context, options.config.config, {
+      workspace: options.config.workspace,
+      ...(options.env === undefined ? {} : { env: options.env }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...(options.onEvent === undefined ? {} : { onEvent: options.onEvent }),
+    }),
+  );
   if (payload.pr.number !== context.pr.number) {
     throw new AssayError({
       code: "CONTRACT_INVALID",

@@ -1,17 +1,27 @@
 import type { AssayConfig } from "../config/config.js";
-import {
-  REVIEW_CONTRACT_VERSION,
-  type ReviewPayload,
-} from "../contracts/review.js";
+import { REVIEW_CONTRACT_VERSION } from "../contracts/review.js";
 import type { ReviewContext } from "../context/context.js";
 
-/** A review implementation: prompts and Foundry workflows replace the no-op engine later. */
-export interface ReviewEngine {
-  readonly name: string;
-  review(context: ReviewContext, config: AssayConfig): Promise<unknown>;
+/** Shared per-run options an engine may use. */
+export interface ReviewEngineOptions {
+  /** Absolute path to the checked-out repository. */
+  workspace: string;
+  env?: NodeJS.ProcessEnv;
+  signal?: AbortSignal;
+  onEvent?: (event: unknown) => void;
 }
 
-/** Deterministic engine used for scaffolding and dry runs. */
+/** A review implementation; the no-op engine is replaced by Foundry. */
+export interface ReviewEngine {
+  readonly name: string;
+  review(
+    context: ReviewContext,
+    config: AssayConfig,
+    options: ReviewEngineOptions,
+  ): Promise<unknown>;
+}
+
+/** Deterministic engine used for scaffolding and keyless dry runs. */
 export const noopReviewEngine: ReviewEngine = {
   name: "noop",
   async review(context) {
@@ -43,7 +53,7 @@ export const noopReviewEngine: ReviewEngine = {
         },
         residualRisks: ["Automated review did not run."],
       },
-    } satisfies ReviewPayload;
+    };
     return payload;
   },
 };

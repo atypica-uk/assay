@@ -22,6 +22,9 @@
     "check": "npm run typecheck && npm run test && npm run build"
   },
   "dependencies": {
+    "@atypica/foundry": "^0.2.15",
+    "@opencode/client": "^2.5.1",
+    "@opencode/sdk": "^2.5.1",
     "yaml": "^2.5.0",
     "zod": "^4.0.0"
   },

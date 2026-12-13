@@ -4,6 +4,8 @@ export type AssayErrorCode =
   | "CONFIG_MISSING"
   | "CONTEXT_INVALID"
   | "CONTRACT_INVALID"
+  | "REVIEW_FAILED"
+  | "REVIEW_ABORTED"
   | "SUBMISSION_UNSUPPORTED"
   | "IO_FAILED"
   | "USAGE";

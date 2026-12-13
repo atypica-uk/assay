@@ -12,6 +12,7 @@ export {
   anchorSchema,
   evidenceSchema,
   findingId,
+  findingDraftSchema,
   findingSchema,
   findingSeverities,
   parseReviewPayload,
@@ -21,18 +22,21 @@ export {
   reviewVerdicts,
   REVIEW_CONTRACT_VERSION,
   summarySchema,
+  summaryDraftSchema,
   suggestionSchema,
   verificationSchema,
   verificationStatuses,
   type Anchor,
   type Evidence,
   type Finding,
+  type FindingDraft,
   type FindingSeverity,
   type PullRequestRef,
   type ReviewPayload,
   type ReviewSummary,
   type ReviewVerdict,
   type Suggestion,
+  type SummaryDraft,
   type Verification,
   type VerificationStatus,
 } from "./contracts/review.js";
@@ -48,6 +52,14 @@ export {
   type PullRequestMeta,
   type ReviewContext,
 } from "./context/context.js";
-export { noopReviewEngine, type ReviewEngine } from "./review/engine.js";
+export {
+  noopReviewEngine,
+  type ReviewEngine,
+  type ReviewEngineOptions,
+} from "./review/engine.js";
+export {
+  createFoundryReviewEngine,
+  type FoundryEngineOptions,
+} from "./review/foundry/engine.js";
 export { runReview, type ReviewRun, type RunReviewOptions } from "./review/run.js";
 export { VERSION } from "./version.js";
