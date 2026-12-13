@@ -1,0 +1,151 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { loadConfig } from "../src/config/config.js";
+import { AssayError } from "../src/errors.js";
+
+let root: string | undefined;
+
+afterEach(() => {
+  if (root !== undefined) rmSync(root, { recursive: true, force: true });
+  root = undefined;
+});
+
+function temp(): string {
+  root = mkdtempSync(path.join(tmpdir(), "assay-config-"));
+  return root;
+}
+
+function write(file: string, content: string): void {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, content);
+}
+
+function expectCode(fn: () => unknown, code: AssayError["code"]): AssayError {
+  try {
+    fn();
+  } catch (error) {
+    expect(error).toBeInstanceOf(AssayError);
+    expect((error as AssayError).code).toBe(code);
+    return error as AssayError;
+  }
+  throw new Error("expected an AssayError");
+}
+
+const MINIMAL = {
+  version: 1,
+  model: { provider: "anthropic", model: "claude-sonnet-4-5" },
+};
+
+describe("config", () => {
+  it("applies defaults and resolves the workspace from the config directory", () => {
+    const dir = temp();
+    const workspace = path.join(dir, "repo");
+    mkdirSync(workspace);
+    const file = path.join(dir, "assay.json");
+    write(file, JSON.stringify({ ...MINIMAL, paths: { workspace: "repo" } }));
+
+    const loaded = loadConfig(file, dir);
+
+    expect(loaded.path).toBe(file);
+    expect(loaded.workspace).toBe(workspace);
+    expect(loaded.config.limits).toEqual({
+      maxFiles: 200,
+      maxDiffBytes: 1_000_000,
+      maxTurns: 80,
+      maxTokens: 500_000,
+      maxCostUsd: 5,
+      timeoutMs: 900_000,
+    });
+    expect(loaded.config.review.maxFindings).toBe(50);
+    expect(loaded.config.github).toEqual({
+      apiUrl: "https://api.github.com",
+      tokenEnv: "GITHUB_TOKEN",
+    });
+  });
+
+  it("loads YAML and merges explicit limits", () => {
+    const dir = temp();
+    const file = path.join(dir, "assay.yaml");
+    write(
+      file,
+      [
+        "version: 1",
+        "model:",
+        "  provider: openrouter",
+        "  model: vendor/model",
+        "limits:",
+        "  maxFiles: 10",
+        "  maxCostUsd: 0.5",
+        "",
+      ].join("\n"),
+    );
+
+    const loaded = loadConfig(file, dir);
+    expect(loaded.config.model.provider).toBe("openrouter");
+    expect(loaded.config.limits.maxFiles).toBe(10);
+    expect(loaded.config.limits.maxCostUsd).toBe(0.5);
+    expect(loaded.config.limits.maxTokens).toBe(500_000);
+    expect(loaded.workspace).toBe(dir);
+  });
+
+  it("fails with CONFIG_MISSING when the file does not exist", () => {
+    const dir = temp();
+    expectCode(() => loadConfig("missing.json", dir), "CONFIG_MISSING");
+  });
+
+  it("rejects malformed files, unknown keys and invalid values", () => {
+    const dir = temp();
+    const cases: Array<[string, string]> = [
+      ["bad.json", "{"],
+      ["unknown.json", JSON.stringify({ ...MINIMAL, extra: true })],
+      [
+        "provider.json",
+        JSON.stringify({ ...MINIMAL, model: { provider: "Anthropic", model: "x" } }),
+      ],
+      ["limit.json", JSON.stringify({ ...MINIMAL, limits: { maxFiles: 0 } })],
+      [
+        "env.json",
+        JSON.stringify({ ...MINIMAL, github: { tokenEnv: "not a name" } }),
+      ],
+      ["empty.json", JSON.stringify({ version: 1 })],
+    ];
+    for (const [name, content] of cases) {
+      const file = path.join(dir, name);
+      write(file, content);
+      expectCode(() => loadConfig(file, dir), "CONFIG_INVALID");
+    }
+  });
+
+  it("rejects an unsupported extension and a missing workspace", () => {
+    const dir = temp();
+    const file = path.join(dir, "assay.toml");
+    write(file, "version = 1");
+    expectCode(() => loadConfig(file, dir), "CONFIG_INVALID");
+
+    const missing = path.join(dir, "missing-workspace.json");
+    write(missing, JSON.stringify({ ...MINIMAL, paths: { workspace: "nope" } }));
+    expectCode(() => loadConfig(missing, dir), "CONFIG_INVALID");
+  });
+
+  it("formats zod issues with locations", () => {
+    const dir = temp();
+    const file = path.join(dir, "bad.json");
+    write(file, JSON.stringify({ ...MINIMAL, limits: { maxFiles: 0 } }));
+    const error = expectCode(() => loadConfig(file, dir), "CONFIG_INVALID");
+    expect(error.details).toEqual(
+      expect.arrayContaining([expect.stringContaining("limits.maxFiles")]),
+    );
+  });
+
+  it("rejects non-HTTP provider base URLs", () => {
+    const dir = temp();
+    const file = path.join(dir, "url.json");
+    write(
+      file,
+      JSON.stringify({ ...MINIMAL, provider: { baseUrl: "file:///etc/passwd" } }),
+    );
+    expectCode(() => loadConfig(file, dir), "CONFIG_INVALID");
+  });
+});

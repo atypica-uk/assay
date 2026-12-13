@@ -1,0 +1,175 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { defaultIO, runCli, type CliIO } from "../src/cli/run.js";
+import { parseReviewPayload } from "../src/contracts/review.js";
+import { VERSION } from "../src/version.js";
+
+const repoRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
+let root: string | undefined;
+
+afterEach(() => {
+  if (root !== undefined) rmSync(root, { recursive: true, force: true });
+  root = undefined;
+});
+
+function capture(env: NodeJS.ProcessEnv = {}): {
+  io: CliIO;
+  stdout: () => string;
+  stderr: () => string;
+} {
+  let out = "";
+  let err = "";
+  return {
+    io: {
+      stdout: (text) => {
+        out += text;
+      },
+      stderr: (text) => {
+        err += text;
+      },
+      cwd: repoRoot,
+      env,
+    },
+    stdout: () => out,
+    stderr: () => err,
+  };
+}
+
+describe("cli", () => {
+  it("prints help and version", async () => {
+    const help = capture();
+    expect(await runCli([], help.io)).toBe(0);
+    expect(help.stdout()).toContain("assay review");
+    expect(help.stdout()).toContain("--dry-run");
+
+    const version = capture();
+    expect(await runCli(["version"], version.io)).toBe(0);
+    expect(version.stdout()).toContain(VERSION);
+
+    expect(defaultIO().cwd).toBe(process.cwd());
+  });
+
+  it("validates the example configuration", async () => {
+    const run = capture();
+    expect(await runCli(["validate-config", "--config", "assay.example.json"], run.io)).toBe(0);
+    expect(run.stdout()).toContain("Configuration valid:");
+    expect(run.stdout()).toContain("anthropic/claude-sonnet-4-5");
+    expect(run.stderr()).toBe("");
+  });
+
+  it("runs a fixture review as a dry run and prints the payload", async () => {
+    const run = capture();
+    const code = await runCli(
+      [
+        "review",
+        "--config",
+        "assay.example.json",
+        "--fixture",
+        "fixtures/pr-basic",
+        "--dry-run",
+      ],
+      run.io,
+    );
+
+    expect(code).toBe(0);
+    const payload = parseReviewPayload(JSON.parse(run.stdout()));
+    expect(payload.pr.number).toBe(42);
+    expect(payload.findings).toEqual([]);
+    expect(payload.summary.verdict).toBe("comment");
+    expect(payload.summary.coverage.filesReviewed).toBe(3);
+    expect(run.stderr()).toContain("nothing submitted");
+  });
+
+  it("writes the payload to an output file", async () => {
+    root = mkdtempSync(path.join(tmpdir(), "assay-cli-"));
+    const output = path.join(root, "review.json");
+    const run = capture();
+    const code = await runCli(
+      [
+        "review",
+        "--config",
+        "assay.example.json",
+        "--fixture",
+        "fixtures/pr-basic",
+        "--dry-run",
+        "--output",
+        output,
+      ],
+      run.io,
+    );
+
+    expect(code).toBe(0);
+    expect(JSON.parse(readFileSync(output, "utf8"))).toEqual(JSON.parse(run.stdout()));
+  });
+
+  it("refuses to submit and reports usage errors", async () => {
+    const submit = capture();
+    expect(
+      await runCli(
+        ["review", "--config", "assay.example.json", "--fixture", "fixtures/pr-basic"],
+        submit.io,
+      ),
+    ).toBe(1);
+    expect(submit.stderr()).toContain("SUBMISSION_UNSUPPORTED");
+
+    const unknown = capture();
+    expect(await runCli(["nope"], unknown.io)).toBe(2);
+    expect(unknown.stderr()).toContain("Unknown command");
+
+    const option = capture();
+    expect(await runCli(["review", "--wat"], option.io)).toBe(2);
+    expect(option.stderr()).toContain("Unknown option");
+
+    const both = capture();
+    expect(
+      await runCli(
+        [
+          "review",
+          "--config",
+          "assay.example.json",
+          "--fixture",
+          "fixtures/pr-basic",
+          "--event",
+          "event.json",
+          "--dry-run",
+        ],
+        both.io,
+      ),
+    ).toBe(2);
+    expect(both.stderr()).toContain("not both");
+  });
+
+  it("fails clearly for missing sources and configuration", async () => {
+    const missingConfig = capture();
+    expect(await runCli(["review", "--config", "nope.json", "--dry-run"], missingConfig.io)).toBe(1);
+    expect(missingConfig.stderr()).toContain("CONFIG_MISSING");
+
+    const missingSource = capture();
+    expect(
+      await runCli(
+        ["review", "--config", "assay.example.json", "--dry-run"],
+        missingSource.io,
+      ),
+    ).toBe(1);
+    expect(missingSource.stderr()).toContain("CONTEXT_INVALID");
+
+    const missingFixture = capture();
+    expect(
+      await runCli(
+        [
+          "review",
+          "--config",
+          "assay.example.json",
+          "--fixture",
+          "fixtures/nope",
+          "--dry-run",
+        ],
+        missingFixture.io,
+      ),
+    ).toBe(1);
+    expect(missingFixture.stderr()).toContain("CONTEXT_INVALID");
+  });
+});

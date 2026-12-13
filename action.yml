@@ -1,0 +1,44 @@
+name: Assay
+description: Agentic pull-request review built on Foundry
+author: atypica
+
+inputs:
+  config:
+    description: Path to the Assay configuration file, relative to the workspace
+    required: false
+    default: assay.json
+  dry-run:
+    description: Produce and validate the review payload without submitting it
+    required: false
+    default: "true"
+  output:
+    description: Optional path to also write the normalized payload JSON
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node
+      uses: actions/setup-node@v6
+      with:
+        node-version-file: ${{ github.action_path }}/.node-version
+
+    - name: Run Assay
+      shell: bash
+      env:
+        ASSAY_CONFIG: ${{ inputs.config }}
+        ASSAY_DRY_RUN: ${{ inputs.dry-run }}
+        ASSAY_OUTPUT: ${{ inputs.output }}
+      run: |
+        args=(review --config "$ASSAY_CONFIG")
+        if [ -n "${GITHUB_EVENT_PATH:-}" ]; then
+          args+=(--event "$GITHUB_EVENT_PATH")
+        fi
+        if [ "$ASSAY_DRY_RUN" = "true" ]; then
+          args+=(--dry-run)
+        fi
+        if [ -n "$ASSAY_OUTPUT" ]; then
+          args+=(--output "$ASSAY_OUTPUT")
+        fi
+        node "${{ github.action_path }}/dist/cli.js" "${args[@]}"
