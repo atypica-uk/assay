@@ -1,0 +1,24 @@
+# Contributing
+
+Assay is built on Foundry. The Foundry contribution guide and definition of done
+apply here too.
+
+## Local checks
+
+```sh
+mise install
+mise run install
+mise run typecheck
+mise run test
+mise run build
+```
+
+Add tests for behaviour changes and update the relevant docs or issues. Keep
+issues and documentation free of credentials, machine-specific paths and
+customer or repository names.
+
+## Scope
+
+Open an issue before a large feature. Small fixes and documentation changes can
+go straight to a pull request. Security issues go through `SECURITY.md`, not the
+public issue tracker.
