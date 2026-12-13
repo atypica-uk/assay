@@ -9,10 +9,13 @@ integration. The review agent runs in Foundry's isolated runtime with a
 read-only workspace, no provider credentials, and brokered access to GitHub and
 allowlisted HTTP.
 
-**Status:** foundation. The repository has a runnable CLI, configuration
-loading, fixture and event context, a versioned review contract, a dry-run
-payload and a thin GitHub Action. Review models and the find → verify →
-summarize workflow are the next milestone ([#5](https://github.com/atypica-uk/assay/issues/5)).
+**Status:** core workflow. The CLI loads bounded PR context, runs concurrent
+Foundry finders with independent verification, dedupes findings in host code
+and produces a contract-validated payload. Submission, GitHub prefetch and the
+isolated runtime are the next milestones
+([#13](https://github.com/atypica-uk/assay/issues/13),
+[#3](https://github.com/atypica-uk/assay/issues/3),
+[#16](https://github.com/atypica-uk/assay/issues/16)).
 
 ## Principles
 
@@ -62,12 +65,14 @@ mise run build
 
 node dist/cli.js validate-config --config assay.example.json
 node dist/cli.js review --config assay.example.json \
-  --fixture fixtures/pr-basic --dry-run
+  --fixture fixtures/pr-basic --engine noop --dry-run
 ```
 
-`review --dry-run` prints the normalized review payload. Submission is not
-implemented yet, so a run without `--dry-run` fails with
-`SUBMISSION_UNSUPPORTED`.
+`review --dry-run` prints the normalized review payload. `--engine noop` is a
+keyless smoke run; omit it to run the Foundry find → verify → summarize
+workflow, which needs a provider credential in the environment named by
+`provider.apiKeyEnv`. Submission is not implemented yet, so a run without
+`--dry-run` fails with `SUBMISSION_UNSUPPORTED`.
 
 The same commands work without mise when Node 26.4+ is active:
 
@@ -78,6 +83,33 @@ npm test
 npm run build
 ```
 
+## Review engines
+
+- **foundry** (default) runs two Foundry workflows. The first runs `finders`
+  concurrent finder steps, then one verify node per finder (concurrent, with a
+  bounded verifier pool). The second summarizes the host-deduped findings.
+  Findings are normalized and deduped deterministically; the host owns the
+  verdict, blocking set and coverage, so a model cannot approve around a
+  confirmed blocker.
+- **noop** produces a valid, empty `comment` payload with no model calls. Use
+  it for keyless smoke tests and CI.
+
+The engine is configured with `review.finders` (1–4),
+`review.verifierConcurrency` (1–16), and optional `review.verifierModel` and
+`review.summarizerModel` overrides. The workflow maps `limits` to Foundry's
+budget: cost, tokens, turns and wall-clock time all bound the run; retries are
+explicit on each step and an abort stops the workflow.
+
+Budgets are reserved per stage: finders share half of the find/verify budget,
+verification gets the remainder, and the separate summary workflow has its own
+20% share. A finder cannot consume the verification budget, and the combined
+stages stay within the configured limits.
+
+The Foundry engine currently runs in **embedded mode**: it uses the caller's
+workspace and provider environment. Treat that as a development surface until
+the isolated runtime lands ([#16](https://github.com/atypica-uk/assay/issues/16)).
+Credentials are never written to the payload or logs.
+
 ## Configuration
 
 `assay.json` (or `.yaml`/`.yml`) is validated before anything runs:
@@ -87,6 +119,7 @@ npm run build
   "version": 1,
   "model": { "provider": "anthropic", "model": "claude-sonnet-4-5" },
   "provider": { "apiKeyEnv": "ANTHROPIC_API_KEY" },
+  "review": { "finders": 2, "verifierConcurrency": 4 },
   "limits": { "maxFiles": 200, "maxDiffBytes": 524288 },
   "github": { "tokenEnv": "GITHUB_TOKEN" },
   "paths": { "workspace": "." }
@@ -95,6 +128,9 @@ npm run build
 
 - Unknown keys and invalid values are rejected with `CONFIG_INVALID`.
 - Defaults bound files, diff size, turns, tokens, cost and wall-clock time.
+- `review.finders` (1–4) and `review.verifierConcurrency` (1–16) bound the
+  fan-out; `review.verifierModel` and `review.summarizerModel` can override the
+  review model.
 - Credentials are referenced by environment-variable name, never stored in the
   configuration or printed.
 - `paths.workspace` is resolved relative to the configuration file.
@@ -122,16 +158,22 @@ shared valid fixture for parser tests and future prompt examples.
 ```yaml
 - uses: actions/checkout@v7
 - uses: atypica-uk/assay@v0
+  env:
+    ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
   with:
     config: assay.json
     dry-run: "true"
 ```
+
+The provider credential is passed to the Action's environment, never to the
+agent payload.
 
 Inputs:
 
 - `config` — path to the configuration file (default `assay.json`).
 - `dry-run` — produce and validate the payload without submitting (default
   `true`).
+- `engine` — `foundry` (default) or `noop` for a keyless dry run.
 - `output` — optional path to also write the payload JSON.
 
 The Action is a composite step that sets up the repository's pinned Node
@@ -154,6 +196,15 @@ mise install
 mise run install
 mise run check   # typecheck, tests, build
 ```
+
+Unit and workflow tests use a scripted Foundry runtime, so they need no key and
+run in CI. A live-model check is gated:
+
+```sh
+ASSAY_LIVE=1 npm test -- test/live
+```
+
+Known follow-ups are tracked in [docs/followups.md](docs/followups.md).
 
 Add tests for behaviour changes and update the relevant docs or issues. Keep
 issues and documentation free of credentials, machine-specific paths and

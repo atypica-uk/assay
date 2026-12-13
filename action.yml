@@ -11,6 +11,10 @@ inputs:
     description: Produce and validate the review payload without submitting it
     required: false
     default: "true"
+  engine:
+    description: Review engine, foundry (default) or noop for a keyless dry run
+    required: false
+    default: foundry
   output:
     description: Optional path to also write the normalized payload JSON
     required: false
@@ -29,6 +33,7 @@ runs:
       env:
         ASSAY_CONFIG: ${{ inputs.config }}
         ASSAY_DRY_RUN: ${{ inputs.dry-run }}
+        ASSAY_ENGINE: ${{ inputs.engine }}
         ASSAY_OUTPUT: ${{ inputs.output }}
       run: |
         args=(review --config "$ASSAY_CONFIG")
@@ -37,6 +42,9 @@ runs:
         fi
         if [ "$ASSAY_DRY_RUN" = "true" ]; then
           args+=(--dry-run)
+        fi
+        if [ -n "$ASSAY_ENGINE" ]; then
+          args+=(--engine "$ASSAY_ENGINE")
         fi
         if [ -n "$ASSAY_OUTPUT" ]; then
           args+=(--output "$ASSAY_OUTPUT")

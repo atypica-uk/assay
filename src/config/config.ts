@@ -36,15 +36,19 @@ const providerSchema = z.strictObject({
 export const limitsSchema = z.strictObject({
   maxFiles: z.number().int().min(1).max(5_000).default(200),
   maxDiffBytes: z.number().int().min(1).max(20_000_000).default(1_000_000),
-  maxTurns: z.number().int().min(1).max(1_000).default(80),
-  maxTokens: z.number().int().min(1).max(10_000_000).default(500_000),
-  maxCostUsd: z.number().min(0).max(1_000).default(5),
-  timeoutMs: z.number().int().min(1_000).max(86_400_000).default(900_000),
+  maxTurns: z.number().int().min(1).max(2_000).default(300),
+  maxTokens: z.number().int().min(1).max(20_000_000).default(2_000_000),
+  maxCostUsd: z.number().min(0).max(1_000).default(20),
+  timeoutMs: z.number().int().min(1_000).max(86_400_000).default(2_700_000),
 });
 
 const reviewSchema = z.strictObject({
   criteria: z.array(z.string().min(1).max(120)).min(1).max(20).optional(),
   maxFindings: z.number().int().min(1).max(200).default(50),
+  finders: z.number().int().min(1).max(4).default(2),
+  verifierConcurrency: z.number().int().min(1).max(16).default(4),
+  verifierModel: modelSchema.optional(),
+  summarizerModel: modelSchema.optional(),
 });
 
 const githubSchema = z.strictObject({

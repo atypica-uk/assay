@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { REVIEW_PAYLOAD_EXAMPLE } from "../src/contracts/examples.js";
 import {
+  findingDraftSchema,
   findingId,
   parseReviewPayload,
   partitionFindings,
   reviewPayloadSchema,
+  summaryDraftSchema,
   type ReviewPayload,
 } from "../src/contracts/review.js";
 import { AssayError } from "../src/errors.js";
@@ -97,6 +99,25 @@ describe("review contract", () => {
     expect(anchored).toHaveLength(1);
     expect(unanchored).toHaveLength(1);
     expect(unanchored[0]!.anchor).toBeNull();
+  });
+
+  it("accepts finder drafts without ids and rejects summary extras", () => {
+    const draft = {
+      criterion: "correctness",
+      severity: "minor",
+      title: "Draft",
+      body: "Body",
+      confidence: 0.5,
+      anchor: null,
+    };
+    expect(findingDraftSchema.safeParse(draft).success).toBe(true);
+    expect(findingDraftSchema.safeParse({ ...draft, id: "F-000000000000" }).success).toBe(
+      false,
+    );
+    expect(summaryDraftSchema.safeParse({ overview: "ok" }).success).toBe(true);
+    expect(
+      summaryDraftSchema.safeParse({ overview: "ok", verdict: "approve" }).success,
+    ).toBe(false);
   });
 
   it("derives stable finding ids from location, criterion and title", () => {

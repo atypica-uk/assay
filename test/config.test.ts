@@ -53,12 +53,14 @@ describe("config", () => {
     expect(loaded.config.limits).toEqual({
       maxFiles: 200,
       maxDiffBytes: 1_000_000,
-      maxTurns: 80,
-      maxTokens: 500_000,
-      maxCostUsd: 5,
-      timeoutMs: 900_000,
+      maxTurns: 300,
+      maxTokens: 2_000_000,
+      maxCostUsd: 20,
+      timeoutMs: 2_700_000,
     });
     expect(loaded.config.review.maxFindings).toBe(50);
+    expect(loaded.config.review.finders).toBe(2);
+    expect(loaded.config.review.verifierConcurrency).toBe(4);
     expect(loaded.config.github).toEqual({
       apiUrl: "https://api.github.com",
       tokenEnv: "GITHUB_TOKEN",
@@ -86,7 +88,7 @@ describe("config", () => {
     expect(loaded.config.model.provider).toBe("openrouter");
     expect(loaded.config.limits.maxFiles).toBe(10);
     expect(loaded.config.limits.maxCostUsd).toBe(0.5);
-    expect(loaded.config.limits.maxTokens).toBe(500_000);
+    expect(loaded.config.limits.maxTokens).toBe(2_000_000);
     expect(loaded.workspace).toBe(dir);
   });
 
@@ -105,6 +107,14 @@ describe("config", () => {
         JSON.stringify({ ...MINIMAL, model: { provider: "Anthropic", model: "x" } }),
       ],
       ["limit.json", JSON.stringify({ ...MINIMAL, limits: { maxFiles: 0 } })],
+      ["finders.json", JSON.stringify({ ...MINIMAL, review: { finders: 5 } })],
+      [
+        "verifier-model.json",
+        JSON.stringify({
+          ...MINIMAL,
+          review: { verifierModel: { provider: "Bad Provider", model: "x" } },
+        }),
+      ],
       [
         "env.json",
         JSON.stringify({ ...MINIMAL, github: { tokenEnv: "not a name" } }),

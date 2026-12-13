@@ -8,15 +8,13 @@
     "apiKeyEnv": "ANTHROPIC_API_KEY"
   },
   "review": {
-    "maxFindings": 50
+    "maxFindings": 50,
+    "finders": 2,
+    "verifierConcurrency": 4
   },
   "limits": {
     "maxFiles": 200,
-    "maxDiffBytes": 524288,
-    "maxTurns": 40,
-    "maxTokens": 200000,
-    "maxCostUsd": 3,
-    "timeoutMs": 600000
+    "maxDiffBytes": 524288
   },
   "github": {
     "apiUrl": "https://api.github.com",

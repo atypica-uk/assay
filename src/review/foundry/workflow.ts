@@ -1,0 +1,230 @@
+import {
+  defineAgent,
+  defineModelPolicy,
+  defineWorkflow,
+  type AgentDescriptor,
+  type Budget,
+  type FoundryConfig,
+  type ModelRef,
+  type WorkflowDescriptor,
+} from "@atypica/foundry";
+import { z } from "zod";
+import type { AssayConfig } from "../../config/config.js";
+import {
+  findingDraftSchema,
+  summaryDraftSchema,
+} from "../../contracts/review.js";
+import {
+  finderPrompt,
+  FINDER_SYSTEM,
+  findingForVerification,
+  summarizerPrompt,
+  SUMMARIZER_SYSTEM,
+  VERIFIER_SYSTEM,
+  type PromptContext,
+} from "./prompts.js";
+
+export const FINDER_AGENT = "assay-finder";
+export const VERIFIER_AGENT = "assay-verifier";
+export const SUMMARIZER_AGENT = "assay-summarizer";
+
+const REVIEW_RETRY = { attempts: 2 } as const;
+const REVIEW_TOOLS = ["read", "glob", "grep"] as const;
+
+export function toModelRef(model: AssayConfig["model"]): ModelRef {
+  return {
+    providerID: model.provider,
+    modelID: model.model,
+    ...(model.variant === undefined ? {} : { variant: model.variant }),
+  };
+}
+
+function agent(input: {
+  id: string;
+  description: string;
+  system: string;
+  model: ModelRef;
+  tools: readonly string[];
+}): AgentDescriptor {
+  return defineAgent({
+    id: input.id,
+    description: input.description,
+    system: input.system,
+    model: input.model,
+    tools: [...input.tools],
+  });
+}
+
+/** Builds the reviewer, verifier and summarizer agents for one run. */
+export function buildAgents(config: AssayConfig): AgentDescriptor[] {
+  return [
+    agent({
+      id: FINDER_AGENT,
+      description: "Independent pull-request finder",
+      system: FINDER_SYSTEM,
+      model: toModelRef(config.model),
+      tools: REVIEW_TOOLS,
+    }),
+    agent({
+      id: VERIFIER_AGENT,
+      description: "Independent finding verifier",
+      system: VERIFIER_SYSTEM,
+      model: toModelRef(config.review.verifierModel ?? config.model),
+      tools: REVIEW_TOOLS,
+    }),
+    agent({
+      id: SUMMARIZER_AGENT,
+      description: "Review summarizer",
+      system: SUMMARIZER_SYSTEM,
+      model: toModelRef(config.review.summarizerModel ?? config.model),
+      tools: [],
+    }),
+  ];
+}
+
+/** Builds the Foundry configuration used by the review engine. */
+export function buildFoundryConfig(config: AssayConfig): FoundryConfig {
+  const model = toModelRef(config.model);
+  return {
+    modelPolicy: defineModelPolicy({
+      tiers: { fast: model, balanced: model, powerful: model },
+      defaultTier: "balanced",
+    }),
+    agents: buildAgents(config),
+    runtime: { mode: "embedded" },
+    validateModels: true,
+  };
+}
+
+const FIND_WORKFLOW_SHARE = 0.8;
+const FINDER_STAGE_SHARE = 0.5;
+const FINDER_DURATION_SHARE = 0.6;
+const SUMMARY_WORKFLOW_SHARE = 0.2;
+
+function scaleBudget(budget: Budget, fraction: number, duration: boolean): Budget {
+  return {
+    maxCost: (budget.maxCost ?? 0) * fraction,
+    maxTokens: Math.max(1, Math.floor((budget.maxTokens ?? 1) * fraction)),
+    maxTurns: Math.max(1, Math.floor((budget.maxTurns ?? 1) * fraction)),
+    ...(duration && budget.maxDurationMs !== undefined
+      ? { maxDurationMs: Math.max(1, Math.floor(budget.maxDurationMs * fraction)) }
+      : {}),
+  };
+}
+
+/** The find and verify workflow budget; the summary keeps its own share. */
+export function budgetFromLimits(config: AssayConfig): Budget {
+  const limits = config.limits;
+  return scaleBudget(
+    {
+      maxCost: limits.maxCostUsd,
+      maxTokens: limits.maxTokens,
+      maxTurns: limits.maxTurns,
+      maxDurationMs: limits.timeoutMs,
+    },
+    FIND_WORKFLOW_SHARE,
+    true,
+  );
+}
+
+/** Reserves half the find workflow for verification by capping each finder. */
+export function finderStepBudget(config: AssayConfig): Budget {
+  const find = budgetFromLimits(config);
+  const share = FINDER_STAGE_SHARE / config.review.finders;
+  return {
+    maxCost: (find.maxCost ?? 0) * share,
+    maxTokens: Math.max(1, Math.floor((find.maxTokens ?? 1) * share)),
+    maxTurns: Math.max(1, Math.floor((find.maxTurns ?? 1) * share)),
+    ...(find.maxDurationMs === undefined
+      ? {}
+      : { maxDurationMs: Math.floor(find.maxDurationMs * FINDER_DURATION_SHARE) }),
+  };
+}
+
+/** The separate summary workflow gets the remaining share. */
+export function summaryBudgetFromLimits(config: AssayConfig): Budget {
+  const limits = config.limits;
+  return scaleBudget(
+    {
+      maxCost: limits.maxCostUsd,
+      maxTokens: limits.maxTokens,
+      maxTurns: limits.maxTurns,
+      maxDurationMs: limits.timeoutMs,
+    },
+    SUMMARY_WORKFLOW_SHARE,
+    true,
+  );
+}
+
+/** Builds the concurrent find and independent verify workflow. */
+export function buildFindWorkflow(config: AssayConfig): WorkflowDescriptor {
+  const finderCount = config.review.finders;
+  const finderSteps = Array.from({ length: finderCount }, (_, index) => ({
+    id: `finder-${index + 1}`,
+    agent: FINDER_AGENT,
+    consumes: ["context"],
+    produces: {
+      name: `findings-${index + 1}`,
+      schema: z.array(findingDraftSchema).max(200),
+    },
+    prompt: (ctx: { artifacts: Readonly<Record<string, unknown>> }) =>
+      finderPrompt(
+        ctx.artifacts.context as PromptContext,
+        config,
+        index + 1,
+        finderCount,
+      ),
+    budget: finderStepBudget(config),
+    retry: REVIEW_RETRY,
+    continueOnError: true,
+  }));
+  const verifySteps = Array.from({ length: finderCount }, (_, index) => ({
+    id: `verify-${index + 1}`,
+    type: "verify" as const,
+    agent: VERIFIER_AGENT,
+    findings: (ctx: { artifacts: Readonly<Record<string, unknown>> }) => {
+      const drafts = ctx.artifacts[`findings-${index + 1}`];
+      if (!Array.isArray(drafts)) return [];
+      return drafts.map((draft) =>
+        findingForVerification(draft as Parameters<typeof findingForVerification>[0]),
+      );
+    },
+    produces: { name: `verified-${index + 1}` },
+    concurrency: config.review.verifierConcurrency,
+    mode: "verify" as const,
+    retry: REVIEW_RETRY,
+    continueOnError: true,
+  }));
+
+  return defineWorkflow({
+    id: "assay-find",
+    inputs: ["context"],
+    steps: [
+      { id: "finders", type: "parallel", steps: finderSteps },
+      { id: "verifications", type: "parallel", steps: verifySteps },
+    ],
+    output: verifySteps.map((step) => step.produces.name),
+  });
+}
+
+/** Builds the follow-up summary workflow over host-deduped findings. */
+export function buildSummaryWorkflow(): WorkflowDescriptor {
+  return defineWorkflow({
+    id: "assay-summary",
+    inputs: ["review"],
+    steps: [
+      {
+        id: "summarize",
+        agent: SUMMARIZER_AGENT,
+        consumes: ["review"],
+        produces: { name: "summary", schema: summaryDraftSchema },
+        prompt: (ctx: { artifacts: Readonly<Record<string, unknown>> }) =>
+          summarizerPrompt(
+            ctx.artifacts.review as Parameters<typeof summarizerPrompt>[0],
+          ),
+        retry: REVIEW_RETRY,
+        continueOnError: true,
+      },
+    ],
+  });
+}

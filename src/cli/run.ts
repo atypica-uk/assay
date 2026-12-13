@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../config/config.js";
 import { AssayError } from "../errors.js";
+import { noopReviewEngine, type ReviewEngine } from "../review/engine.js";
 import { runReview } from "../review/run.js";
 import { VERSION } from "../version.js";
 
@@ -25,7 +26,7 @@ export function defaultIO(): CliIO {
 const HELP = `Assay — agentic pull-request review
 
 Usage:
-  assay review --config <file> [--fixture <dir> | --event <file>] [--dry-run] [--output <file>]
+  assay review --config <file> [--fixture <dir> | --event <file>] [--dry-run] [--engine foundry|noop] [--output <file>]
   assay validate-config [--config <file>]
   assay version
   assay help
@@ -35,16 +36,20 @@ Review options:
   --fixture <dir>   Read PR metadata, files, diff and commits from a fixture directory
   --event <file>    Read a GitHub pull_request event (default: GITHUB_EVENT_PATH)
   --dry-run         Produce and validate the review payload without submitting it
+  --engine <name>   Review engine: foundry (default) or noop for a keyless dry run
   --output <file>   Also write the payload JSON to a file
 
 Submission is not implemented yet; review runs require --dry-run.
 `;
+
+type EngineName = "foundry" | "noop";
 
 interface ReviewArgs {
   config: string;
   fixture?: string;
   event?: string;
   dryRun: boolean;
+  engine: EngineName;
   output?: string;
 }
 
@@ -66,7 +71,7 @@ function takeValue(args: readonly string[], index: number, flag: string): [strin
 }
 
 function parseReviewArgs(args: readonly string[]): ReviewArgs {
-  const parsed: ReviewArgs = { config: "assay.json", dryRun: false };
+  const parsed: ReviewArgs = { config: "assay.json", dryRun: false, engine: "foundry" };
   const seen = new Set<string>();
   let index = 0;
   while (index < args.length) {
@@ -90,6 +95,15 @@ function parseReviewArgs(args: readonly string[]): ReviewArgs {
       case "--event": {
         const [value, next] = takeValue(args, index, name);
         parsed.event = value;
+        index = next;
+        break;
+      }
+      case "--engine": {
+        const [value, next] = takeValue(args, index, name);
+        if (value !== "foundry" && value !== "noop") {
+          usage("--engine must be foundry or noop");
+        }
+        parsed.engine = value;
         index = next;
         break;
       }
@@ -140,12 +154,17 @@ async function review(args: readonly string[], io: CliIO): Promise<void> {
   if (parsed.fixture !== undefined && parsed.event !== undefined) {
     usage("Provide either --fixture or --event, not both");
   }
+  const engine: ReviewEngine =
+    parsed.engine === "noop"
+      ? noopReviewEngine
+      : (await import("../review/foundry/engine.js")).createFoundryReviewEngine();
   const run = await runReview({
     config,
     ...(parsed.fixture === undefined ? {} : { fixture: parsed.fixture }),
     ...(parsed.event === undefined ? {} : { event: parsed.event }),
     env: io.env,
     cwd: io.cwd,
+    engine,
   });
   const text = `${JSON.stringify(run.payload, null, 2)}\n`;
   io.stdout(text);
