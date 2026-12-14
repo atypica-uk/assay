@@ -4,6 +4,30 @@
 is the reference workflow. It is designed to run on `pull_request` events with a
 read-only token and no persisted checkout credentials.
 
+## Inputs
+
+| Input | Required | Default | Description |
+| --- | --- | --- | --- |
+| `config` | no | `assay.json` | Path to the Assay configuration file, relative to the repository workspace. Validated before any model or GitHub call. Every field is documented in [Configuration](configuration.md). |
+| `dry-run` | no | `true` | `"true"` produces and validates the payload without writes. Set `"false"` to submit through the host token; requires `pull-requests: write` and, with labels, `issues: write`. |
+| `engine` | no | `foundry` | `foundry` runs the model workflow; `noop` produces a valid empty `comment` payload without model calls for a keyless smoke test. |
+| `output` | no | `(empty)` | Optional path to also write the normalized payload JSON. Empty disables the file write. Relative paths resolve from the workflow workspace. |
+
+The Action has no required inputs (all are `required: false`) and passes no
+untrusted PR text as inputs. Provider credentials and `GITHUB_TOKEN` are read
+from the job environment, not Action inputs. The Action does not declare GitHub
+Action outputs; use `output` to write the payload file or read the step log,
+annotations and job summary.
+
+The composite Action sets up the action's pinned Node version and invokes
+`dist/cli.js review ... --github --annotations` against
+`GITHUB_EVENT_PATH`. It forwards verdict exit codes `0`, `10` and `20` as
+successful completion and fails the step on runtime/usage exit codes `1` or
+`2`; see [Exit codes and annotations](policy.md#exit-codes-and-annotations).
+This checkout includes the Action definition for development; release
+packaging and a pinned tag are tracked in #22. Run `npm run build` before
+testing the Action from a local checkout.
+
 ## Permissions
 
 Repository metadata is always readable. A dry run needs only these read
@@ -141,5 +165,6 @@ Denials fail with `ACCESS_DENIED` and a reason.
 
 The Action uses the token named by `github.tokenEnv` (default `GITHUB_TOKEN`).
 Public-repository local runs can use a static token; GitHub App installation
-tokens are tracked in #12. The token is used only by host-side read clients and
+tokens are tracked in #12. For the current embedded-runtime limitation and
+credential checklist, see [Security](security.md). The token is used only by host-side read clients and
 is never placed in the context, prompts, payloads or logs.

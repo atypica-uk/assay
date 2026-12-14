@@ -1,0 +1,287 @@
+# Configuration reference
+
+Assay reads a JSON or YAML file named by `--config` (default
+`assay.json`). The file is validated with strict schemas before any model or
+network call: unknown keys, missing required fields, wrong types and
+out-of-range values fail with `CONFIG_INVALID`. `.json`, `.yaml` and `.yml`
+extensions are accepted; other extensions also fail with `CONFIG_INVALID`.
+
+All paths in the configuration are repository-relative where noted. The
+workspace path is resolved against the configuration file directory. Credentials
+are never stored in the configuration: fields name environment variables instead.
+
+Run `assay validate-config --config assay.json` to validate a file and print the
+resolved workspace and primary model.
+
+## Top-level fields
+
+| Field | Required | Default | Description |
+| --- | --- | --- | --- |
+| `version` | yes | none | Contract version; must be the integer `1`. |
+| `model` | yes | none | Primary model reference. |
+| `modelMetadata` | no | omitted | Declared model variants, grouped by provider id. |
+| `provider` | no | omitted | Provider route and credential environment settings. |
+| `review` | no | defaults below | Review workflow, criteria, levels, policy and suggestion settings. |
+| `limits` | no | defaults below | Hard run limits and prompt/prefetch bounds. |
+| `github` | no | defaults below | GitHub API origin, token environment variable and prefetch toggles. |
+| `paths` | no | defaults below | Workspace path resolution. |
+| `access` | no | defaults below | Who may trigger a review. |
+| `submit` | no | defaults below | Host-side submission and reconciliation behaviour. |
+
+## Model references
+
+`model`, each entry in `review.modelChains.<stage>`, `review.verifierModel` and
+`review.summarizerModel` use the same strict object:
+
+| Field | Required | Type and bounds | Description |
+| --- | --- | --- | --- |
+| `provider` | yes | string, 1–64 chars, `^[a-z0-9][a-z0-9._-]*$` | Provider id understood by the runtime, for example `anthropic` or `openrouter`. |
+| `model` | yes | string, 1–200 chars | Provider model id, for example `claude-sonnet-4-5`. |
+| `variant` | no | string, 1–100 chars | Effort/reasoning variant. Requires a matching declaration in `modelMetadata`. |
+
+Model resolution:
+
+- `review.modelChains.find` defaults to `[model]`.
+- `review.modelChains.verify` defaults to `[review.verifierModel]` when set,
+  otherwise the find chain.
+- `review.modelChains.summarize` defaults to `[review.summarizerModel]` when
+  set, otherwise `[model]`.
+- Each chain has 1–8 entries and no duplicate
+  `provider`/`model`/`variant` combinations. Entries are ordered fallback
+  choices passed to Foundry as named model sets.
+- `review.levels.<level>.models` replaces the corresponding stage chain.
+- `--model provider/model[@variant]` replaces all stage chains for one local
+  run.
+- A configured `variant` must have `modelMetadata` for the provider and model,
+  and the variant must be listed there. Missing metadata or an unknown variant
+  fails with `CONFIG_INVALID`.
+
+See [Provider setup](providers.md) for credentials and current provider limits.
+
+## Provider fields
+
+| Field | Required | Default | Validation and current behaviour |
+| --- | --- | --- | --- |
+| `provider.baseUrl` | no | omitted | Must be an `http://` or `https://` URL. Accepted by validation but rejected at run time in the current embedded engine with `REVIEW_FAILED` until the isolated runtime and OpenAI-compatible route land (#15, #16). |
+| `provider.apiKeyEnv` | no | omitted | Environment-variable name matching `^[A-Z][A-Z0-9_]*$`. If set, Assay checks that the variable is present and non-empty before starting Foundry; it never writes the value to config, prompts, payloads or logs. Use the provider's standard environment variable name for the embedded runtime. |
+| `provider.includeUsage` | no | omitted | Boolean. Accepted for forward-compatible provider route configuration; not yet applied by the embedded engine (#15). |
+
+`modelMetadata` is a map from provider id (1–64 chars, same pattern as
+`provider`) to an array of up to 1,000 model declarations:
+
+| Field | Required | Type and bounds | Description |
+| --- | --- | --- | --- |
+| `modelMetadata.<provider>[].id` | yes | string, 1–200 chars | Model id to match against `model.model`. |
+| `modelMetadata.<provider>[].variants` | no | array of up to 100 strings, each 1–100 chars | Variants accepted for that model. |
+
+Example:
+
+```json
+{
+  "model": { "provider": "anthropic", "model": "claude-sonnet-4-5", "variant": "high" },
+  "modelMetadata": {
+    "anthropic": [{ "id": "claude-sonnet-4-5", "variants": ["high", "low"] }]
+  },
+  "provider": { "apiKeyEnv": "ANTHROPIC_API_KEY" }
+}
+```
+
+## Review fields
+
+| Field | Required | Default | Validation and behaviour |
+| --- | --- | --- | --- |
+| `review.level` | no | `standard` | One of `auto`, `quick`, `standard`, `deep`. Selects defaults for finders, findings cap, verification concurrency and some quick-mode limits. |
+| `review.levels` | no | omitted | Per-level overrides for `quick`, `standard` and `deep`; see below. |
+| `review.criteria` | no | all built-ins plus custom | Array of 1–32 unique criterion ids; each id is 1–64 lowercase characters matching `^[a-z0-9][a-z0-9-]*$`. Unknown or duplicate ids fail with `CONFIG_INVALID`. |
+| `review.customCriteria` | no | `[]` | Up to 20 custom criterion assets that add or override built-in criteria; see [criteria](criteria.md). |
+| `review.maxFindings` | no | level preset: `25` / `50` / `100` | Integer 1–200. Maximum findings requested per finder and kept after host dedupe. |
+| `review.finders` | no | level preset: `1` / `2` / `4` | Integer 1–4. Number of independent finder steps. |
+| `review.verifierConcurrency` | no | level preset: `2` / `4` / `8` | Integer 1–16. Maximum concurrent verification steps. |
+| `review.modelChains` | no | derived from `model` and aliases | Object with optional `find`, `verify` and `summarize` chains; see model references. |
+| `review.verifierModel` | no | find chain | Model reference used by verification (and suggestion vetting) when `review.modelChains.verify` is not set. |
+| `review.verifyMode` | no | `verify` | `verify` checks whether the finding is real; `refute` asks the verifier to disprove it first. |
+| `review.lowConfidenceThreshold` | no | `0.5` | Number 0–1. Findings whose effective confidence is below this threshold are treated as unverified and cannot block. |
+| `review.summarizerModel` | no | `model` | Model reference used by the summary stage when `review.modelChains.summarize` is not set. |
+| `review.policyFiles` | no | `[]` | Up to 20 repository-relative files read from the base ref as untrusted review policy context. Each path is 1–1024 chars, not absolute, with no `..` segment or backslash. |
+| `review.policyFile` | no | omitted | Repository-relative structured policy file read from the base ref; see [policy](policy.md). Same path rules as `policyFiles`. |
+| `review.reconcilePriorThreads` | no | `true` | Boolean. Correlate prior inline review threads with new findings; settled threads may be suppressed/replied/resolved. |
+| `review.suggestions` | no | defaults below | Suggestion authoring and vetting settings. |
+
+Level presets and `auto`:
+
+- `quick`: 1 finder, 25 findings, concurrency 2; narrows limits to
+  `maxTurns: 150`, `maxTokens: 1000000`, `maxCostUsd: 10` and
+  `timeoutMs: 1350000`.
+- `standard`: 2 finders, 50 findings, concurrency 4.
+- `deep`: 4 finders, 100 findings, concurrency 8.
+- `auto`: draft PRs choose `quick`; a sensitive path, more than 40 changed
+  files or more than 150000 diff bytes chooses `deep`; PRs with at most 5
+  files, at most 20000 diff bytes and no degraded prefetch choose `quick`;
+  otherwise `standard`.
+- Effective limits are the configured `limits` narrowed by the chosen level
+  and its override. Level limits can only make a limit stricter, never larger.
+  Explicit top-level `finders`, `maxFindings` and `verifierConcurrency` take
+  precedence over level overrides.
+
+### `review.levels.<level>`
+
+`review.levels` is an object with optional `quick`, `standard` and `deep`
+members. Each member contains only:
+
+| Field | Required | Bounds | Description |
+| --- | --- | --- | --- |
+| `review.levels.<level>.finders` | no | integer 1–4 | Per-level finder count when top-level `finders` is unset. |
+| `review.levels.<level>.maxFindings` | no | integer 1–200 | Per-level findings cap when top-level `maxFindings` is unset. |
+| `review.levels.<level>.verifierConcurrency` | no | integer 1–16 | Per-level verifier concurrency when top-level value is unset. |
+| `review.levels.<level>.limits` | no | subset of `limits` | Narrow-only limit overrides for this level. |
+| `review.levels.<level>.models` | no | subset of `review.modelChains` | Stage chains replacing the top-level chains for this level. |
+
+`review.levels.<level>.limits` accepts optional `maxFiles` (integer 1–5000),
+`maxDiffBytes` (integer 1–20000000), `maxTurns` (integer 1–2000),
+`maxTokens` (integer 1–20000000), `maxCostUsd` (number 0–1000) and
+`timeoutMs` (integer 1000–86400000). `review.levels.<level>.models` accepts
+optional `find`, `verify` and `summarize` chains under the same 1–8 entry rules
+as `review.modelChains`.
+
+### `review.suggestions`
+
+| Field | Required | Default | Validation and behaviour |
+| --- | --- | --- | --- |
+| `review.suggestions.enabled` | no | `true` | Boolean. Enables suggestion authoring/vetting for eligible confirmed findings. |
+| `review.suggestions.maxCount` | no | `10` | Integer 0–50. Maximum suggestions kept. |
+| `review.suggestions.maxReplacementChars` | no | `4000` | Integer 1–20000. Maximum replacement text length. |
+| `review.suggestions.concurrency` | no | `4` | Integer 1–16. Maximum concurrent suggestion steps. |
+
+### Custom criteria fields
+
+`review.customCriteria[]` entries require all fields below. Built-in criteria
+and selection rules are described in [criteria](criteria.md).
+
+| Field | Required | Bounds |
+| --- | --- | --- |
+| `review.customCriteria[].id` | yes | 1–64 chars, `^[a-z0-9][a-z0-9-]*$` |
+| `review.customCriteria[].name` | yes | 1–100 chars |
+| `review.customCriteria[].summary` | yes | 1–200 chars |
+| `review.customCriteria[].prompt` | yes | 1–4000 chars |
+| `review.customCriteria[].severityGuidance` | yes | 1–1000 chars |
+| `review.customCriteria[].exampleFinding` | yes | strict finding draft described below; its `criterion` must equal `id` |
+
+`exampleFinding` contains `criterion` (1–100 chars), `severity` (`blocker`,
+`major`, `minor` or `nit`), `title` (1–200), `body` (1–20000), `confidence`
+(0–1), `anchor` (nullable object with relative `path` 1–1024 chars,
+positive integer `startLine`, optional positive integer `endLine` at least
+`startLine`, optional `side` `RIGHT` or `LEFT` defaulting to `RIGHT`),
+`evidence` (array of up to 32 entries with `kind` one of `code`, `diff`,
+`history`, `test`, `policy`, `docs`; `detail` 1–4000 chars; optional relative
+`path`; optional positive integer `line`; defaults to `[]`) and optional
+nullable `suggestion` (relative `path`, positive `startLine`, optional
+`endLine` at least `startLine`, `replacement` up to 20000 chars, `rationale`
+1–2000 chars; a suggestion path must match the finding anchor path when one is
+present).
+
+## Limits
+
+`limits` bounds prefetch, prompt size and all model workflows. Stage budgets
+are derived from these limits and cannot exceed them.
+
+| Field | Required | Default | Bounds | Description |
+| --- | --- | --- | --- | --- |
+| `limits.maxFiles` | no | `200` | integer 1–5000 | Maximum changed files read from prefetch or fixture context. |
+| `limits.maxDiffBytes` | no | `1000000` | integer 1–20000000 | Maximum diff bytes kept from prefetch or fixture context. |
+| `limits.maxTurns` | no | `300` | integer 1–2000 | Maximum model turns per review budget. |
+| `limits.maxTokens` | no | `2000000` | integer 1–20000000 | Maximum model tokens per review budget. |
+| `limits.maxCostUsd` | no | `20` | number 0–1000 | Maximum reported model cost in USD per review budget. |
+| `limits.timeoutMs` | no | `2700000` | integer 1000–86400000 | Maximum wall-clock review budget in milliseconds (default 45 minutes). |
+
+Budget shares: find plus verify use 70% of the review budget (finders share
+half of that, verification gets the rest), suggestion vetting uses 15%, and
+summarization uses 15%. A single in-flight provider call can overshoot before
+the next budget event. See [troubleshooting](troubleshooting.md) for
+`BUDGET_EXCEEDED`-related failures.
+
+## GitHub fields
+
+| Field | Required | Default | Validation and behaviour |
+| --- | --- | --- | --- |
+| `github.apiUrl` | no | `https://api.github.com` | Must be an `http://` or `https://` URL. Fixed origin for host REST reads and writes; redirects are refused. |
+| `github.graphqlUrl` | no | derived | Optional `http://` or `https://` URL used for GraphQL thread resolution. When omitted it is derived from `apiUrl` (`https://api.github.com/graphql` for GitHub.com). |
+| `github.tokenEnv` | no | `GITHUB_TOKEN` | Environment-variable name matching `^[A-Z][A-Z0-9_]*$` holding the read/write token. |
+| `github.prefetch` | no | object below | Optional prefetch reads. |
+
+| Field | Required | Default | Description |
+| --- | --- | --- | --- |
+| `github.prefetch.template` | no | `true` | Read the PR template from the base ref when present. |
+| `github.prefetch.linkedIssues` | no | `true` | Read closing/linked issues and recent comments. |
+| `github.prefetch.priorThreads` | no | `true` | Read prior reviews, inline threads and replies. |
+
+Optional prefetch failures are recorded in `context.degraded`; required PR
+metadata, changed files and diff failures stop the run before model calls.
+
+## Paths and Access
+
+| Field | Required | Default | Validation and behaviour |
+| --- | --- | --- | --- |
+| `paths.workspace` | no | `.` | String 1–4096 chars resolved against the configuration file directory (absolute paths remain absolute). The resolved path must exist and be a directory. It is the checkout the embedded review engine reads. |
+
+`access` controls whether a pull-request event may trigger a review:
+
+| Field | Required | Default | Validation and behaviour |
+| --- | --- | --- | --- |
+| `access.publicRepositories` | no | `true` | Boolean. Allow reviews in public repositories. |
+| `access.privateRepositories` | no | `true` | Boolean. Allow reviews in private repositories. |
+| `access.forkPullRequests` | no | `false` | Boolean. Allow pull requests from forks. |
+| `access.dependabot` | no | `false` | Boolean. Allow Dependabot pull requests through the normal identity rules; without an allowlist, `true` matches Dependabot directly. With a strict allowlist, include `dependabot[bot]` in `access.authors` to allow it. |
+| `access.allowedAssociations` | no | `["OWNER", "MEMBER", "COLLABORATOR"]` | Up to 10 values from `OWNER`, `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, `NONE`, `MANNEQUIN`. Used only when no allowlist is configured. |
+| `access.authors` | no | `[]` | Up to 200 logins, each 1–100 chars; matched case-insensitively. Any non-empty list switches to strict allowlist mode. |
+| `access.organizations` | no | `[]` | Up to 50 organization logins, each matching `^[A-Za-z0-9-]+$`; requires organization membership read permission. |
+| `access.teams` | no | `[]` | Up to 50 team names, each `org/team-slug` matching `^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$`; requires organization membership read permission. |
+
+See [action and access policy](action.md#access-policy) for the decision rules.
+
+## Submit fields
+
+| Field | Required | Default | Validation and behaviour |
+| --- | --- | --- | --- |
+| `submit.inlineComments` | no | `true` | Boolean. Post confirmed anchored findings as inline comments. Unanchored or unverified findings remain in the review body. |
+| `submit.resolveThreads` | no | `true` | Boolean. Resolve unresolved Assay inline threads whose finding is no longer confirmed through GitHub GraphQL. |
+| `submit.dismissStaleReviews` | no | `true` | Boolean. Dismiss previous superseded Assay reviews in `APPROVED` or `CHANGES_REQUESTED` state. |
+| `submit.replaceRequestedReviewers` | no | `false` | Boolean. Remove existing reviewer requests before applying `reviewers`/`teams`. Leave off if humans also manage reviewer requests. |
+| `submit.labels` | no | `[]` | Up to 50 label names, each 1–100 chars. Applied only when configured; requires `issues: write`. |
+| `submit.reviewers` | no | `[]` | Up to 20 user logins, each 1–100 chars. |
+| `submit.teams` | no | `[]` | Up to 20 team slugs, each matching `^[A-Za-z0-9._-]+$`. |
+
+Submission runs only for a real `--github` run without `--dry-run`; local runs
+without `--github` are dry-run only. Verdicts map to `APPROVE`, `COMMENT` or
+`REQUEST_CHANGES`; writes are host-owned and idempotent. See
+[GitHub Action](action.md#submission).
+
+## Complete defaulted shape
+
+[`assay.example.json`](../assay.example.json) is a valid configuration showing
+the defaulted shape. A minimal configuration only needs:
+
+```json
+{
+  "version": 1,
+  "model": { "provider": "anthropic", "model": "claude-sonnet-4-5" }
+}
+```
+
+## Exact field path index
+
+Every leaf field accepted by the strict schema, in `path` notation for search
+and review tooling (`<level>` is `quick`, `standard` or `deep`; `<stage>` is
+`find`, `verify` or `summarize`; `<provider>` is a provider id):
+
+- **access:** `access.allowedAssociations[]`, `access.authors[]`, `access.dependabot`, `access.forkPullRequests`, `access.organizations[]`, `access.privateRepositories`, `access.publicRepositories`, `access.teams[]`
+- **github:** `github.apiUrl`, `github.graphqlUrl`, `github.prefetch.linkedIssues`, `github.prefetch.priorThreads`, `github.prefetch.template`, `github.tokenEnv`
+- **limits:** `limits.maxCostUsd`, `limits.maxDiffBytes`, `limits.maxFiles`, `limits.maxTokens`, `limits.maxTurns`, `limits.timeoutMs`
+- **model:** `model.model`, `model.provider`, `model.variant`
+- **modelMetadata:** `modelMetadata.<provider>[].id`, `modelMetadata.<provider>[].variants[]`
+- **paths:** `paths.workspace`
+- **provider:** `provider.apiKeyEnv`, `provider.baseUrl`, `provider.includeUsage`
+- **review:** `review.criteria[]`, `review.customCriteria[].exampleFinding.anchor.endLine`, `review.customCriteria[].exampleFinding.anchor.path`, `review.customCriteria[].exampleFinding.anchor.side`, `review.customCriteria[].exampleFinding.anchor.startLine`, `review.customCriteria[].exampleFinding.body`, `review.customCriteria[].exampleFinding.confidence`, `review.customCriteria[].exampleFinding.criterion`, `review.customCriteria[].exampleFinding.evidence[].detail`, `review.customCriteria[].exampleFinding.evidence[].kind`, `review.customCriteria[].exampleFinding.evidence[].line`, `review.customCriteria[].exampleFinding.evidence[].path`, `review.customCriteria[].exampleFinding.severity`, `review.customCriteria[].exampleFinding.suggestion.endLine`, `review.customCriteria[].exampleFinding.suggestion.path`, `review.customCriteria[].exampleFinding.suggestion.rationale`, `review.customCriteria[].exampleFinding.suggestion.replacement`, `review.customCriteria[].exampleFinding.suggestion.startLine`, `review.customCriteria[].exampleFinding.title`, `review.customCriteria[].id`, `review.customCriteria[].name`, `review.customCriteria[].prompt`, `review.customCriteria[].severityGuidance`, `review.customCriteria[].summary`, `review.finders`, `review.level`, `review.lowConfidenceThreshold`, `review.maxFindings`, `review.policyFile`, `review.policyFiles[]`, `review.reconcilePriorThreads`, `review.suggestions.concurrency`, `review.suggestions.enabled`, `review.suggestions.maxCount`, `review.suggestions.maxReplacementChars`, `review.summarizerModel.model`, `review.summarizerModel.provider`, `review.summarizerModel.variant`, `review.verifierConcurrency`, `review.verifierModel.model`, `review.verifierModel.provider`, `review.verifierModel.variant`, `review.verifyMode`
+- **review.levels:** `review.levels.<level>.finders`, `review.levels.<level>.limits.maxCostUsd`, `review.levels.<level>.limits.maxDiffBytes`, `review.levels.<level>.limits.maxFiles`, `review.levels.<level>.limits.maxTokens`, `review.levels.<level>.limits.maxTurns`, `review.levels.<level>.limits.timeoutMs`, `review.levels.<level>.maxFindings`, `review.levels.<level>.models.<stage>[].model`, `review.levels.<level>.models.<stage>[].provider`, `review.levels.<level>.models.<stage>[].variant`, `review.levels.<level>.verifierConcurrency`
+- **review.modelChains:** `review.modelChains.<stage>[].model`, `review.modelChains.<stage>[].provider`, `review.modelChains.<stage>[].variant`
+- **submit:** `submit.dismissStaleReviews`, `submit.inlineComments`, `submit.labels[]`, `submit.replaceRequestedReviewers`, `submit.resolveThreads`, `submit.reviewers[]`, `submit.teams[]`
+- **version:** `version`

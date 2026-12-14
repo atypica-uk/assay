@@ -13,6 +13,7 @@ are opt-in and skipped unless their explicit environment flag is set.
 | Stubbed GitHub API | Host prefetch and submission through an injected `fetch` with fixed routes; covers pagination/limits, partial failures, rate limits, timeouts, redirects, idempotent submission and permission failures | `test/github.test.ts`, `test/security.test.ts`, `test/submit.test.ts`, `test/access.test.ts` |
 | CLI and Action | Flag validation, exit codes, annotations, output/metrics/job summary files, access gate ordering, network-free Action metadata and reference workflow | `test/cli.test.ts`, `test/action.test.ts` |
 | Golden fixtures | Expected final payload (findings, verdict, summary), telemetry metrics/spans and normalized event trace for a fixture PR | `fixtures/pr-basic/expected/`, `test/golden.test.ts` |
+| Documentation | Action inputs and every config schema path are documented; links, anchors and JSON/YAML code examples are checked by `npm run docs-check` | `test/docs.test.ts`, `scripts/check-docs.mjs` |
 | Live (opt-in) | Model-backed review, prompt-injection placement and a real read-only GitHub prefetch | `test/live/*.live.test.ts` |
 
 The scripted Foundry runtime lives in `test/helpers/scriptedFoundry.ts`. It
@@ -119,7 +120,9 @@ The `check` CI job runs on the repository's pinned Node version and executes:
 3. `npm run test:unit`;
 4. `npm run test:fixtures`;
 5. `npm run build`;
-6. a built CLI fixture dry run accepting only verdict exit codes
+6. `npm run docs-check` for relative links, anchors and documentation JSON/YAML
+   examples;
+7. a built CLI fixture dry run accepting only verdict exit codes
    (`0`, `10`, `20`), followed by `validate-config`.
 
 The job has no repository secrets, no external service dependencies and no

@@ -13,8 +13,10 @@ mise run test
 mise run build
 
 npm run test:fixtures   # golden fixture payload, telemetry and event trace
+npm run docs-check      # links, anchors and documentation JSON/YAML examples
 ```
 
+`mise run check` runs typecheck, the full test suite, build and `docs-check`.
 Test layers, fixture updates and opt-in live checks are described in
 [docs/testing.md](docs/testing.md).
 
