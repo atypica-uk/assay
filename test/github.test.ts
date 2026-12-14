@@ -296,7 +296,10 @@ describe("github prefetch", () => {
       prefetch(routes([
         { path: "/repos/o/r/pulls/7", status: 403, body: { message: "denied" } },
       ])),
-    ).rejects.toMatchObject({ code: "CONTEXT_INVALID" });
+    ).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+      message: expect.stringContaining("contents: read"),
+    });
 
     await expect(prefetch(routes(), config(), {})).rejects.toMatchObject({
       code: "CONTEXT_INVALID",
@@ -315,7 +318,13 @@ describe("github prefetch", () => {
       event,
       JSON.stringify({
         repository: { full_name: "o/r" },
-        pull_request: { number: 9 },
+        pull_request: {
+          number: 9,
+          title: "Fix",
+          user: { login: "alice" },
+          head: { sha: sha("b"), ref: "f", repo: { full_name: "o/r" } },
+          base: { sha: sha("a"), ref: "main", repo: { full_name: "o/r" } },
+        },
       }),
     );
     expect(resolveGitHubTarget({ event, env: {} })).toEqual({ repository: "o/r", number: 9 });

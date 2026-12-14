@@ -32,6 +32,8 @@ export interface GitHubRequestOptions {
   maxBytes: number;
   /** Keep a bounded prefix instead of failing when the response is larger. */
   truncate?: boolean;
+  /** Return these non-2xx statuses instead of throwing. */
+  allowStatuses?: readonly number[];
 }
 
 function joinUrl(baseUrl: string, path: string): URL {
@@ -123,7 +125,7 @@ export class GitHubClient {
       });
     }
     const body = await readBounded(response, options.maxBytes, options.truncate === true);
-    if (!response.ok) {
+    if (!response.ok && !(options.allowStatuses?.includes(response.status) ?? false)) {
       const rate = response.headers.get("x-ratelimit-remaining");
       const suffix = rate === "0" ? " (rate limited)" : "";
       throw new GitHubApiError({

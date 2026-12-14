@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,6 +103,55 @@ describe("cli", () => {
 
     expect(code).toBe(0);
     expect(JSON.parse(readFileSync(output, "utf8"))).toEqual(JSON.parse(run.stdout()));
+  });
+
+  it("enforces the access policy before prefetch and model calls", async () => {
+    root = mkdtempSync(path.join(tmpdir(), "assay-cli-access-"));
+    const configFile = path.join(root, "assay.json");
+    writeFileSync(
+      configFile,
+      JSON.stringify({ version: 1, model: { provider: "test", model: "test-model" } }),
+    );
+    const eventFile = path.join(root, "event.json");
+    const makeEvent = (association: string) => ({
+      action: "opened",
+      repository: { full_name: "o/r", private: false },
+      pull_request: {
+        number: 7,
+        title: "Improve fetch",
+        user: { login: "mallory" },
+        author_association: association,
+        head: { sha: "b".repeat(40), ref: "feature", repo: { full_name: "o/r" } },
+        base: { sha: "a".repeat(40), ref: "main", repo: { full_name: "o/r" } },
+      },
+    });
+    writeFileSync(eventFile, JSON.stringify(makeEvent("NONE")));
+
+    const args = [
+      "review",
+      "--config",
+      configFile,
+      "--github",
+      "--event",
+      eventFile,
+      "--repo",
+      "o/r",
+      "--pr",
+      "7",
+      "--engine",
+      "noop",
+      "--dry-run",
+    ];
+    const denied = capture();
+    expect(await runCli(args, denied.io)).toBe(1);
+    expect(denied.stderr()).toContain("ACCESS_DENIED");
+    expect(denied.stderr()).not.toContain("GITHUB_TOKEN");
+
+    writeFileSync(eventFile, JSON.stringify(makeEvent("MEMBER")));
+    const allowed = capture();
+    expect(await runCli(args, allowed.io)).toBe(1);
+    expect(allowed.stderr()).toContain("CONTEXT_INVALID");
+    expect(allowed.stderr()).toContain("GITHUB_TOKEN");
   });
 
   it("requires a token before GitHub prefetch", async () => {

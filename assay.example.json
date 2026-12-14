@@ -27,5 +27,15 @@
   },
   "paths": {
     "workspace": "."
+  },
+  "access": {
+    "publicRepositories": true,
+    "privateRepositories": true,
+    "forkPullRequests": false,
+    "dependabot": false,
+    "allowedAssociations": ["OWNER", "MEMBER", "COLLABORATOR"],
+    "authors": [],
+    "organizations": [],
+    "teams": []
   }
 }
