@@ -96,25 +96,37 @@ npm run build
 
 ## Review engines
 
-- **foundry** (default) runs two Foundry workflows. The first runs `finders`
-  concurrent finder steps, then one verify node per finder (concurrent, with a
-  bounded verifier pool). The second summarizes the host-deduped findings.
-  Findings are normalized and deduped deterministically; the host owns the
-  verdict, blocking set and coverage, so a model cannot approve around a
-  confirmed blocker.
+- **foundry** (default) runs two Foundry workflows. The first runs concurrent
+  finder steps, then one independent verifier per finding with bounded
+  concurrency and per-verifier budgets. The second summarizes the host-deduped
+  findings. Findings are normalized and deduped deterministically; the host
+  owns the verdict, blocking set and coverage, so a model cannot approve around
+  a confirmed blocker.
 - **noop** produces a valid, empty `comment` payload with no model calls. Use
   it for keyless smoke tests and CI.
 
 The engine is configured with `review.finders` (1–4),
-`review.verifierConcurrency` (1–16), and optional `review.verifierModel` and
-`review.summarizerModel` overrides. The workflow maps `limits` to Foundry's
+`review.verifierConcurrency` (1–16), `review.verifyMode` (`verify` or
+`refute`), `review.lowConfidenceThreshold`, and optional `review.verifierModel`
+and `review.summarizerModel` overrides. The workflow maps `limits` to Foundry's
 budget: cost, tokens, turns and wall-clock time all bound the run; retries are
 explicit on each step and an abort stops the workflow.
+
+Verification returns strict JSON verdicts with a reason, confidence and
+evidence. Malformed, empty, failed or conflicting verdicts become `unknown`;
+a single verifier failure does not corrupt other findings. Findings whose
+effective confidence is below `review.lowConfidenceThreshold` are treated as
+unverified and cannot block. Unverified findings force a `comment` verdict
+instead of `approve`.
 
 Budgets are reserved per stage: finders share half of the find/verify budget,
 verification gets the remainder, and the separate summary workflow has its own
 20% share. A finder cannot consume the verification budget, and the combined
 stages stay within the configured limits.
+
+Review criteria live in the versioned `src/review/criteria/v1/` directory and
+can be selected or overridden per repository in configuration. See
+[docs/criteria.md](docs/criteria.md).
 
 The Foundry engine currently runs in **embedded mode**: it uses the caller's
 workspace and provider environment. Treat that as a development surface until
@@ -180,6 +192,8 @@ host. The model never chooses the review event, comments or labels:
   "review": {
     "finders": 2,
     "verifierConcurrency": 4,
+    "verifyMode": "verify",
+    "lowConfidenceThreshold": 0.5,
     "policyFiles": [".github/assay.md"]
   },
   "limits": { "maxFiles": 200, "maxDiffBytes": 524288 },
@@ -207,6 +221,10 @@ host. The model never chooses the review event, comments or labels:
 - `review.finders` (1–4) and `review.verifierConcurrency` (1–16) bound the
   fan-out; `review.verifierModel` and `review.summarizerModel` can override the
   review model.
+- `review.criteria` selects and orders built-in criterion ids (default all);
+  `review.customCriteria` overrides a built-in id or adds a repository-specific
+  criterion. `review.verifyMode` chooses `verify` or `refute`, and
+  `review.lowConfidenceThreshold` controls the unverified rule.
 - `review.policyFiles` lists repository-relative review policy files to read
   from the base ref.
 - `github.prefetch` enables or disables the PR template, linked issues and

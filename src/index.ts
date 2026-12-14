@@ -40,7 +40,7 @@ export {
   type Verification,
   type VerificationStatus,
 } from "./contracts/review.js";
-export { REVIEW_PAYLOAD_EXAMPLE } from "./contracts/examples.js";
+export { FINDING_DRAFT_EXAMPLE, REVIEW_PAYLOAD_EXAMPLE } from "./contracts/examples.js";
 export {
   changedFileSchema,
   commitSummarySchema,

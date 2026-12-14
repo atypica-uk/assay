@@ -65,11 +65,12 @@ function fakeFoundry(handler: Handler): { foundry: Foundry; closed: () => boolea
 function config(overrides: {
   finders?: number;
   limits?: Partial<typeof limits>;
+  review?: Record<string, unknown>;
 } = {}) {
   return assayConfigSchema.parse({
     version: 1,
     model: { provider: "test", model: "test-model" },
-    review: { finders: overrides.finders ?? 2 },
+    review: { finders: overrides.finders ?? 2, ...overrides.review },
     ...(overrides.limits === undefined ? {} : { limits: overrides.limits }),
   });
 }
@@ -102,17 +103,19 @@ function draft(options: DraftOptions) {
   };
 }
 
-function verified(drafts: ReturnType<typeof draft>[], verdict: "confirmed" | "refuted" = "confirmed") {
-  return {
-    mode: "verify",
-    results: drafts.map((entry) => ({
-      finding: JSON.stringify(entry),
-      verdict,
-      reason: verdict === "confirmed" ? "supported by the code" : "not reproducible",
-    })),
-    confirmed: verdict === "confirmed" ? drafts.map((entry) => JSON.stringify(entry)) : [],
-    refuted: verdict === "refuted" ? drafts.map((entry) => JSON.stringify(entry)) : [],
-  };
+function confirmedMap(finders: Array<{ id: string; count: number }>, status: "confirmed" | "refuted" = "confirmed") {
+  const map = new Map<string, { status: "confirmed" | "refuted"; reason: string; evidence: never[]; confidence: number }>();
+  for (const finder of finders) {
+    for (let index = 0; index < finder.count; index += 1) {
+      map.set(`${finder.id}:${index}`, {
+        status,
+        reason: status === "confirmed" ? "supported by the code" : "not reproducible",
+        evidence: [],
+        confidence: 0.9,
+      });
+    }
+  }
+  return map;
 }
 
 async function review(
@@ -127,18 +130,21 @@ describe("foundry compile", () => {
   const finding = draft({ title: "Retry loop ignores the deadline" });
 
   it("dedupes by anchor, criterion and normalized title", () => {
-    const compiled = compileFindings(context, config(), [
-      {
-        id: "finder-1",
-        drafts: [finding],
-        verified: verified([finding]),
-      },
-      {
-        id: "finder-2",
-        drafts: [{ ...finding, title: "  retry LOOP ignores the deadline " }],
-        verified: verified([{ ...finding, title: "  retry LOOP ignores the deadline " }]),
-      },
-    ]);
+    const compiled = compileFindings(
+      context,
+      config(),
+      [
+        { id: "finder-1", drafts: [finding] },
+        {
+          id: "finder-2",
+          drafts: [{ ...finding, title: "  retry LOOP ignores the deadline " }],
+        },
+      ],
+      { verifications: confirmedMap([
+        { id: "finder-1", count: 1 },
+        { id: "finder-2", count: 1 },
+      ]) },
+    );
 
     expect(compiled.findings).toHaveLength(1);
     expect(compiled.findings[0]!.severity).toBe("major");
@@ -148,20 +154,26 @@ describe("foundry compile", () => {
   });
 
   it("fails closed when verifiers disagree or do not run", () => {
-    const conflict = compileFindings(context, config(), [
-      { id: "finder-1", drafts: [finding], verified: verified([finding]) },
+    const conflict = compileFindings(
+      context,
+      config(),
+      [
+        { id: "finder-1", drafts: [finding] },
+        { id: "finder-2", drafts: [finding] },
+      ],
       {
-        id: "finder-2",
-        drafts: [finding],
-        verified: verified([finding], "refuted"),
+        verifications: new Map([
+          ["finder-1:0", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+          ["finder-2:0", { status: "refuted", reason: "not reproducible", evidence: [], confidence: 0.9 }],
+        ]),
       },
-    ]);
+    );
     expect(conflict.verifications[0]!.status).toBe("unknown");
     expect(conflict.verdict).toBe("comment");
     expect(conflict.blockingFindingIds).toEqual([]);
 
     const unverified = compileFindings(context, config(), [
-      { id: "finder-1", drafts: [finding], verified: undefined },
+      { id: "finder-1", drafts: [finding] },
     ]);
     expect(unverified.verifications[0]!.status).toBe("unknown");
     expect(unverified.residualRisks).toContain("Some findings could not be verified.");
@@ -169,13 +181,12 @@ describe("foundry compile", () => {
 
   it("never approves around a blocker and honors maxFindings", () => {
     const blocker = draft({ title: "Remote code execution", severity: "blocker" });
-    const compiled = compileFindings(context, config(), [
-      {
-        id: "finder-1",
-        drafts: [blocker],
-        verified: verified([blocker], "refuted"),
-      },
-    ]);
+    const compiled = compileFindings(
+      context,
+      config(),
+      [{ id: "finder-1", drafts: [blocker] }],
+      { verifications: confirmedMap([{ id: "finder-1", count: 1 }], "refuted") },
+    );
     expect(compiled.verdict).toBe("comment");
 
     const many = Array.from({ length: 5 }, (_, index) =>
@@ -188,7 +199,8 @@ describe("foundry compile", () => {
         model: { provider: "test", model: "test-model" },
         review: { maxFindings: 2 },
       }),
-      [{ id: "finder-1", drafts: many, verified: verified(many) }],
+      [{ id: "finder-1", drafts: many }],
+      { verifications: confirmedMap([{ id: "finder-1", count: 5 }]) },
     );
     expect(limited.findings).toHaveLength(2);
     expect(limited.dropped).toBe(3);
@@ -221,8 +233,18 @@ describe("foundry engine", () => {
       }
       if (agent === "assay-verifier") {
         return input.prompt.includes("No test covers cancelled retries")
-          ? JSON.stringify({ verdict: "refuted", reason: "coverage exists" })
-          : JSON.stringify({ verdict: "confirmed", reason: "confirmed by code" });
+          ? JSON.stringify({
+              verdict: "refuted",
+              reason: "coverage exists",
+              confidence: 0.9,
+              evidence: [],
+            })
+          : JSON.stringify({
+              verdict: "confirmed",
+              reason: "confirmed by code",
+              confidence: 0.9,
+              evidence: [],
+            });
       }
       if (agent === "assay-summarizer") {
         return JSON.stringify({
@@ -261,7 +283,7 @@ describe("foundry engine", () => {
     const types = events.map((event) => (event as { type?: string }).type);
     expect(types).toContain("workflow.started");
     expect(types).toContain("parallel.started");
-    expect(types).toContain("verify.completed");
+    expect(types).toContain("forEach.started");
   });
 
   it("keeps a review when one finder fails and reports lower coverage", async () => {
@@ -438,6 +460,154 @@ describe("foundry engine", () => {
     );
   });
 
+  it("isolates malformed and failed verifier outcomes per finding", async () => {
+    const bad = draft({
+      title: "Bad issue",
+      anchor: { path: "src/fetch.ts", startLine: 30 },
+    });
+    const good = draft({
+      title: "Real issue",
+      anchor: { path: "src/fetch.ts", startLine: 40 },
+    });
+    for (const mode of ["malformed", "empty", "failed"] as const) {
+      const { foundry } = fakeFoundry((agent, input) => {
+        if (agent === "assay-finder") return JSON.stringify([bad, good]);
+        if (agent === "assay-verifier") {
+          if (input.prompt.includes("Bad issue")) {
+            if (mode === "failed") return new Error("verifier timed out");
+            if (mode === "empty") return "";
+            return JSON.stringify({ verdict: "maybe", reason: "", confidence: 2 });
+          }
+          return JSON.stringify({
+            verdict: "confirmed",
+            reason: "supported",
+            confidence: 0.93,
+            evidence: [
+              { kind: "code", detail: "line 40", path: "src/fetch.ts", line: 40 },
+            ],
+          });
+        }
+        return JSON.stringify({ overview: "summary", residualRisks: [] });
+      });
+      const engine = createFoundryReviewEngine({ create: async () => foundry });
+      const payload = await review(engine, config({ finders: 1 }));
+
+      const badFinding = payload.findings.find((entry) => entry.title === "Bad issue")!;
+      const goodFinding = payload.findings.find((entry) => entry.title === "Real issue")!;
+      const badVerdict = payload.verifications.find((entry) => entry.findingId === badFinding.id)!;
+      const goodVerdict = payload.verifications.find((entry) => entry.findingId === goodFinding.id)!;
+      expect(badVerdict.status).toBe("unknown");
+      expect(goodVerdict.status).toBe("confirmed");
+      expect(goodVerdict.confidence).toBe(0.93);
+      expect(goodVerdict.evidence).toHaveLength(1);
+      expect(payload.summary.coverage.notes.some((note) => note.startsWith("verification failed:"))).toBe(true);
+      expect(payload.summary.residualRisks).toContain("One or more findings could not be verified.");
+    }
+  });
+
+  it("supports refute mode and records verifier evidence and confidence", async () => {
+    let verifierPrompt = "";
+    const target = draft({ title: "Refuted issue" });
+    const { foundry } = fakeFoundry((agent, input) => {
+      if (agent === "assay-finder") return JSON.stringify([target]);
+      if (agent === "assay-verifier") {
+        verifierPrompt = input.prompt;
+        return JSON.stringify({
+          verdict: "refuted",
+          reason: "the guard already handles this",
+          confidence: 0.88,
+          evidence: [
+            { kind: "code", detail: "guard at line 10", path: "src/fetch.ts", line: 10 },
+          ],
+        });
+      }
+      return JSON.stringify({ overview: "summary", residualRisks: [] });
+    });
+    const engine = createFoundryReviewEngine({ create: async () => foundry });
+    const payload = await review(
+      engine,
+      config({ finders: 1, review: { verifyMode: "refute" } }),
+    );
+    expect(verifierPrompt).toContain("Try to refute this finding");
+    expect(payload.verifications[0]!.status).toBe("refuted");
+    expect(payload.verifications[0]!.evidence).toHaveLength(1);
+    expect(payload.verifications[0]!.confidence).toBe(0.88);
+    expect(payload.summary.verdict).toBe("approve");
+  });
+
+  it("treats low-confidence findings as unverified and never blocks on them", async () => {
+    const low = { ...draft({ title: "Low confidence blocker", severity: "blocker" }), confidence: 0.2 };
+    const { foundry } = fakeFoundry((agent, input) => {
+      if (agent === "assay-finder") return JSON.stringify([low]);
+      if (agent === "assay-verifier") {
+        return JSON.stringify({
+          verdict: "confirmed",
+          reason: "looks real",
+          confidence: 0.95,
+          evidence: [],
+        });
+      }
+      return JSON.stringify({ overview: "summary", residualRisks: [] });
+    });
+    const engine = createFoundryReviewEngine({ create: async () => foundry });
+    const payload = await review(engine, config({ finders: 1 }));
+
+    expect(payload.verifications[0]!.status).toBe("unknown");
+    expect(payload.verifications[0]!.reason).toContain("Low confidence");
+    expect(payload.findings[0]!.confidence).toBe(0.2);
+    expect(payload.summary.verdict).toBe("comment");
+    expect(payload.summary.blockingFindingIds).toEqual([]);
+    expect(payload.summary.coverage.notes).toContain("low-confidence findings: 1");
+    expect(payload.summary.residualRisks).toContain(
+      "Low-confidence findings were treated as unverified.",
+    );
+  });
+
+  it("runs verifiers with bounded concurrency and budgets", async () => {
+    const first = draft({ title: "First issue", anchor: { path: "src/a.ts", startLine: 1 } });
+    const second = draft({ title: "Second issue", anchor: { path: "src/a.ts", startLine: 2 } });
+    let started = 0;
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let verifierBudget: RunInput["budget"];
+    const { foundry } = fakeFoundry(async (agent, input) => {
+      if (agent === "assay-finder") return JSON.stringify([first, second]);
+      if (agent === "assay-verifier") {
+        started += 1;
+        if (started === 2) release();
+        await gate;
+        verifierBudget = input.budget;
+        return JSON.stringify({
+          verdict: "confirmed",
+          reason: "ok",
+          confidence: 0.9,
+          evidence: [],
+        });
+      }
+      return JSON.stringify({ overview: "summary", residualRisks: [] });
+    });
+    const engine = createFoundryReviewEngine({ create: async () => foundry });
+    await review(
+      engine,
+      config({
+        finders: 1,
+        review: { verifierConcurrency: 2 },
+        limits: { maxTokens: 10_000, maxCostUsd: 1, maxTurns: 100 },
+      }),
+    );
+    expect(started).toBe(2);
+    expect(verifierBudget).toBeDefined();
+    expect(verifierBudget!.maxTokens!).toBeLessThanOrEqual(
+      Math.floor(10_000 * 0.8),
+    );
+    expect(verifierBudget!.maxCost!).toBeLessThanOrEqual(0.8);
+    expect(verifierBudget!.maxTurns!).toBeLessThanOrEqual(
+      Math.floor(100 * 0.8),
+    );
+  });
+
   it("surfaces verifier failures and leaves findings unverified", async () => {
     const { foundry } = fakeFoundry((agent, input) =>
       agent === "assay-verifier"
@@ -451,7 +621,7 @@ describe("foundry engine", () => {
     expect(payload.summary.verdict).toBe("comment");
     expect(
       payload.summary.coverage.notes.some((note) =>
-        note.includes("verification verify-1 failed: invalid verdict"),
+        note.startsWith("verification failed:"),
       ),
     ).toBe(true);
     expect(payload.summary.residualRisks).toContain(
@@ -483,8 +653,8 @@ describe("foundry engine", () => {
       if (agent === "assay-verifier") {
         verifierCalls += 1;
         return verifierCalls === 1
-          ? JSON.stringify({ verdict: "confirmed", reason: "first" })
-          : JSON.stringify({ verdict: "refuted", reason: "second" });
+          ? JSON.stringify({ verdict: "confirmed", reason: "first", confidence: 0.9, evidence: [] })
+          : JSON.stringify({ verdict: "refuted", reason: "second", confidence: 0.9, evidence: [] });
       }
       return handler()(agent, input);
     });
@@ -520,9 +690,12 @@ describe("foundry engine", () => {
   });
 
   it("carries the fixture contract through a compiled result", () => {
-    const compiled: CompiledReview = compileFindings(context, config(), [
-      { id: "finder-1", drafts: [confirmed], verified: verified([confirmed]) },
-    ]);
+    const compiled: CompiledReview = compileFindings(
+      context,
+      config(),
+      [{ id: "finder-1", drafts: [confirmed] }],
+      { verifications: confirmedMap([{ id: "finder-1", count: 1 }]) },
+    );
     expect(compiled.counts.filesReviewed).toBe(context.files.length);
     expect(readFileSync(path.join(fixture, "pr.json"), "utf8")).toContain('"number": 42');
   });
