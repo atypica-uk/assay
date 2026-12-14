@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config/config.js";
 import { AssayError } from "../src/errors.js";
+import { resolveReviewProfile } from "../src/review/profile.js";
 
 let root: string | undefined;
 
@@ -58,9 +59,11 @@ describe("config", () => {
       maxCostUsd: 20,
       timeoutMs: 2_700_000,
     });
-    expect(loaded.config.review.maxFindings).toBe(50);
-    expect(loaded.config.review.finders).toBe(2);
-    expect(loaded.config.review.verifierConcurrency).toBe(4);
+    const resolved = resolveReviewProfile(loaded.config).config;
+    expect(resolved.review.level).toBe("standard");
+    expect(resolved.review.maxFindings).toBe(50);
+    expect(resolved.review.finders).toBe(2);
+    expect(resolved.review.verifierConcurrency).toBe(4);
     expect(loaded.config.review.verifyMode).toBe("verify");
     expect(loaded.config.review.lowConfidenceThreshold).toBe(0.5);
     expect(loaded.config.review.customCriteria).toEqual([]);

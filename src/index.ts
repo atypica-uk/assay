@@ -3,9 +3,13 @@ export {
   assayConfigSchema,
   limitsSchema,
   loadConfig,
+  modelChainsSchema,
   type AssayConfig,
   type AssayLimits,
+  type AssayModel,
   type LoadedConfig,
+  type ModelChains,
+  type ReviewConfig,
 } from "./config/config.js";
 export { formatIssues } from "./zodError.js";
 export {
@@ -74,6 +78,14 @@ export {
   type GitHubEventPayload,
   type ReadEventOptions,
 } from "./github/event.js";
+export {
+  resolveReviewProfile,
+  type ResolvedAssayConfig,
+  type ResolvedReviewConfig,
+  type ReviewLevel,
+  type ReviewProfile,
+  type ResolveReviewProfileOptions,
+} from "./review/profile.js";
 export {
   planSubmission,
   submitReview,

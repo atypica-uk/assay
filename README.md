@@ -107,10 +107,25 @@ npm run build
 
 The engine is configured with `review.finders` (1–4),
 `review.verifierConcurrency` (1–16), `review.verifyMode` (`verify` or
-`refute`), `review.lowConfidenceThreshold`, and optional `review.verifierModel`
-and `review.summarizerModel` overrides. The workflow maps `limits` to Foundry's
-budget: cost, tokens, turns and wall-clock time all bound the run; retries are
-explicit on each step and an abort stops the workflow.
+`refute`), `review.lowConfidenceThreshold`, and independent model chains:
+
+- `review.modelChains.find`, `.verify` and `.summarize` are ordered fallback
+  chains passed to Foundry as named model sets. `verifierModel` and
+  `summarizerModel` remain single-model aliases.
+- `review.level` selects `quick` (1 finder, 25 findings, half budget caps),
+  `standard` (2, 50) or `deep` (4, 100, 8 verifier slots), or `auto` to derive
+  the level from PR size, sensitive files, draft state and prefetch degradation.
+  `review.levels.<level>` can override finder count, limits (narrow-only) and
+  stage model mixes; top-level values take precedence.
+- Explicit variants are validated against `modelMetadata` declarations; unknown
+  variants fail `CONFIG_INVALID` before the runtime starts.
+- `--model provider/model[@variant]` overrides all stage chains for one local
+  run.
+
+The workflow maps effective `limits` to Foundry's budget: cost, tokens, turns
+and wall-clock time all bound the run; levels and per-level limits only narrow
+the configured caps. Retries are explicit on each step and an abort stops the
+workflow.
 
 Verification returns strict JSON verdicts with a reason, confidence and
 evidence. Malformed, empty, failed or conflicting verdicts become `unknown`;
@@ -188,12 +203,20 @@ host. The model never chooses the review event, comments or labels:
 {
   "version": 1,
   "model": { "provider": "anthropic", "model": "claude-sonnet-4-5" },
+  "modelMetadata": {
+    "anthropic": [{ "id": "claude-sonnet-4-5", "variants": ["high"] }]
+  },
   "provider": { "apiKeyEnv": "ANTHROPIC_API_KEY" },
   "review": {
+    "level": "standard",
     "finders": 2,
     "verifierConcurrency": 4,
     "verifyMode": "verify",
     "lowConfidenceThreshold": 0.5,
+    "modelChains": {
+      "find": [{ "provider": "anthropic", "model": "claude-sonnet-4-5" }],
+      "verify": [{ "provider": "anthropic", "model": "claude-sonnet-4-5" }]
+    },
     "policyFiles": [".github/assay.md"]
   },
   "limits": { "maxFiles": 200, "maxDiffBytes": 524288 },
@@ -225,6 +248,9 @@ host. The model never chooses the review event, comments or labels:
   `review.customCriteria` overrides a built-in id or adds a repository-specific
   criterion. `review.verifyMode` chooses `verify` or `refute`, and
   `review.lowConfidenceThreshold` controls the unverified rule.
+- `review.modelChains`, `review.level`/`review.levels` and `modelMetadata`
+  control stage fallback chains, levels and variant validation; `--model`
+  overrides all stages for one run.
 - `review.policyFiles` lists repository-relative review policy files to read
   from the base ref.
 - `github.prefetch` enables or disables the PR template, linked issues and

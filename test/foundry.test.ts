@@ -17,7 +17,14 @@ import {
   type CompiledReview,
 } from "../src/review/foundry/compile.js";
 import { createFoundryReviewEngine } from "../src/review/foundry/engine.js";
-import { buildAgents } from "../src/review/foundry/workflow.js";
+import {
+  buildAgents,
+  buildFoundryConfig,
+  FIND_MODEL_SET,
+  SUMMARIZE_MODEL_SET,
+  VERIFY_MODEL_SET,
+} from "../src/review/foundry/workflow.js";
+import { resolveReviewProfile } from "../src/review/profile.js";
 
 const repoRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const fixture = path.join(repoRoot, "fixtures/pr-basic");
@@ -27,7 +34,9 @@ const context = loadContext({ fixture, limits });
 type Handler = (agent: string, input: RunInput) => string | Error | Promise<string | Error>;
 
 function fakeFoundry(handler: Handler): { foundry: Foundry; closed: () => boolean } {
-  const agents = new Map(buildAgents(config()).map((entry) => [entry.id, entry]));
+  const agents = new Map(
+    buildAgents(resolveReviewProfile(config()).config).map((entry) => [entry.id, entry]),
+  );
   let closed = false;
   const foundry: Foundry = {
     mode: "embedded",
@@ -667,25 +676,33 @@ describe("foundry engine", () => {
     expect(payload.summary.verdict).toBe("comment");
   });
 
-  it("uses configured verifier and summarizer models", () => {
-    const agents = buildAgents(
-      assayConfigSchema.parse({
-        version: 1,
-        model: { provider: "test", model: "finder-model" },
-        review: {
-          verifierModel: { provider: "other", model: "verifier-model", variant: "high" },
-          summarizerModel: { provider: "other", model: "summary-model" },
-        },
-      }),
-    );
+  it("uses configured verifier and summarizer model sets", () => {
+    const settings = assayConfigSchema.parse({
+      version: 1,
+      model: { provider: "test", model: "finder-model" },
+      modelMetadata: {
+        other: [{ id: "verifier-model", variants: ["high"] }],
+      },
+      review: {
+        verifierModel: { provider: "other", model: "verifier-model", variant: "high" },
+        summarizerModel: { provider: "other", model: "summary-model" },
+      },
+    });
+    const resolved = resolveReviewProfile(settings);
+    const agents = buildAgents(resolved.config);
     expect(agents.find((entry) => entry.id === "assay-verifier")?.model).toEqual({
-      providerID: "other",
-      modelID: "verifier-model",
-      variant: "high",
+      set: VERIFY_MODEL_SET,
     });
     expect(agents.find((entry) => entry.id === "assay-summarizer")?.model).toEqual({
-      providerID: "other",
-      modelID: "summary-model",
+      set: SUMMARIZE_MODEL_SET,
+    });
+    const foundryConfig = buildFoundryConfig(resolved.config);
+    expect(foundryConfig.modelSets).toEqual({
+      [FIND_MODEL_SET]: [{ providerID: "test", modelID: "finder-model" }],
+      [VERIFY_MODEL_SET]: [
+        { providerID: "other", modelID: "verifier-model", variant: "high" },
+      ],
+      [SUMMARIZE_MODEL_SET]: [{ providerID: "other", modelID: "summary-model" }],
     });
   });
 

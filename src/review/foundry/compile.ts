@@ -271,7 +271,7 @@ export function compileFindings(
     return left.finding.id.localeCompare(right.finding.id);
   });
 
-  const kept = entries.slice(0, config.review.maxFindings);
+  const kept = entries.slice(0, config.review.maxFindings ?? 50);
   const dropped = entries.length - kept.length;
   const notes: string[] = [
     ...(options.finderFailures ?? []).map(

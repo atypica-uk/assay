@@ -148,7 +148,7 @@ If context a criterion needs is missing (for example no PR description or policy
 invent it; fail closed by omitting the finding or noting missing context in coverage. A finding
 without a usable file and line anchor may use "anchor": null, but explain why it cannot be anchored.
 
-Return a JSON array with at most ${config.review.maxFindings} findings. Each finding must match:
+Return a JSON array with at most ${config.review.maxFindings ?? 50} findings. Each finding must match:
 {
   "criterion": "one of the criterion ids above",
   "severity": "blocker" | "major" | "minor" | "nit",

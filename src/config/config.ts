@@ -37,6 +37,36 @@ const modelSchema = z.strictObject({
   variant: z.string().min(1).max(100).optional(),
 });
 
+/** One configured provider/model/variant reference. */
+export type AssayModel = z.infer<typeof modelSchema>;
+
+const modelChainSchema = z
+  .array(modelSchema)
+  .min(1)
+  .max(8)
+  .superRefine((models, context) => {
+    const seen = new Set<string>();
+    for (const [index, model] of models.entries()) {
+      const key = `${model.provider}\u0000${model.model}\u0000${model.variant ?? ""}`;
+      if (seen.has(key)) {
+        context.addIssue({
+          code: "custom",
+          path: [index],
+          message: `duplicate model "${model.provider}/${model.model}${model.variant === undefined ? "" : `@${model.variant}`}"`,
+        });
+      }
+      seen.add(key);
+    }
+  });
+
+/** Ordered fallback chains per review stage. */
+export const modelChainsSchema = z.strictObject({
+  find: modelChainSchema.optional(),
+  verify: modelChainSchema.optional(),
+  summarize: modelChainSchema.optional(),
+});
+export type ModelChains = z.infer<typeof modelChainsSchema>;
+
 const providerSchema = z.strictObject({
   baseUrl: httpUrl.optional(),
   apiKeyEnv: envName.optional(),
@@ -52,6 +82,43 @@ export const limitsSchema = z.strictObject({
   maxCostUsd: z.number().min(0).max(1_000).default(20),
   timeoutMs: z.number().int().min(1_000).max(86_400_000).default(2_700_000),
 });
+
+const limitsOverrideSchema = z.strictObject({
+  maxFiles: z.number().int().min(1).max(5_000).optional(),
+  maxDiffBytes: z.number().int().min(1).max(20_000_000).optional(),
+  maxTurns: z.number().int().min(1).max(2_000).optional(),
+  maxTokens: z.number().int().min(1).max(20_000_000).optional(),
+  maxCostUsd: z.number().min(0).max(1_000).optional(),
+  timeoutMs: z.number().int().min(1_000).max(86_400_000).optional(),
+});
+
+const levelOverrideSchema = z.strictObject({
+  finders: z.number().int().min(1).max(4).optional(),
+  maxFindings: z.number().int().min(1).max(200).optional(),
+  verifierConcurrency: z.number().int().min(1).max(16).optional(),
+  limits: limitsOverrideSchema.optional(),
+  models: modelChainsSchema.optional(),
+});
+
+const levelsSchema = z.strictObject({
+  quick: levelOverrideSchema.optional(),
+  standard: levelOverrideSchema.optional(),
+  deep: levelOverrideSchema.optional(),
+});
+
+const declaredModelSchema = z.strictObject({
+  id: z.string().min(1).max(200),
+  variants: z.array(z.string().min(1).max(100)).max(100).optional(),
+});
+
+const modelMetadataSchema = z.record(
+  z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z0-9][a-z0-9._-]*$/, "must be a provider id"),
+  z.array(declaredModelSchema).max(1_000),
+);
 
 const criterionId = z
   .string()
@@ -69,17 +136,21 @@ const customCriterionSchema = z.strictObject({
 });
 
 const reviewSchema = z.strictObject({
+  level: z.enum(["auto", "quick", "standard", "deep"]).default("standard"),
+  levels: levelsSchema.optional(),
   criteria: z.array(criterionId).min(1).max(32).optional(),
   customCriteria: z.array(customCriterionSchema).max(20).default([]),
-  maxFindings: z.number().int().min(1).max(200).default(50),
-  finders: z.number().int().min(1).max(4).default(2),
-  verifierConcurrency: z.number().int().min(1).max(16).default(4),
+  maxFindings: z.number().int().min(1).max(200).optional(),
+  finders: z.number().int().min(1).max(4).optional(),
+  verifierConcurrency: z.number().int().min(1).max(16).optional(),
+  modelChains: modelChainsSchema.optional(),
   verifierModel: modelSchema.optional(),
   verifyMode: z.enum(["verify", "refute"]).default("verify"),
   lowConfidenceThreshold: z.number().min(0).max(1).default(0.5),
   summarizerModel: modelSchema.optional(),
   policyFiles: z.array(relativePath).max(20).default([]),
 });
+export type ReviewConfig = z.infer<typeof reviewSchema>;
 
 const prefetchSchema = z.strictObject({
   template: z.boolean().default(true),
@@ -150,6 +221,7 @@ const accessSchema = z.strictObject({
 export const assayConfigSchema = z.strictObject({
   version: z.literal(1),
   model: modelSchema,
+  modelMetadata: modelMetadataSchema.optional(),
   provider: providerSchema.optional(),
   review: z.prefault(reviewSchema, {}),
   limits: z.prefault(limitsSchema, {}),

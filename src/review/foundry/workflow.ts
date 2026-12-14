@@ -1,6 +1,7 @@
 import {
   defineAgent,
   defineModelPolicy,
+  defineModelSets,
   defineWorkflow,
   type AgentDescriptor,
   type Budget,
@@ -9,7 +10,8 @@ import {
   type WorkflowDescriptor,
 } from "@atypica/foundry";
 import { z } from "zod";
-import type { AssayConfig } from "../../config/config.js";
+import type { AssayModel } from "../../config/config.js";
+import type { ResolvedAssayConfig } from "../profile.js";
 import {
   evidenceSchema,
   findingDraftSchema,
@@ -47,7 +49,15 @@ export interface VerificationItem {
   draft: FindingDraft;
 }
 
-export function toModelRef(model: AssayConfig["model"]): ModelRef {
+export const FIND_MODEL_SET = "assay-find";
+export const VERIFY_MODEL_SET = "assay-verify";
+export const SUMMARIZE_MODEL_SET = "assay-summarize";
+
+function toConcrete(model: AssayModel): {
+  providerID: string;
+  modelID: string;
+  variant?: string;
+} {
   return {
     providerID: model.provider,
     modelID: model.model,
@@ -72,39 +82,44 @@ function agent(input: {
 }
 
 /** Builds the reviewer, verifier and summarizer agents for one run. */
-export function buildAgents(config: AssayConfig): AgentDescriptor[] {
+export function buildAgents(_config: ResolvedAssayConfig): AgentDescriptor[] {
   return [
     agent({
       id: FINDER_AGENT,
       description: "Independent pull-request finder",
       system: FINDER_SYSTEM,
-      model: toModelRef(config.model),
+      model: { set: FIND_MODEL_SET },
       tools: REVIEW_TOOLS,
     }),
     agent({
       id: VERIFIER_AGENT,
       description: "Independent finding verifier",
       system: VERIFIER_SYSTEM,
-      model: toModelRef(config.review.verifierModel ?? config.model),
+      model: { set: VERIFY_MODEL_SET },
       tools: REVIEW_TOOLS,
     }),
     agent({
       id: SUMMARIZER_AGENT,
       description: "Review summarizer",
       system: SUMMARIZER_SYSTEM,
-      model: toModelRef(config.review.summarizerModel ?? config.model),
+      model: { set: SUMMARIZE_MODEL_SET },
       tools: [],
     }),
   ];
 }
 
 /** Builds the Foundry configuration used by the review engine. */
-export function buildFoundryConfig(config: AssayConfig): FoundryConfig {
-  const model = toModelRef(config.model);
+export function buildFoundryConfig(config: ResolvedAssayConfig): FoundryConfig {
+  const fallback = toConcrete(config.review.modelChains.find[0]!);
   return {
     modelPolicy: defineModelPolicy({
-      tiers: { fast: model, balanced: model, powerful: model },
+      tiers: { fast: fallback, balanced: fallback, powerful: fallback },
       defaultTier: "balanced",
+    }),
+    modelSets: defineModelSets({
+      [FIND_MODEL_SET]: config.review.modelChains.find.map(toConcrete),
+      [VERIFY_MODEL_SET]: config.review.modelChains.verify.map(toConcrete),
+      [SUMMARIZE_MODEL_SET]: config.review.modelChains.summarize.map(toConcrete),
     }),
     agents: buildAgents(config),
     runtime: { mode: "embedded" },
@@ -129,7 +144,7 @@ function scaleBudget(budget: Budget, fraction: number, duration: boolean): Budge
 }
 
 /** The find and verify workflow budget; the summary keeps its own share. */
-export function budgetFromLimits(config: AssayConfig): Budget {
+export function budgetFromLimits(config: ResolvedAssayConfig): Budget {
   const limits = config.limits;
   return scaleBudget(
     {
@@ -144,7 +159,7 @@ export function budgetFromLimits(config: AssayConfig): Budget {
 }
 
 /** Reserves half the find workflow for verification by capping each finder. */
-export function finderStepBudget(config: AssayConfig): Budget {
+export function finderStepBudget(config: ResolvedAssayConfig): Budget {
   const find = budgetFromLimits(config);
   const share = FINDER_STAGE_SHARE / config.review.finders;
   return {
@@ -158,7 +173,7 @@ export function finderStepBudget(config: AssayConfig): Budget {
 }
 
 /** The separate summary workflow gets the remaining share. */
-export function summaryBudgetFromLimits(config: AssayConfig): Budget {
+export function summaryBudgetFromLimits(config: ResolvedAssayConfig): Budget {
   const limits = config.limits;
   return scaleBudget(
     {
@@ -173,7 +188,7 @@ export function summaryBudgetFromLimits(config: AssayConfig): Budget {
 }
 
 /** Builds the concurrent find and independent verify workflow. */
-export function buildFindWorkflow(config: AssayConfig): WorkflowDescriptor {
+export function buildFindWorkflow(config: ResolvedAssayConfig): WorkflowDescriptor {
   const finderCount = config.review.finders;
   const finderSteps = Array.from({ length: finderCount }, (_, index) => ({
     id: `finder-${index + 1}`,
