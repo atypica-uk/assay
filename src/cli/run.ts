@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { loadConfig } from "../config/config.js";
+import { loadConfig, type AssayModel } from "../config/config.js";
 import { AssayError } from "../errors.js";
 import { assertAccess, evaluateAccess } from "../github/access.js";
 import { readGitHubEvent } from "../github/event.js";
@@ -44,6 +44,7 @@ Review options:
   --event <file>    Read a GitHub pull_request event (default: GITHUB_EVENT_PATH); with --github it also gates access
   --dry-run         Produce and validate the review payload without submitting it
   --engine <name>   Review engine: foundry (default) or noop for a keyless dry run
+  --model <spec>    Override all stage models for this run: provider/model[@variant]
   --output <file>   Also write the payload JSON to a file
   --result <file>   Write the submission result JSON (requires real submission)
 
@@ -61,6 +62,7 @@ interface ReviewArgs {
   pr?: number;
   dryRun: boolean;
   engine: EngineName;
+  model?: AssayModel;
   output?: string;
   result?: string;
 }
@@ -80,6 +82,31 @@ function takeValue(args: readonly string[], index: number, flag: string): [strin
   const value = args[index + 1];
   if (value === undefined || value.startsWith("--")) usage(`${flag} requires a value`);
   return [value, index + 2];
+}
+
+function parseModelSpec(value: string): AssayModel {
+  const slash = value.indexOf("/");
+  const at = value.lastIndexOf("@");
+  const hasVariant = at > slash && at !== -1;
+  const base = hasVariant ? value.slice(0, at) : value;
+  const variant = hasVariant ? value.slice(at + 1) : undefined;
+  const split = base.indexOf("/");
+  const provider = base.slice(0, split);
+  const model = base.slice(split + 1);
+  if (
+    split <= 0 ||
+    model.length === 0 ||
+    !/^[a-z0-9][a-z0-9._-]*$/.test(provider) ||
+    model.length > 200 ||
+    (variant !== undefined && (variant.length === 0 || variant.length > 100))
+  ) {
+    usage("--model must be provider/model[@variant]");
+  }
+  return {
+    provider,
+    model,
+    ...(variant === undefined ? {} : { variant }),
+  };
 }
 
 function parseReviewArgs(args: readonly string[]): ReviewArgs {
@@ -142,6 +169,12 @@ function parseReviewArgs(args: readonly string[]): ReviewArgs {
           usage("--engine must be foundry or noop");
         }
         parsed.engine = value;
+        index = next;
+        break;
+      }
+      case "--model": {
+        const [value, next] = takeValue(args, index, name);
+        parsed.model = parseModelSpec(value);
         index = next;
         break;
       }
@@ -245,6 +278,7 @@ async function review(args: readonly string[], io: CliIO): Promise<void> {
     env: io.env,
     cwd: io.cwd,
     engine,
+    ...(parsed.model === undefined ? {} : { modelOverride: parsed.model }),
   });
   const text = `${JSON.stringify(run.payload, null, 2)}\n`;
   io.stdout(text);

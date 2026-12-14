@@ -232,6 +232,36 @@ describe("cli", () => {
       ),
     ).toBe(2);
     expect(result.stderr()).toContain("--result requires real submission");
+
+    const model = capture();
+    expect(
+      await runCli(
+        ["review", "--config", "assay.example.json", "--fixture", "fixtures/pr-basic", "--model", "missing-slash", "--dry-run"],
+        model.io,
+      ),
+    ).toBe(2);
+    expect(model.stderr()).toContain("--model must be provider/model");
+  });
+
+  it("accepts a per-run model override", async () => {
+    const run = capture();
+    expect(
+      await runCli(
+        [
+          "review",
+          "--config",
+          "assay.example.json",
+          "--fixture",
+          "fixtures/pr-basic",
+          "--engine",
+          "noop",
+          "--model",
+          "local/dev-model@high",
+          "--dry-run",
+        ],
+        run.io,
+      ),
+    ).toBe(0);
   });
 
   it("reports a missing provider credential for the foundry engine", async () => {

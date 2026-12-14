@@ -13,6 +13,7 @@ export interface RunReviewOptions {
   env?: NodeJS.ProcessEnv;
   cwd?: string;
   signal?: AbortSignal;
+  modelOverride?: LoadedConfig["config"]["model"];
   onEvent?: (event: unknown) => void;
   engine?: ReviewEngine;
 }
@@ -41,6 +42,9 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewRun> {
       workspace: options.config.workspace,
       ...(options.env === undefined ? {} : { env: options.env }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...(options.modelOverride === undefined
+        ? {}
+        : { modelOverride: options.modelOverride }),
       ...(options.onEvent === undefined ? {} : { onEvent: options.onEvent }),
     }),
   );

@@ -13,6 +13,7 @@ import { summaryDraftSchema, type SummaryDraft } from "../../contracts/review.js
 import type { ReviewContext } from "../../context/context.js";
 import { AssayError } from "../../errors.js";
 import { resolveCriteria } from "../criteria/index.js";
+import { resolveReviewProfile, type ResolvedAssayConfig } from "../profile.js";
 import type { ReviewEngine, ReviewEngineOptions } from "../engine.js";
 import {
   buildPayload,
@@ -60,7 +61,7 @@ async function runToResult(
 }
 
 function finderResults(
-  config: AssayConfig,
+  config: ResolvedAssayConfig,
   artifacts: Readonly<Record<string, unknown>>,
 ): FinderResult[] {
   return Array.from({ length: config.review.finders }, (_, index) => ({
@@ -125,16 +126,22 @@ export function createFoundryReviewEngine(
       if (engineOptions.signal?.aborted) {
         throw new AssayError({ code: "REVIEW_ABORTED", message: "Review was aborted" });
       }
-      resolveCriteria(config);
+      const profile = resolveReviewProfile(config, context, {
+        ...(engineOptions.modelOverride === undefined
+          ? {}
+          : { modelOverride: engineOptions.modelOverride }),
+      });
+      const effective = profile.config;
+      resolveCriteria(effective);
       const env = engineOptions.env ?? process.env;
-      if (config.provider?.baseUrl !== undefined) {
+      if (effective.provider?.baseUrl !== undefined) {
         throw new AssayError({
           code: "REVIEW_FAILED",
           message:
             "provider.baseUrl is only supported by the isolated runtime, which is not wired yet; use a built-in provider",
         });
       }
-      const keyEnv = config.provider?.apiKeyEnv;
+      const keyEnv = effective.provider?.apiKeyEnv;
       if (keyEnv !== undefined && (env[keyEnv] ?? "").trim() === "") {
         throw new AssayError({
           code: "REVIEW_FAILED",
@@ -142,15 +149,10 @@ export function createFoundryReviewEngine(
         });
       }
 
-      const foundry = await (options.create?.(config) ??
-        createFoundry(buildFoundryConfig(config)));
+      const foundry = await (options.create?.(effective) ??
+        createFoundry(buildFoundryConfig(effective)));
       try {
-        return await reviewWithFoundry(
-          foundry,
-          context,
-          config,
-          engineOptions,
-        );
+        return await reviewWithFoundry(foundry, context, effective, engineOptions);
       } catch (error) {
         if (error instanceof AssayError) throw error;
         const message = error instanceof Error ? error.message : String(error);
@@ -169,7 +171,7 @@ export function createFoundryReviewEngine(
 async function reviewWithFoundry(
   foundry: Foundry,
   context: ReviewContext,
-  config: AssayConfig,
+  config: ResolvedAssayConfig,
   engineOptions: ReviewEngineOptions,
 ): Promise<ReturnType<typeof buildPayload>> {
   const input = {

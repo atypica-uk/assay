@@ -8,6 +8,7 @@
     "apiKeyEnv": "ANTHROPIC_API_KEY"
   },
   "review": {
+    "level": "standard",
     "maxFindings": 50,
     "finders": 2,
     "verifierConcurrency": 4,
