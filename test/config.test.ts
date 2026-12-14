@@ -67,6 +67,7 @@ describe("config", () => {
     expect(loaded.config.review.verifyMode).toBe("verify");
     expect(loaded.config.review.lowConfidenceThreshold).toBe(0.5);
     expect(loaded.config.review.customCriteria).toEqual([]);
+    expect(loaded.config.review.reconcilePriorThreads).toBe(true);
     expect(loaded.config.review.suggestions).toEqual({
       enabled: true,
       maxCount: 10,

@@ -8,6 +8,7 @@ import {
   type Finding,
   type FindingDraft,
   type FindingSeverity,
+  type ReconciliationOutcome,
   type ReviewPayload,
   type ReviewVerdict,
   type SummaryDraft,
@@ -55,6 +56,7 @@ export interface CompiledReview {
   notes: string[];
   residualRisks: string[];
   dropped: number;
+  reconciliation?: ReconciliationOutcome[];
 }
 
 const severityRank: Record<FindingSeverity, number> = {
@@ -328,6 +330,43 @@ export function compileFindings(
   };
 }
 
+/** Rebuilds verdict, blocking set and counts after findings are filtered. */
+export function recomputeCompiled(
+  compiled: CompiledReview,
+  findings: Finding[],
+  verifications: Verification[],
+): CompiledReview {
+  const byId = new Map(verifications.map((entry) => [entry.findingId, entry]));
+  const states = findings.map((finding) => ({
+    finding,
+    status: byId.get(finding.id)?.status ?? ("unknown" as const),
+  }));
+  const blockingFindingIds = states
+    .filter(
+      (entry) =>
+        entry.status === "confirmed" &&
+        (entry.finding.severity === "blocker" || entry.finding.severity === "major"),
+    )
+    .map((entry) => entry.finding.id);
+  const confirmed = states.filter((entry) => entry.status === "confirmed").length;
+  const refuted = states.filter((entry) => entry.status === "refuted").length;
+  const unknown = states.filter((entry) => entry.status === "unknown").length;
+  return {
+    ...compiled,
+    findings,
+    verifications,
+    blockingFindingIds,
+    verdict: verdictFor(states),
+    counts: {
+      ...compiled.counts,
+      confirmed,
+      refuted,
+      unknown,
+      blocking: blockingFindingIds.length,
+    },
+  };
+}
+
 /** Builds the bounded data the summary step may see. */
 export function summaryInput(context: ReviewContext, compiled: CompiledReview): SummaryInput {
   const verifications = new Map(
@@ -387,5 +426,8 @@ export function buildPayload(
       },
       residualRisks,
     },
+    ...(compiled.reconciliation === undefined || compiled.reconciliation.length === 0
+      ? {}
+      : { reconciliation: { outcomes: compiled.reconciliation } }),
   };
 }

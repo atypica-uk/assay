@@ -153,6 +153,25 @@ export const pullRequestRefSchema = z.strictObject({
 });
 
 /** The strict, fail-closed machine-readable review payload. */
+/** How a prior review thread was reconciled against the new review. */
+export const reconciliationOutcomeSchema = z.strictObject({
+  threadIndex: z.number().int().min(0),
+  findingId: z.string().regex(findingIdPattern).nullable(),
+  path: relativePosixPath.optional(),
+  line: z.number().int().positive().optional(),
+  status: z.enum(["fixed", "rebutted", "unresolved", "duplicate"]),
+  action: z.enum(["reply", "reply_resolve", "resolve", "keep"]),
+  reason: z.string().min(1).max(1_000),
+  reply: z.string().min(1).max(4_000).optional(),
+});
+
+export const reconciliationSchema = z.strictObject({
+  outcomes: z.array(reconciliationOutcomeSchema).max(100).default([]),
+});
+
+/** One reconciliation outcome. */
+export type ReconciliationOutcome = z.infer<typeof reconciliationOutcomeSchema>;
+
 export const reviewPayloadSchema = z
   .strictObject({
     contractVersion: z.literal(REVIEW_CONTRACT_VERSION),
@@ -160,6 +179,7 @@ export const reviewPayloadSchema = z
     findings: z.array(findingSchema).max(200).default([]),
     verifications: z.array(verificationSchema).max(200).default([]),
     summary: summarySchema,
+    reconciliation: reconciliationSchema.optional(),
   })
   .superRefine((payload, context) => {
     const findingIds = payload.findings.map((finding) => finding.id);

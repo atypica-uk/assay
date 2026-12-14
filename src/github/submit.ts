@@ -6,6 +6,7 @@ import {
   type ReviewPayload,
   type Verification,
 } from "../contracts/review.js";
+import type { ReviewContext } from "../context/context.js";
 import { AssayError } from "../errors.js";
 import { GitHubApiError, GitHubClient, type GitHubResponse } from "./client.js";
 
@@ -31,12 +32,18 @@ export interface InlineComment {
 }
 
 /** Everything a submission will write, computed without network access. */
+export interface PlannedReply {
+  threadIndex: number;
+  body: string;
+}
+
 export interface SubmissionPlan {
   key: string;
   marker: string;
   event: ReviewEvent;
   body: string;
   comments: InlineComment[];
+  replies: PlannedReply[];
   labels: string[];
   reviewers: string[];
   teams: string[];
@@ -47,8 +54,15 @@ export interface SubmitReviewOptions {
   config: AssayConfig;
   repository: string;
   number: number;
+  context?: ReviewContext;
   env?: NodeJS.ProcessEnv;
   fetch?: typeof fetch;
+}
+
+export interface SubmittedReply {
+  threadIndex: number;
+  commentId: number | null;
+  status: "created" | "existing" | "skipped";
 }
 
 export interface SubmissionResult {
@@ -63,6 +77,7 @@ export interface SubmissionResult {
   removedReviewers: { reviewers: string[]; teams: string[] };
   labelsApplied: string[];
   requestedReviewers: { reviewers: string[]; teams: string[] };
+  replies: SubmittedReply[];
 }
 
 const apiReview = z.looseObject({
@@ -256,12 +271,17 @@ function inlineComments(
   enabled: boolean,
 ): InlineComment[] {
   if (!enabled) return [];
+  const skipped = new Set(
+    (payload.reconciliation?.outcomes ?? [])
+      .filter((outcome) => outcome.action === "reply" || outcome.action === "keep")
+      .flatMap((outcome) => (outcome.findingId === null ? [] : [outcome.findingId])),
+  );
   const verifications = new Map(
     payload.verifications.map((entry) => [entry.findingId, entry]),
   );
   const comments: InlineComment[] = [];
   for (const finding of payload.findings) {
-    if (finding.anchor === null) continue;
+    if (finding.anchor === null || skipped.has(finding.id)) continue;
     const verification = verifications.get(finding.id);
     if (verification?.status !== "confirmed") continue;
     const startLine = finding.anchor.startLine;
@@ -288,12 +308,23 @@ export function planSubmission(
 ): SubmissionPlan {
   const key = reviewKey(payload);
   const marker = `${REVIEW_MARKER_PREFIX}${key} -->`;
+  const replies: PlannedReply[] = (payload.reconciliation?.outcomes ?? [])
+    .filter(
+      (outcome) =>
+        outcome.reply !== undefined &&
+        (outcome.action === "reply" || outcome.action === "reply_resolve"),
+    )
+    .map((outcome) => ({
+      threadIndex: outcome.threadIndex,
+      body: `${outcome.reply}\n\n<!-- assay-reply:${key}:${outcome.threadIndex} -->`,
+    }));
   return {
     key,
     marker,
     event: reviewEvent(payload),
     body: reviewBody(payload, marker),
     comments: inlineComments(payload, config.submit.inlineComments),
+    replies,
     labels: [...new Set(config.submit.labels)],
     reviewers: [...new Set(config.submit.reviewers)],
     teams: [...new Set(config.submit.teams)],
@@ -626,6 +657,81 @@ async function reconcileReviewers(
   };
 }
 
+const apiReplyComment = z.looseObject({
+  id: z.number().int().positive(),
+  body: z.string().nullable().optional(),
+});
+
+async function listReviewCommentBodies(
+  client: GitHubClient,
+  repository: string,
+  number: number,
+): Promise<string[]> {
+  const bodies: string[] = [];
+  for (let page = 1; page <= MAX_REVIEW_PAGES; page += 1) {
+    const response = await writeCall(
+      "listing review comments",
+      "pull-requests: read",
+      () =>
+        client.request(
+          `/repos/${repository}/pulls/${number}/comments?per_page=${PAGE_SIZE}&page=${page}`,
+          { maxBytes: MAX_JSON_BYTES },
+        ),
+    );
+    const parsed = z
+      .array(apiReplyComment)
+      .max(PAGE_SIZE)
+      .safeParse(parseJson(response.text, "review comments"));
+    if (!parsed.success) {
+      throw new AssayError({
+        code: "SUBMISSION_FAILED",
+        message: "GitHub submission returned an unexpected review-comments response",
+      });
+    }
+    for (const comment of parsed.data) bodies.push(comment.body ?? "");
+    if (parsed.data.length < PAGE_SIZE) break;
+  }
+  return bodies;
+}
+
+async function postReplies(
+  client: GitHubClient,
+  repository: string,
+  number: number,
+  plan: SubmissionPlan,
+  context: ReviewContext | undefined,
+): Promise<SubmittedReply[]> {
+  if (plan.replies.length === 0) return [];
+  const existingBodies = await listReviewCommentBodies(client, repository, number);
+  const results: SubmittedReply[] = [];
+  for (const reply of plan.replies) {
+    const thread = context?.priorThreads?.[reply.threadIndex];
+    const commentId = thread?.commentId ?? null;
+    const marker = `<!-- assay-reply:${plan.key}:${reply.threadIndex} -->`;
+    if (existingBodies.some((body) => body.includes(marker))) {
+      results.push({ threadIndex: reply.threadIndex, commentId, status: "existing" });
+      continue;
+    }
+    if (commentId === null) {
+      results.push({ threadIndex: reply.threadIndex, commentId: null, status: "skipped" });
+      continue;
+    }
+    await writeCall("posting a thread reply", "pull-requests: write", () =>
+      client.request(
+        `/repos/${repository}/pulls/${number}/comments/${commentId}/replies`,
+        {
+          method: "POST",
+          body: { body: reply.body },
+          maxBytes: MAX_JSON_BYTES,
+        },
+      ),
+    );
+    existingBodies.push(reply.body);
+    results.push({ threadIndex: reply.threadIndex, commentId, status: "created" });
+  }
+  return results;
+}
+
 /** Submits a review and reconciles stale reviews, threads, labels and reviewers. */
 export async function submitReview(
   options: SubmitReviewOptions,
@@ -707,6 +813,14 @@ export async function submitReview(
     labelsApplied.push(...plan.labels);
   }
 
+  const replies = await postReplies(
+    client,
+    repository,
+    number,
+    plan,
+    options.context,
+  );
+
   const activeFindingIds = new Set(
     payload.findings
       .filter((finding) => {
@@ -741,5 +855,6 @@ export async function submitReview(
     removedReviewers: reviewers.removed,
     labelsApplied,
     requestedReviewers: reviewers.requested,
+    replies,
   };
 }

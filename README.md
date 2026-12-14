@@ -225,6 +225,7 @@ host. The model never chooses the review event, comments or labels:
     },
     "policyFiles": [".github/assay.md"],
     "policyFile": ".github/assay-policy.json",
+    "reconcilePriorThreads": true,
     "suggestions": { "enabled": true, "maxCount": 10, "maxReplacementChars": 4000 }
   },
   "limits": { "maxFiles": 200, "maxDiffBytes": 524288 },
@@ -272,6 +273,7 @@ host. The model never chooses the review event, comments or labels:
   request_changes).
 - `review.suggestions` controls suggestion authoring/vetting (enabled, count,
   replacement size cap and concurrency).
+- `review.reconcilePriorThreads` controls prior-thread correlation and replies.
 - `submit` controls inline comments, stale-review dismissal, thread resolution,
   labels and reviewer requests.
 - Credentials are referenced by environment-variable name, never stored in the

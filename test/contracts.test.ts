@@ -104,6 +104,39 @@ describe("review contract", () => {
     invalid(badSuggestion, /endLine/);
   });
 
+  it("accepts reconciliation outcomes and rejects invalid ones", () => {
+    const withOutcome = payload();
+    withOutcome.reconciliation = {
+      outcomes: [
+        {
+          threadIndex: 0,
+          findingId: null,
+          path: "src/fetch.ts",
+          line: 24,
+          status: "fixed",
+          action: "reply_resolve",
+          reason: "no matching finding",
+          reply: "Resolved: no matching finding was reproduced in the latest review.",
+        },
+      ],
+    };
+    expect(parseReviewPayload(withOutcome).reconciliation?.outcomes).toHaveLength(1);
+
+    const bad = payload();
+    bad.reconciliation = {
+      outcomes: [
+        {
+          threadIndex: 0,
+          findingId: null,
+          status: "fixed",
+          action: "delete" as never,
+          reason: "bad action",
+        },
+      ],
+    };
+    invalid(bad);
+  });
+
   it("classifies unanchored findings without dropping them", () => {
     const { anchored, unanchored } = partitionFindings(payload().findings);
     expect(anchored).toHaveLength(1);

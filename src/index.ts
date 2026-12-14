@@ -22,6 +22,8 @@ export {
   parseReviewPayload,
   partitionFindings,
   pullRequestRefSchema,
+  reconciliationOutcomeSchema,
+  reconciliationSchema,
   reviewPayloadSchema,
   reviewVerdicts,
   REVIEW_CONTRACT_VERSION,
@@ -36,6 +38,7 @@ export {
   type FindingDraft,
   type FindingSeverity,
   type PullRequestRef,
+  type ReconciliationOutcome,
   type ReviewPayload,
   type ReviewSummary,
   type ReviewVerdict,
@@ -78,6 +81,8 @@ export {
   type GitHubEventPayload,
   type ReadEventOptions,
 } from "./github/event.js";
+export { reconcileCompiled } from "./review/reconcile.js";
+export { parseDiffChangedLines, suggestionAnchorValid } from "./review/diff.js";
 export {
   applyPolicy,
   formatAnnotations,

@@ -157,6 +157,7 @@ const reviewSchema = z.strictObject({
   summarizerModel: modelSchema.optional(),
   policyFiles: z.array(relativePath).max(20).default([]),
   policyFile: relativePath.optional(),
+  reconcilePriorThreads: z.boolean().default(true),
   suggestions: z.prefault(suggestionsSchema, {}),
 });
 export type ReviewConfig = z.infer<typeof reviewSchema>;

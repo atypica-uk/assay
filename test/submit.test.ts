@@ -36,6 +36,8 @@ interface StubState {
     comments: { nodes: Array<{ body: string }> };
   }>;
   requested: { users: Array<{ login: string }>; teams: Array<{ slug: string }> };
+  comments: Array<{ id: number; body: string }>;
+  replyCalls: Array<{ commentId: number; body: string }>;
   graphqlCalls: Array<{ query: string; variables: Record<string, unknown> }>;
   posts: Array<{ event: string; body: string; comments: unknown[]; commit_id: string }>;
   dismissals: number[];
@@ -53,6 +55,8 @@ function makeApi(initial?: Partial<StubState>): {
     reviews: initial?.reviews ?? [],
     threads: initial?.threads ?? [],
     requested: initial?.requested ?? { users: [], teams: [] },
+    comments: initial?.comments ?? [],
+    replyCalls: [],
     graphqlCalls: [],
     posts: [],
     dismissals: [],
@@ -144,6 +148,18 @@ function makeApi(initial?: Partial<StubState>): {
       if (state.nextFail === "labels-403") return json({ message: "forbidden" }, 403);
       state.labelCalls.push(body);
       return json([]);
+    }
+    if (url.pathname === "/repos/o/r/pulls/7/comments" && method === "GET") {
+      return json(state.comments);
+    }
+    const reply = /^\/repos\/o\/r\/pulls\/7\/comments\/(\d+)\/replies$/.exec(url.pathname);
+    if (reply !== null && method === "POST") {
+      const commentId = Number(reply[1]);
+      const replyBody = String((body as { body?: unknown } | undefined)?.body ?? "");
+      state.replyCalls.push({ commentId, body: replyBody });
+      const comment = { id: 2000 + state.replyCalls.length, body: replyBody };
+      state.comments.push(comment);
+      return json({ id: comment.id }, 201);
     }
     if (url.pathname === "/repos/o/r/pulls/7/requested_reviewers") {
       if (method === "GET") return json(state.requested);
@@ -289,6 +305,108 @@ describe("submitReview", () => {
     expect(replay.created).toBe(false);
     expect(replay.reviewId).toBe(result.reviewId);
     expect(api.state.posts).toHaveLength(1);
+  });
+
+  it("skips duplicate inline comments and posts resolved thread replies idempotently", async () => {
+    const source = payload();
+    const anchoredId = source.findings[0]!.id;
+    source.reconciliation = {
+      outcomes: [
+        {
+          threadIndex: 0,
+          findingId: anchoredId,
+          path: "src/fetch.ts",
+          line: 27,
+          status: "unresolved",
+          action: "reply",
+          reason: "author replied but new evidence exists",
+          reply: "Still reproducible with new evidence: failing timeout input.",
+        },
+        {
+          threadIndex: 1,
+          findingId: null,
+          path: "src/fetch.ts",
+          line: 24,
+          status: "fixed",
+          action: "reply_resolve",
+          reason: "no matching finding",
+          reply: "Resolved: no matching finding was reproduced in the latest review.",
+        },
+      ],
+    };
+    const settings = config({
+      submit: { labels: [], reviewers: [], teams: [], resolveThreads: false },
+    });
+    const plan = planSubmission(source, settings);
+    expect(plan.comments).toEqual([]);
+    expect(plan.replies).toHaveLength(2);
+    expect(plan.replies[0]!.body).toContain("Still reproducible");
+    expect(plan.replies[0]!.body).toContain("assay-reply:");
+
+    const api = makeApi();
+    const priorThreads = [
+      { commentId: 55, path: "src/fetch.ts", line: 24, comments: [{ author: "bot", body: "old" }] },
+      { commentId: 56, path: "src/fetch.ts", line: 24, comments: [{ author: "bot", body: "old" }] },
+    ];
+    const first = await submitReview({
+      payload: source,
+      config: settings,
+      repository: "o/r",
+      number: 7,
+      context: { ...structuredClone({ pr: source.pr, files: [], filesSkipped: 0, diff: "", commits: [], truncations: [], source: "fixture" }), priorThreads } as never,
+      env: { GH_TOKEN: token },
+      fetch: api.fetch,
+    });
+    expect(first.replies).toEqual([
+      { threadIndex: 0, commentId: 55, status: "created" },
+      { threadIndex: 1, commentId: 56, status: "created" },
+    ]);
+    expect(api.state.replyCalls.map((call) => call.commentId)).toEqual([55, 56]);
+
+    const replay = await submitReview({
+      payload: source,
+      config: settings,
+      repository: "o/r",
+      number: 7,
+      context: { ...structuredClone({ pr: source.pr, files: [], filesSkipped: 0, diff: "", commits: [], truncations: [], source: "fixture" }), priorThreads } as never,
+      env: { GH_TOKEN: token },
+      fetch: api.fetch,
+    });
+    expect(replay.replies.map((entry) => entry.status)).toEqual(["existing", "existing"]);
+    expect(api.state.replyCalls).toHaveLength(2);
+  });
+
+  it("skips replies when the prior thread has no root comment id", async () => {
+    const source = payload();
+    source.reconciliation = {
+      outcomes: [
+        {
+          threadIndex: 0,
+          findingId: null,
+          status: "fixed",
+          action: "reply_resolve",
+          reason: "no matching finding",
+          reply: "Resolved: no matching finding.",
+        },
+      ],
+    };
+    const api = makeApi();
+    const result = await submitReview({
+      payload: source,
+      config: config({ submit: { labels: [], reviewers: [], teams: [], resolveThreads: false } }),
+      repository: "o/r",
+      number: 7,
+      context: {
+        ...structuredClone({ pr: source.pr, files: [], filesSkipped: 0, diff: "", commits: [], truncations: [], source: "fixture" }),
+        priorThreads: [{ path: "src/fetch.ts", comments: [{ author: "bot", body: "old" }] }],
+      } as never,
+      env: { GH_TOKEN: token },
+      fetch: api.fetch,
+    });
+    expect(result.replies).toEqual([
+      { threadIndex: 0, commentId: null, status: "skipped" },
+    ]);
+    expect(api.state.replyCalls).toEqual([]);
   });
 
   it("does not duplicate a review when a retry follows a lost response", async () => {
