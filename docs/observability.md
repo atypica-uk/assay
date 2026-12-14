@@ -79,7 +79,7 @@ set:
 Example:
 
 ```sh
-node dist/cli.js review --config assay.json --github --dry-run \\
+node dist/cli.js review --config assay.json --github --dry-run \
   --annotations --metrics assay-metrics.prom
 ```
 

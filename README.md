@@ -5,16 +5,46 @@ An open-source agentic pull-request reviewer built on
 
 Assay reads a pull request and its repository, produces evidence-backed review
 findings, verifies them, and submits a review through a deterministic host-side
-integration. The review agent runs in Foundry's isolated runtime with a
-read-only workspace, no provider credentials, and brokered access to GitHub and
-allowlisted HTTP.
+integration. The target runtime is Foundry's isolated runtime with a read-only
+workspace, no provider credentials in the agent, and brokered access to GitHub
+and allowlisted HTTP.
 
 **Status:** review core. The CLI gates Action runs with an access policy,
 prefetches bounded PR context from GitHub or a fixture, runs concurrent Foundry
 finders with independent verification, dedupes findings in host code and
 produces a contract-validated payload and submits or updates the host-side
-GitHub review. The isolated runtime is the next milestone
-([#16](https://github.com/atypica-uk/assay/issues/16)).
+GitHub review.
+
+> **Current security limitation:** the Foundry engine currently runs in
+> **embedded mode** in-process with the caller's workspace and environment. It
+> is not an OS or credential sandbox, and no provider/GitHub credential
+> separation is enforced until the isolated runtime lands ([#16](https://github.com/atypica-uk/assay/issues/16)).
+> Run embedded mode only in a trusted development environment or a
+> least-privilege CI job. See [Security model and limitations](docs/security.md)
+> and the [threat model](docs/threat-model.md).
+
+## Documentation map
+
+- [Quickstart](docs/quickstart.md) — clean checkout to a local payload and
+  GitHub Action run.
+- [Configuration reference](docs/configuration.md) — every config field,
+  default and validation bound.
+- [Provider setup](docs/providers.md) — credentials, variants, Vertex and
+  OpenAI-compatible route status.
+- [Action, permissions and access](docs/action.md) — inputs, scopes, checkout,
+  concurrency and access policy.
+- [Review criteria](docs/criteria.md) and [Policy and approval gate](docs/policy.md)
+  — reusable review methodology and base-branch gate rules.
+- [Security model and limitations](docs/security.md) and
+  [threat model](docs/threat-model.md) — trust boundaries, tool surface,
+  read-only/egress limits and disclosure through [`SECURITY.md`](SECURITY.md).
+- [Troubleshooting](docs/troubleshooting.md) — permissions, model errors, rate
+  limits, timeouts and isolated-mode host requirements.
+- [Worked example](docs/worked-example.md) — runnable walkthrough on the
+  bundled small repository fixture.
+- [Observability](docs/observability.md) and
+  [testing strategy](docs/testing.md) — telemetry metrics/spans and test/live
+  gates.
 
 ## Principles
 
@@ -22,8 +52,10 @@ GitHub review. The isolated runtime is the next milestone
   checked-out code and its history.
 - **Evidence before verdicts.** Findings are independently verified or refuted
   before they reach the author; malformed or missing verdicts fail closed.
-- **Credentials stay on the host.** The agent never receives a GitHub or model
-  token. GitHub reads and writes cross an authenticated brokered tool.
+- **Credentials stay on the host.** GitHub tokens are used only by host-side
+  prefetch/submission clients and never reach prompts or payloads. Provider
+  credentials are host-side configuration; the isolated credential boundary is
+  the target runtime and is not yet implemented (see the limitation above).
 - **The harness owns side effects.** Gathering PR context, posting the review,
   dismissing stale reviews and resolving threads are deterministic host steps,
   not model choices.
@@ -44,16 +76,18 @@ GitHub Action / local runner
   └─ deterministic submit, annotations and telemetry
 ```
 
-The reviewer uses:
-
-- Foundry workflows, agents, model policy, budgets and structured artifacts.
-- Foundry's isolated executor with a read-only workspace and `git_*` tools.
-- The first-party GitHub and HTTP brokered tools.
-- A provider route for the selected model backend.
+The target reviewer uses Foundry workflows, agents, model policy, budgets and
+structured artifacts, an isolated read-only executor, brokered GitHub/HTTP tools
+and a provider route for the selected model backend. In the current build the
+workflow runs in Foundry's embedded runtime with `read`/`glob`/`grep` tools; the
+isolated executor and brokered tools are tracked in
+[#16](https://github.com/atypica-uk/assay/issues/16).
 
 ## Quickstart
 
-Foundry currently requires **Node 26.4+**.
+Foundry currently requires **Node 26.4+**. The full clean-checkout walkthrough,
+including Action setup and expected output, is in
+[docs/quickstart.md](docs/quickstart.md).
 
 ```sh
 mise install
@@ -284,7 +318,10 @@ host. The model never chooses the review event, comments or labels:
   configuration or printed.
 - `paths.workspace` is resolved relative to the configuration file.
 
-See `assay.example.json` for the full defaulted shape.
+See [docs/configuration.md](docs/configuration.md) for every field, default and
+validation bound, [docs/providers.md](docs/providers.md) for credentials and
+current Vertex/OpenAI-compatible route status, and `assay.example.json` for the
+full defaulted shape.
 
 ## Review contract
 
@@ -344,6 +381,22 @@ Release packaging, a pinned tag and the built bundle are tracked in
 [#22](https://github.com/atypica-uk/assay/issues/22); when testing the Action
 from a checkout, run `npm run build` first.
 
+## Security model and limitations
+
+The current embedded runtime is not a sandbox: it can read the configured
+workspace and shares the host process environment. GitHub tokens are used only
+by host prefetch, access-check and submission clients; dry runs write nothing
+and the agent has no shell, write, edit, `git_*`, HTTP or GitHub tool in the
+current build. Prompt injection cannot be eliminated and can affect review
+content, but host invariants keep verdicts, blocking findings and all writes
+outside model control.
+
+Read [docs/security.md](docs/security.md) for the user-facing boundaries and
+limitations, [docs/threat-model.md](docs/threat-model.md) for the detailed
+control matrix, and [`SECURITY.md`](SECURITY.md) for private vulnerability
+reporting. Do not paste tokens, provider keys or private repository content
+into public issues.
+
 ## Non-goals
 
 - Replacing human judgment on a pull request.
@@ -379,9 +432,11 @@ ASSAY_LIVE_GITHUB=1 ASSAY_LIVE_REPO=owner/name ASSAY_LIVE_PR=123 \
 ```
 
 Security boundaries, prompt-injection controls and current limitations are in
+[docs/security.md](docs/security.md) and
 [docs/threat-model.md](docs/threat-model.md). Telemetry metrics, spans, privacy
 rules and dashboard queries are in [docs/observability.md](docs/observability.md).
-Known follow-ups are tracked in [docs/followups.md](docs/followups.md).
+Known follow-ups are tracked in [docs/followups.md](docs/followups.md). Run
+`npm run docs-check` to check relative links and JSON/YAML code examples.
 
 Add tests for behaviour changes and update the relevant docs or issues. Keep
 issues and documentation free of credentials, machine-specific paths and

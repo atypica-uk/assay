@@ -1,0 +1,176 @@
+# Quickstart
+
+This page gets a new user from a clean checkout to a validated payload and a
+GitHub Action dry run. Read the current security limitation before running
+against a repository:
+
+> **Current runtime limitation:** the Foundry engine runs in **embedded mode**
+> in the current build. Embedded mode uses the caller's workspace and process
+> environment and is not an OS or credential sandbox. The isolated runtime is
+> tracked in #16. Do not run the embedded engine with untrusted repository
+> content in an environment that holds unrelated secrets. See
+> [Security model and limitations](security.md).
+
+## Prerequisites
+
+- **Node 26.4 or newer** (`.node-version` selects 26.14; `mise` can install it).
+- **npm** for dependency installation from `package-lock.json`.
+- For a real GitHub read or submission: a GitHub token in the environment named
+  by `github.tokenEnv` (`GITHUB_TOKEN` by default).
+- For a real model review: a provider credential in the environment named by
+  `provider.apiKeyEnv` (for example `ANTHROPIC_API_KEY` for Anthropic) and
+  network access to that provider.
+- No Docker daemon is required for the current embedded runtime. The isolated
+  runtime will require Linux Docker/Podman when #16 lands; see
+  [Troubleshooting](troubleshooting.md#docker-and-isolated-mode).
+
+## Local run from a clean checkout
+
+From the repository root:
+
+```sh
+mise install
+npm ci
+npm run build
+node dist/cli.js validate-config --config assay.example.json
+```
+
+`validate-config` prints `Configuration valid:`, the resolved workspace and
+the primary model. If `mise` is not available, install Node 26.4+ and run the
+same commands starting from `npm ci`.
+
+Run the bundled keyless smoke review:
+
+```sh
+node dist/cli.js review \
+  --config assay.example.json \
+  --fixture fixtures/pr-basic \
+  --engine noop \
+  --dry-run
+```
+
+This prints a normalized review payload for the fixture PR. The noop engine
+does not call a model and returns the `comment` verdict, so the command exits
+with code `10`; that is a verdict exit code, not a crash. Exit codes are `0`
+approve, `10` comment, `20` request_changes, `1` runtime/policy/submission
+failure and `2` usage error.
+
+Add workflow annotations, bounded metrics and a job summary:
+
+```sh
+set +e
+GITHUB_STEP_SUMMARY=assay-summary.md node dist/cli.js review \
+  --config assay.example.json \
+  --fixture fixtures/pr-basic \
+  --engine noop \
+  --annotations \
+  --output review.json \
+  --metrics assay-metrics.prom \
+  --dry-run
+code=$?
+set -e
+printf 'verdict exit code: %s\n' "$code"
+```
+
+`review.json` is pure JSON because `--output` writes the payload directly; the
+`--annotations` lines are printed to stdout for GitHub Actions. See
+[Observability](observability.md) for metric names and query examples.
+
+### Run the Foundry engine locally
+
+Omit `--engine noop` and provide the provider key. The fixture workspace is
+this repository, and the model still receives the bounded fixture context:
+
+```sh
+ANTHROPIC_API_KEY=... node dist/cli.js review \
+  --config assay.example.json \
+  --fixture fixtures/pr-basic \
+  --dry-run
+```
+
+The real model result is non-deterministic; validate the printed payload and
+check the stderr compact summary. Use `--model provider/model[@variant]` for a
+one-run model override. Provider setup and current Vertex/OpenAI-compatible
+support are described in [Provider setup](providers.md).
+
+### Run against a real pull request
+
+The host prefetches PR metadata, files, diff, commits, linked issues, template,
+policy files and prior threads before any model turn. A read-only token is
+enough for `--dry-run`:
+
+```sh
+GITHUB_TOKEN=... node dist/cli.js review \
+  --config assay.example.json \
+  --github \
+  --repo owner/name \
+  --pr 123 \
+  --engine noop \
+  --dry-run
+```
+
+Replace `owner/name` and `123` with a repository and pull request number you
+can access. Omit `--engine noop` for a model review after checking out the PR
+head in the configured `paths.workspace`. Never add `--dry-run` when you want
+submission; without `--dry-run`, a `--github` run posts host-side through the
+token and requires the write scopes in [Action and permissions](action.md).
+Local runs without `--github` are dry-run only.
+
+## GitHub Action quickstart
+
+The reference workflow is
+[`examples/workflows/assay-review.yml`](../examples/workflows/assay-review.yml).
+It runs on `pull_request`, uses read-only permissions, checks out the PR head
+without persisted credentials and cancels superseded runs per PR.
+
+1. Add a configuration file named `assay.json` at the repository root. Start
+   from [`assay.example.json`](../assay.example.json) or the minimal config:
+
+   ```json
+   {
+     "version": 1,
+     "model": { "provider": "anthropic", "model": "claude-sonnet-4-5" },
+     "provider": { "apiKeyEnv": "ANTHROPIC_API_KEY" }
+   }
+   ```
+
+2. Add the provider credential as a repository secret, for example
+   `ANTHROPIC_API_KEY`, and copy the reference workflow to
+   `.github/workflows/assay-review.yml`.
+
+3. For a dry run, keep `permissions` read-only and `dry-run: "true"` as shown
+   in the reference workflow. The Action sets up Node from the action's
+   `.node-version` and runs `dist/cli.js review --config ... --github
+   --annotations --dry-run`.
+
+4. To submit reviews, set `dry-run: "false"` and grant:
+
+   ```yaml
+   permissions:
+     contents: read
+     pull-requests: write
+     issues: write   # only when submit.labels is configured
+   ```
+
+   The Action still treats verdict exit codes `10` and `20` as successful step
+   completion and surfaces the review/verdict through annotations; runtime and
+   usage errors fail the step. See [Action, permissions and access](action.md).
+
+**Action availability:** the reference workflow references
+`atypica-uk/assay@v0`, which is the planned release tag tracked in #22. Until
+that release is published, test the Action from a local checkout by running
+`npm ci && npm run build` in the checkout and pointing `uses:` at that action
+directory, or use the CLI commands above. Do not rely on an unpublished tag in
+production.
+
+## Next steps
+
+- [Configuration reference](configuration.md) — every field, default and bound.
+- [Provider setup](providers.md) — credentials, variants and current route
+  limitations for Anthropic, Vertex and OpenAI-compatible backends.
+- [Review criteria](criteria.md) and [Policy and approval gate](policy.md) —
+  select/override criteria and add a base-branch policy file.
+- [Worked example](worked-example.md) — a runnable walkthrough on the bundled
+  small repository fixture.
+- [Troubleshooting](troubleshooting.md) — permissions, model errors, rate
+  limits, timeouts and isolated-mode host requirements.
