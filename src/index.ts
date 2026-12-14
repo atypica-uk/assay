@@ -63,6 +63,18 @@ export {
   type SensitiveFile,
 } from "./context/context.js";
 export {
+  assertAccess,
+  evaluateAccess,
+  type AccessDecision,
+  type EvaluateAccessOptions,
+} from "./github/access.js";
+export {
+  eventTarget,
+  readGitHubEvent,
+  type GitHubEventPayload,
+  type ReadEventOptions,
+} from "./github/event.js";
+export {
   prefetchGitHubContext,
   resolveGitHubTarget,
   type GitHubPrefetchOptions,

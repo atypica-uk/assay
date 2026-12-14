@@ -9,10 +9,11 @@ integration. The review agent runs in Foundry's isolated runtime with a
 read-only workspace, no provider credentials, and brokered access to GitHub and
 allowlisted HTTP.
 
-**Status:** review core. The CLI prefetches bounded PR context from GitHub or a
-fixture, runs concurrent Foundry finders with independent verification, dedupes
-findings in host code and produces a contract-validated payload. Submission and
-the isolated runtime are the next milestones
+**Status:** review core. The CLI gates Action runs with an access policy,
+prefetches bounded PR context from GitHub or a fixture, runs concurrent Foundry
+finders with independent verification, dedupes findings in host code and
+produces a contract-validated payload. Submission and the isolated runtime are
+the next milestones
 ([#13](https://github.com/atypica-uk/assay/issues/13),
 [#16](https://github.com/atypica-uk/assay/issues/16)).
 
@@ -163,6 +164,11 @@ The Action runs `--github` automatically from the pull-request event.
     "tokenEnv": "GITHUB_TOKEN",
     "prefetch": { "template": true, "linkedIssues": true, "priorThreads": true }
   },
+  "access": {
+    "forkPullRequests": false,
+    "dependabot": false,
+    "allowedAssociations": ["OWNER", "MEMBER", "COLLABORATOR"]
+  },
   "paths": { "workspace": "." }
 }
 ```
@@ -176,6 +182,9 @@ The Action runs `--github` automatically from the pull-request event.
   from the base ref.
 - `github.prefetch` enables or disables the PR template, linked issues and
   prior review threads.
+- `access` gates who may trigger a review: repository visibility, forks,
+  Dependabot, author associations, and optional author/organization/team
+  allowlists. See [docs/action.md](docs/action.md).
 - Credentials are referenced by environment-variable name, never stored in the
   configuration or printed.
 - `paths.workspace` is resolved relative to the configuration file.
@@ -230,8 +239,13 @@ Inputs:
 - `output` — optional path to also write the payload JSON.
 
 The Action is a composite step that sets up the repository's pinned Node
-version and runs the bundled CLI against `GITHUB_EVENT_PATH`. Release
-packaging, a pinned tag and the built bundle are tracked in
+version and runs the bundled CLI with `--github` against `GITHUB_EVENT_PATH`.
+The reference workflow
+[`examples/workflows/assay-review.yml`](examples/workflows/assay-review.yml)
+shows the minimum read permissions, credential-free checkout and per-PR
+concurrency; [`docs/action.md`](docs/action.md) explains each permission, the
+access policy, fork/Dependabot handling and cancel-vs-queue concurrency.
+Release packaging, a pinned tag and the built bundle are tracked in
 [#22](https://github.com/atypica-uk/assay/issues/22); when testing the Action
 from a checkout, run `npm run build` first.
 

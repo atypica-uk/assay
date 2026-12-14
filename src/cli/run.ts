@@ -2,6 +2,8 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../config/config.js";
 import { AssayError } from "../errors.js";
+import { assertAccess, evaluateAccess } from "../github/access.js";
+import { readGitHubEvent } from "../github/event.js";
 import { resolveGitHubTarget, prefetchGitHubContext } from "../github/prefetch.js";
 import { noopReviewEngine, type ReviewEngine } from "../review/engine.js";
 import { runReview } from "../review/run.js";
@@ -38,7 +40,7 @@ Review options:
   --repo <name>     Repository owner/name for --github (default: GITHUB_REPOSITORY)
   --pr <number>     Pull request number for --github (default: from the event)
   --fixture <dir>   Read PR metadata, files, diff and commits from a fixture directory
-  --event <file>    Read a GitHub pull_request event (default: GITHUB_EVENT_PATH)
+  --event <file>    Read a GitHub pull_request event (default: GITHUB_EVENT_PATH); with --github it also gates access
   --dry-run         Produce and validate the review payload without submitting it
   --engine <name>   Review engine: foundry (default) or noop for a keyless dry run
   --output <file>   Also write the payload JSON to a file
@@ -187,17 +189,27 @@ async function review(args: readonly string[], io: CliIO): Promise<void> {
   if (parsed.fixture !== undefined && parsed.event !== undefined) {
     usage("Provide either --fixture or --event, not both");
   }
-  if (parsed.github && (parsed.fixture !== undefined || parsed.event !== undefined)) {
-    usage("--github cannot be combined with --fixture or --event");
+  if (parsed.github && parsed.fixture !== undefined) {
+    usage("--github cannot be combined with --fixture");
   }
   if (!parsed.github && (parsed.repo !== undefined || parsed.pr !== undefined)) {
     usage("--repo and --pr require --github");
   }
   let prefetched;
   if (parsed.github) {
+    const event = readGitHubEvent({
+      ...(parsed.event === undefined ? {} : { event: parsed.event }),
+      env: io.env,
+      cwd: io.cwd,
+    });
+    if (event !== undefined) {
+      const decision = await evaluateAccess({ config: config.config, event, env: io.env });
+      assertAccess(decision);
+    }
     const target = resolveGitHubTarget({
       ...(parsed.repo === undefined ? {} : { repository: parsed.repo }),
       ...(parsed.pr === undefined ? {} : { number: parsed.pr }),
+      ...(parsed.event === undefined ? {} : { event: parsed.event }),
       env: io.env,
       cwd: io.cwd,
     });

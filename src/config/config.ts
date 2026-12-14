@@ -78,6 +78,41 @@ const pathsSchema = z.strictObject({
   workspace: z.string().min(1).max(4096).default("."),
 });
 
+const associationSchema = z.enum([
+  "OWNER",
+  "MEMBER",
+  "COLLABORATOR",
+  "CONTRIBUTOR",
+  "FIRST_TIME_CONTRIBUTOR",
+  "NONE",
+  "MANNEQUIN",
+]);
+
+const accessSchema = z.strictObject({
+  publicRepositories: z.boolean().default(true),
+  privateRepositories: z.boolean().default(true),
+  forkPullRequests: z.boolean().default(false),
+  dependabot: z.boolean().default(false),
+  allowedAssociations: z.array(associationSchema).max(10).default([
+    "OWNER",
+    "MEMBER",
+    "COLLABORATOR",
+  ]),
+  authors: z.array(z.string().min(1).max(100)).max(200).default([]),
+  organizations: z
+    .array(z.string().regex(/^[A-Za-z0-9-]+$/, "must be a GitHub organization login"))
+    .max(50)
+    .default([]),
+  teams: z
+    .array(
+      z
+        .string()
+        .regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, "must be org/team-slug"),
+    )
+    .max(50)
+    .default([]),
+});
+
 /** The strict Assay configuration schema. */
 export const assayConfigSchema = z.strictObject({
   version: z.literal(1),
@@ -87,6 +122,7 @@ export const assayConfigSchema = z.strictObject({
   limits: z.prefault(limitsSchema, {}),
   github: z.prefault(githubSchema, {}),
   paths: z.prefault(pathsSchema, {}),
+  access: z.prefault(accessSchema, {}),
 });
 
 /** A validated Assay configuration with defaults applied. */

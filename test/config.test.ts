@@ -67,6 +67,16 @@ describe("config", () => {
       prefetch: { template: true, linkedIssues: true, priorThreads: true },
     });
     expect(loaded.config.review.policyFiles).toEqual([]);
+    expect(loaded.config.access).toEqual({
+      publicRepositories: true,
+      privateRepositories: true,
+      forkPullRequests: false,
+      dependabot: false,
+      allowedAssociations: ["OWNER", "MEMBER", "COLLABORATOR"],
+      authors: [],
+      organizations: [],
+      teams: [],
+    });
   });
 
   it("loads YAML and merges explicit limits", () => {
@@ -121,6 +131,11 @@ describe("config", () => {
         "env.json",
         JSON.stringify({ ...MINIMAL, github: { tokenEnv: "not a name" } }),
       ],
+      [
+        "association.json",
+        JSON.stringify({ ...MINIMAL, access: { allowedAssociations: ["ADMIN"] } }),
+      ],
+      ["team.json", JSON.stringify({ ...MINIMAL, access: { teams: ["not-a-team"] } })],
       ["empty.json", JSON.stringify({ version: 1 })],
     ];
     for (const [name, content] of cases) {

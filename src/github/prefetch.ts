@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { z } from "zod";
 import type { AssayConfig } from "../config/config.js";
 import {
@@ -22,6 +20,7 @@ import {
 } from "../context/context.js";
 import { AssayError } from "../errors.js";
 import { GitHubApiError, GitHubClient } from "./client.js";
+import { eventTarget, readGitHubEvent } from "./event.js";
 
 const PAGE_SIZE = 100;
 const MAX_FILE_PAGES = 50;
@@ -138,14 +137,6 @@ const apiReviewComment = z.looseObject({
   created_at: z.iso.datetime().nullable().optional(),
 });
 
-const eventSchema = z.looseObject({
-  number: z.number().int().positive().optional(),
-  repository: z.looseObject({ full_name: z.string().min(1) }).optional(),
-  pull_request: z
-    .looseObject({ number: z.number().int().positive() })
-    .optional(),
-});
-
 export interface GitHubTarget {
   repository: string;
   number: number;
@@ -169,6 +160,24 @@ export interface GitHubPrefetchOptions {
 
 function invalid(message: string, cause?: unknown): never {
   throw new AssayError({ code: "CONTEXT_INVALID", message, cause });
+}
+
+async function required<T>(label: string, load: () => Promise<T>): Promise<T> {
+  try {
+    return await load();
+  } catch (error) {
+    if (
+      error instanceof GitHubApiError &&
+      (error.status === 401 || error.status === 403)
+    ) {
+      throw new AssayError({
+        code: "PERMISSION_DENIED",
+        message: `GitHub prefetch was denied while reading the ${label}; grant contents: read, pull-requests: read and issues: read (${error.message})`,
+        cause: error,
+      });
+    }
+    throw error;
+  }
 }
 
 function parseJson(text: string, label: string): unknown {
@@ -524,30 +533,20 @@ async function fetchPriorReviewData(
 export function resolveGitHubTarget(options: ResolveTargetOptions): GitHubTarget {
   const cwd = options.cwd ?? process.cwd();
   const env = options.env ?? process.env;
-  const eventFile = options.event ?? env.GITHUB_EVENT_PATH;
   const needEvent = options.repository === undefined || options.number === undefined;
-  let event: z.infer<typeof eventSchema> | undefined;
-  if (needEvent && eventFile !== undefined && eventFile !== "") {
-    let text: string;
-    try {
-      text = readFileSync(path.resolve(cwd, eventFile), "utf8");
-    } catch (error) {
-      invalid(`GitHub event file could not be read: ${eventFile}`, error);
-    }
-    try {
-      event = parseWith(eventSchema, JSON.parse(text), "GitHub event");
-    } catch (error) {
-      if (error instanceof SyntaxError) invalid(`GitHub event is not valid JSON: ${eventFile}`);
-      throw error;
-    }
-  }
-
-  const repository =
-    options.repository ?? event?.repository?.full_name ?? env.GITHUB_REPOSITORY;
+  const event = needEvent
+    ? readGitHubEvent({
+        ...(options.event === undefined ? {} : { event: options.event }),
+        env,
+        cwd,
+      })
+    : undefined;
+  const fromEvent = event === undefined ? {} : eventTarget(event);
+  const repository = options.repository ?? fromEvent.repository ?? env.GITHUB_REPOSITORY;
   if (repository === undefined || !validRepository(repository)) {
     invalid("Provide --repo <owner/name> or set GITHUB_REPOSITORY");
   }
-  const number = options.number ?? event?.pull_request?.number ?? event?.number;
+  const number = options.number ?? fromEvent.number;
   if (number === undefined || !Number.isInteger(number) || number <= 0) {
     invalid("Provide --pr <number> or run from a pull_request event");
   }
@@ -578,7 +577,9 @@ export async function prefetchGitHubContext(
   const repository = options.repository;
   const number = options.number;
   const prPath = `/repos/${repository}/pulls/${number}`;
-  const rawPr = await requestJson(client, prPath, "pull request");
+  const rawPr = await required("pull request", () =>
+    requestJson(client, prPath, "pull request"),
+  );
   const pr = parseWith(apiPullRequest, rawPr, "pull request");
   const labels = (pr.labels ?? [])
     .map((label) => label.name.slice(0, 100))
@@ -619,10 +620,12 @@ export async function prefetchGitHubContext(
   let page = 1;
   let filesTruncated = false;
   while (files.length < options.config.limits.maxFiles && page <= MAX_FILE_PAGES) {
-    const raw = await requestJson(
-      client,
-      `${prPath}/files?per_page=${PAGE_SIZE}&page=${page}`,
-      "changed files",
+    const raw = await required("changed files", () =>
+      requestJson(
+        client,
+        `${prPath}/files?per_page=${PAGE_SIZE}&page=${page}`,
+        "changed files",
+      ),
     );
     const parsed = z.array(apiFile).max(PAGE_SIZE).safeParse(raw);
     if (!parsed.success) invalid("GitHub API returned an unexpected changed-files response");
@@ -644,11 +647,13 @@ export async function prefetchGitHubContext(
   const truncations: string[] = [];
   if (filesSkipped > 0) truncations.push(`files:${filesSkipped}`);
 
-  const diffResponse = await client.request(prPath, {
-    accept: "application/vnd.github.v3.diff",
-    maxBytes: options.config.limits.maxDiffBytes,
-    truncate: true,
-  });
+  const diffResponse = await required("diff", () =>
+    client.request(prPath, {
+      accept: "application/vnd.github.v3.diff",
+      maxBytes: options.config.limits.maxDiffBytes,
+      truncate: true,
+    }),
+  );
   if (diffResponse.truncated) truncations.push("diff");
 
   const degraded: string[] = [];
