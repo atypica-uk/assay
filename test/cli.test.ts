@@ -105,6 +105,66 @@ describe("cli", () => {
     expect(JSON.parse(readFileSync(output, "utf8"))).toEqual(JSON.parse(run.stdout()));
   });
 
+  it("requires a token before GitHub prefetch", async () => {
+    const run = capture();
+    const code = await runCli(
+      [
+        "review",
+        "--config",
+        "assay.example.json",
+        "--github",
+        "--repo",
+        "o/r",
+        "--pr",
+        "7",
+        "--engine",
+        "noop",
+        "--dry-run",
+      ],
+      run.io,
+    );
+    expect(code).toBe(1);
+    expect(run.stderr()).toContain("CONTEXT_INVALID");
+    expect(run.stderr()).toContain("GITHUB_TOKEN");
+  });
+
+  it("validates GitHub-only options", async () => {
+    const repo = capture();
+    expect(
+      await runCli(
+        ["review", "--config", "assay.example.json", "--repo", "o/r", "--dry-run"],
+        repo.io,
+      ),
+    ).toBe(2);
+    expect(repo.stderr()).toContain("require --github");
+
+    const both = capture();
+    expect(
+      await runCli(
+        [
+          "review",
+          "--config",
+          "assay.example.json",
+          "--github",
+          "--fixture",
+          "fixtures/pr-basic",
+          "--dry-run",
+        ],
+        both.io,
+      ),
+    ).toBe(2);
+    expect(both.stderr()).toContain("cannot be combined");
+
+    const pr = capture();
+    expect(
+      await runCli(
+        ["review", "--config", "assay.example.json", "--github", "--pr", "0", "--dry-run"],
+        pr.io,
+      ),
+    ).toBe(2);
+    expect(pr.stderr()).toContain("positive integer");
+  });
+
   it("reports a missing provider credential for the foundry engine", async () => {
     const run = capture({});
     const code = await runCli(

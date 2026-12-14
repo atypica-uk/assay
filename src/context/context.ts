@@ -29,6 +29,11 @@ export const pullRequestMetaSchema = z.strictObject({
   draft: z.boolean(),
   labels: z.array(z.string().min(1).max(100)).max(100),
   url: z.url().optional(),
+  mergeable: z.boolean().nullable().optional(),
+  mergeableState: z.string().min(1).max(100).optional(),
+  additions: z.number().int().min(0).max(10_000_000).optional(),
+  deletions: z.number().int().min(0).max(10_000_000).optional(),
+  changedFiles: z.number().int().min(0).max(1_000_000).optional(),
 });
 
 /** One changed file with bounded diff statistics. */
@@ -57,15 +62,86 @@ export type ChangedFile = z.infer<typeof changedFileSchema>;
 /** One commit summary. */
 export type CommitSummary = z.infer<typeof commitSummarySchema>;
 
+const linkedIssueCommentSchema = z.strictObject({
+  author: z.string().min(1).max(200),
+  body: z.string().max(4_000),
+});
+
+/** A linked or closing issue and its bounded comments. */
+export const linkedIssueSchema = z.strictObject({
+  number: z.number().int().positive(),
+  title: z.string().min(1).max(500),
+  state: z.enum(["open", "closed"]),
+  author: z.string().min(1).max(200),
+  body: z.string().max(10_000),
+  url: z.url().optional(),
+  comments: z.array(linkedIssueCommentSchema).max(50).default([]),
+});
+
+/** A repository text file read from the base ref. */
+export const fetchedFileSchema = z.strictObject({
+  path: relativePosixPath,
+  content: z.string().max(100_000),
+  truncated: z.boolean().default(false),
+});
+
+const priorReviewCommentSchema = z.strictObject({
+  author: z.string().min(1).max(200),
+  body: z.string().max(4_000),
+  createdAt: z.iso.datetime().optional(),
+  isBot: z.boolean().default(false),
+});
+
+/** One prior inline review thread. */
+export const priorReviewThreadSchema = z.strictObject({
+  path: relativePosixPath.optional(),
+  line: z.number().int().positive().optional(),
+  comments: z.array(priorReviewCommentSchema).min(1).max(20),
+});
+
+/** One prior review summary. */
+export const priorReviewSchema = z.strictObject({
+  author: z.string().min(1).max(200),
+  state: z.string().min(1).max(30),
+  body: z.string().max(20_000),
+  submittedAt: z.iso.datetime().optional(),
+  isBot: z.boolean().default(false),
+});
+
+/** A changed path that may need extra review attention. */
+export const sensitiveFileSchema = z.strictObject({
+  path: relativePosixPath,
+  reason: z.string().min(1).max(200),
+});
+
+/** A linked issue. */
+export type LinkedIssue = z.infer<typeof linkedIssueSchema>;
+/** A fetched repository file. */
+export type FetchedFile = z.infer<typeof fetchedFileSchema>;
+/** A prior review thread. */
+export type PriorReviewThread = z.infer<typeof priorReviewThreadSchema>;
+/** A prior review summary. */
+export type PriorReview = z.infer<typeof priorReviewSchema>;
+/** A sensitive changed path. */
+export type SensitiveFile = z.infer<typeof sensitiveFileSchema>;
+
 /** Everything the review workflow may read about one pull request. */
 export interface ReviewContext {
-  source: "fixture" | "event";
+  source: "fixture" | "event" | "github";
   pr: PullRequestMeta;
   files: ChangedFile[];
   filesSkipped: number;
   diff: string;
   commits: CommitSummary[];
   truncations: string[];
+  /** Optional prefetch results; a failed optional read never erases the context. */
+  linkedIssues?: LinkedIssue[];
+  policyFiles?: FetchedFile[];
+  template?: FetchedFile;
+  priorThreads?: PriorReviewThread[];
+  priorReviews?: PriorReview[];
+  sensitiveFiles?: SensitiveFile[];
+  degraded?: string[];
 }
 
 /** Where to read review context from. */

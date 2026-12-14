@@ -18,7 +18,12 @@
   },
   "github": {
     "apiUrl": "https://api.github.com",
-    "tokenEnv": "GITHUB_TOKEN"
+    "tokenEnv": "GITHUB_TOKEN",
+    "prefetch": {
+      "template": true,
+      "linkedIssues": true,
+      "priorThreads": true
+    }
   },
   "paths": {
     "workspace": "."

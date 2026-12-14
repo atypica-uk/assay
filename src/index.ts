@@ -44,14 +44,32 @@ export { REVIEW_PAYLOAD_EXAMPLE } from "./contracts/examples.js";
 export {
   changedFileSchema,
   commitSummarySchema,
+  fetchedFileSchema,
+  linkedIssueSchema,
   loadContext,
+  priorReviewSchema,
+  priorReviewThreadSchema,
   pullRequestMetaSchema,
+  sensitiveFileSchema,
   type ChangedFile,
   type CommitSummary,
+  type FetchedFile,
+  type LinkedIssue,
   type LoadContextOptions,
+  type PriorReview,
+  type PriorReviewThread,
   type PullRequestMeta,
   type ReviewContext,
+  type SensitiveFile,
 } from "./context/context.js";
+export {
+  prefetchGitHubContext,
+  resolveGitHubTarget,
+  type GitHubPrefetchOptions,
+  type GitHubTarget,
+  type ResolveTargetOptions,
+} from "./github/prefetch.js";
+export { GitHubApiError, GitHubClient } from "./github/client.js";
 export {
   noopReviewEngine,
   type ReviewEngine,

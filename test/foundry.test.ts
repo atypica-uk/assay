@@ -399,6 +399,45 @@ describe("foundry engine", () => {
     ).rejects.toMatchObject({ code: "REVIEW_ABORTED" });
   });
 
+  it("passes prefetched context into finder prompts and coverage notes", async () => {
+    let prompt = "";
+    const enriched = {
+      ...context,
+      linkedIssues: [
+        {
+          number: 5,
+          title: "Related issue",
+          state: "open" as const,
+          author: "bob",
+          body: "Issue body",
+          comments: [],
+        },
+      ],
+      policyFiles: [
+        { path: ".github/assay.md", content: "Policy text", truncated: false },
+      ],
+      degraded: ["optional: boom"],
+    };
+    const { foundry } = fakeFoundry((agent, input) => {
+      if (agent === "assay-finder") prompt = input.prompt;
+      return handler()(agent, input);
+    });
+    const engine = createFoundryReviewEngine({ create: async () => foundry });
+    const payload = parseReviewPayload(
+      await engine.review(enriched, config({ finders: 1 }), {
+        workspace: repoRoot,
+        env: {},
+      }),
+    );
+
+    expect(prompt).toContain("Policy text");
+    expect(prompt).toContain("Related issue");
+    expect(prompt).toContain("optional: boom");
+    expect(payload.summary.coverage.notes).toContain(
+      "prefetch degraded: optional: boom",
+    );
+  });
+
   it("surfaces verifier failures and leaves findings unverified", async () => {
     const { foundry } = fakeFoundry((agent, input) =>
       agent === "assay-verifier"
