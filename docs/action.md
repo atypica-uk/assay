@@ -54,7 +54,7 @@ The host owns all writes:
 The reference workflow checks out `github.event.pull_request.head.sha` with:
 
 ```yaml
-- uses: actions/checkout@v7
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
   with:
     persist-credentials: false
     ref: ${{ github.event.pull_request.head.sha }}

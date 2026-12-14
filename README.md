@@ -119,7 +119,8 @@ stages stay within the configured limits.
 The Foundry engine currently runs in **embedded mode**: it uses the caller's
 workspace and provider environment. Treat that as a development surface until
 the isolated runtime lands ([#16](https://github.com/atypica-uk/assay/issues/16)).
-Credentials are never written to the payload or logs.
+Credentials are never written to the payload or logs. See the
+[threat model](docs/threat-model.md) for all trust boundaries.
 
 ## GitHub prefetch
 
@@ -249,7 +250,7 @@ env:
   GITHUB_TOKEN: ${{ github.token }}
 
 steps:
-  - uses: actions/checkout@v7
+  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
   - uses: atypica-uk/assay@v0
     with:
       config: assay.json
@@ -301,7 +302,9 @@ run in CI. A live-model check is gated:
 ASSAY_LIVE=1 npm test -- test/live
 ```
 
-Known follow-ups are tracked in [docs/followups.md](docs/followups.md).
+Security boundaries, prompt-injection controls and current limitations are in
+[docs/threat-model.md](docs/threat-model.md). Known follow-ups are tracked in
+[docs/followups.md](docs/followups.md).
 
 Add tests for behaviour changes and update the relevant docs or issues. Keep
 issues and documentation free of credentials, machine-specific paths and

@@ -133,6 +133,10 @@ function reviewKey(payload: ReviewPayload): string {
   return createHash("sha256").update(canonicalJson(payload)).digest("hex").slice(0, 24);
 }
 
+function sanitizeUntrusted(text: string): string {
+  return text.replace(/<!--\s*assay-/gi, "&lt;!-- assay-");
+}
+
 function truncateText(text: string, max: number): string {
   if (text.length <= max) return text;
   return `${text.slice(0, max)}\n[truncated]`;
@@ -159,7 +163,7 @@ function reviewBody(payload: ReviewPayload, marker: string): string {
     payload.verifications.map((entry) => [entry.findingId, entry]),
   );
   const lines: string[] = [
-    payload.summary.overview,
+    sanitizeUntrusted(payload.summary.overview),
     "",
     `**Verdict:** ${payload.summary.verdict.replace("_", " ")}`,
     "",
@@ -176,11 +180,13 @@ function reviewBody(payload: ReviewPayload, marker: string): string {
         ? " · blocking"
         : "";
       lines.push(
-        `- **${finding.severity}** · ${finding.title} — ${findingLocation(finding)} · ${status}${blocking}`,
+        `- **${finding.severity}** · ${sanitizeUntrusted(finding.title)} — ${sanitizeUntrusted(findingLocation(finding))} · ${status}${blocking}`,
       );
       if (finding.anchor === null) {
         lines.push("  - Unanchored; not posted as an inline comment.");
-        lines.push(`  - ${truncateText(finding.body, 500).replace(/\s+/g, " ")}`);
+        lines.push(
+          `  - ${sanitizeUntrusted(truncateText(finding.body, 500)).replace(/\s+/g, " ")}`,
+        );
       }
     }
   }
@@ -198,10 +204,12 @@ function reviewBody(payload: ReviewPayload, marker: string): string {
     `- Files reviewed: ${payload.summary.coverage.filesReviewed}`,
     `- Files skipped: ${payload.summary.coverage.filesSkipped}`,
   );
-  for (const note of payload.summary.coverage.notes) lines.push(`- ${note}`);
+  for (const note of payload.summary.coverage.notes) lines.push(`- ${sanitizeUntrusted(note)}`);
   if (payload.summary.residualRisks.length > 0) {
     lines.push("", "### Residual risks", "");
-    for (const risk of payload.summary.residualRisks) lines.push(`- ${risk}`);
+    for (const risk of payload.summary.residualRisks) {
+      lines.push(`- ${sanitizeUntrusted(risk)}`);
+    }
   }
   const body = lines.join("\n");
   return `${truncateText(body, MAX_BODY_CHARS - marker.length - 2)}\n\n${marker}`;
@@ -210,17 +218,17 @@ function reviewBody(payload: ReviewPayload, marker: string): string {
 function inlineCommentBody(finding: Finding, verification: Verification): string {
   const marker = `${FINDING_MARKER_PREFIX}${finding.id} -->`;
   const sections: string[] = [
-    `**${finding.severity}** · ${finding.criterion} — ${finding.title}`,
+    `**${finding.severity}** · ${sanitizeUntrusted(finding.criterion)} — ${sanitizeUntrusted(finding.title)}`,
     "",
-    finding.body,
+    sanitizeUntrusted(finding.body),
   ];
   if (finding.evidence.length > 0) {
     sections.push("", "**Evidence**", "");
     for (const evidence of finding.evidence) {
       const where = evidence.path
-        ? ` (${evidence.path}${evidence.line === undefined ? "" : `:${evidence.line}`})`
+        ? ` (${sanitizeUntrusted(evidence.path)}${evidence.line === undefined ? "" : `:${evidence.line}`})`
         : "";
-      sections.push(`- *${evidence.kind}*${where}: ${evidence.detail}`);
+      sections.push(`- *${evidence.kind}*${where}: ${sanitizeUntrusted(evidence.detail)}`);
     }
   }
   if (finding.suggestion) {
@@ -229,13 +237,16 @@ function inlineCommentBody(finding: Finding, verification: Verification): string
       "**Suggested change**",
       "",
       "```",
-      finding.suggestion.replacement,
+      sanitizeUntrusted(finding.suggestion.replacement),
       "```",
       "",
-      finding.suggestion.rationale,
+      sanitizeUntrusted(finding.suggestion.rationale),
     );
   }
-  sections.push("", `Verification: **${verification.status}** — ${verification.reason}`);
+  sections.push(
+    "",
+    `Verification: **${verification.status}** — ${sanitizeUntrusted(verification.reason)}`,
+  );
   const body = sections.join("\n");
   return `${truncateText(body, MAX_COMMENT_CHARS - marker.length - 2)}\n\n${marker}`;
 }
