@@ -315,6 +315,7 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
     config: config.config,
     repository: target.repository,
     number: target.number,
+    context: run.context,
     env: io.env,
   });
   if (parsed.result !== undefined) {

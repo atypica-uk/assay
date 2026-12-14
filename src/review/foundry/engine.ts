@@ -14,6 +14,7 @@ import type { ReviewContext } from "../../context/context.js";
 import { AssayError } from "../../errors.js";
 import { resolveCriteria } from "../criteria/index.js";
 import { resolveReviewProfile, type ResolvedAssayConfig } from "../profile.js";
+import { reconcileCompiled } from "../reconcile.js";
 import type { ReviewEngine, ReviewEngineOptions } from "../engine.js";
 import {
   buildPayload,
@@ -215,11 +216,12 @@ async function reviewWithFoundry(
     findResult.artifacts["verification-results"],
     finderOutputs,
   );
-  const compiled = compileFindings(context, config, finderOutputs, {
+  let compiled = compileFindings(context, config, finderOutputs, {
     finderFailures,
     verificationFailures: verified.failures,
     verifications: verified.verifications,
   });
+  compiled = reconcileCompiled(context, config, compiled);
 
   if (config.review.suggestions.enabled) {
     const statuses = new Map(

@@ -94,6 +94,8 @@ const priorReviewCommentSchema = z.strictObject({
 
 /** One prior inline review thread. */
 export const priorReviewThreadSchema = z.strictObject({
+  /** Root REST review comment id, when available. */
+  commentId: z.number().int().positive().optional(),
   path: relativePosixPath.optional(),
   line: z.number().int().positive().optional(),
   comments: z.array(priorReviewCommentSchema).min(1).max(20),

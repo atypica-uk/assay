@@ -50,6 +50,9 @@ The host owns all writes:
 - `--result <file>` writes the submission result for telemetry.
 - The repository policy file from the base branch can adjust the final verdict
   with safety clamps; see [docs/policy.md](policy.md).
+- Prior review threads are reconciled before submission: duplicate inline
+  comments are skipped, settled threads are resolved, and evidence-backed
+  replies are posted idempotently to existing threads.
 - The Action passes `--annotations`; verdict exit codes (`0` approve, `10`
   comment, `20` request_changes) are surfaced as annotations and the submitted
   review while the step keeps succeeding, so runtime errors remain distinct.

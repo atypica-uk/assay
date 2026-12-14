@@ -485,6 +485,7 @@ async function fetchPriorReviewData(
           const first = group[0];
           if (first === undefined) return [];
           const candidate = {
+            commentId: first.id,
             ...(first.path === undefined ? {} : { path: first.path }),
             ...(first.line ?? first.original_line
               ? { line: first.line ?? first.original_line }
