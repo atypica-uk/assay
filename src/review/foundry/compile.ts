@@ -4,6 +4,7 @@ import {
   findingDraftSchema,
   findingId,
   REVIEW_CONTRACT_VERSION,
+  type Evidence,
   type Finding,
   type FindingDraft,
   type FindingSeverity,
@@ -17,16 +18,24 @@ import type { ReviewContext } from "../../context/context.js";
 import { AssayError } from "../../errors.js";
 import type { SummaryInput } from "./prompts.js";
 
-/** The artifacts a finder produced, plus its verifier aggregate when it ran. */
+/** The findings one finder produced. */
 export interface FinderResult {
   id: string;
-  drafts: unknown;
-  verified?: unknown;
+  drafts?: unknown;
+}
+
+/** One verifier outcome keyed by finder and draft index. */
+export interface VerifierResult {
+  status: VerificationStatus;
+  reason: string;
+  evidence?: Evidence[];
+  confidence?: number;
 }
 
 export interface CompileOptions {
   finderFailures?: readonly string[];
-  verifierFailures?: readonly string[];
+  verificationFailures?: readonly string[];
+  verifications?: ReadonlyMap<string, VerifierResult>;
 }
 
 export interface CompiledReview {
@@ -54,18 +63,6 @@ const severityRank: Record<FindingSeverity, number> = {
   major: 2,
   blocker: 3,
 };
-
-const verifyAggregateSchema = z.looseObject({
-  results: z
-    .array(
-      z.looseObject({
-        finding: z.string(),
-        verdict: z.enum(["confirmed", "refuted"]),
-        reason: z.string(),
-      }),
-    )
-    .optional(),
-});
 
 function reviewError(message: string, cause?: unknown): never {
   throw new AssayError({ code: "REVIEW_FAILED", message, cause });
@@ -113,16 +110,33 @@ interface UnionEntry {
   draft: FindingDraft;
   status: VerificationStatus;
   reason: string;
+  evidence: Evidence[];
+  confidence?: number;
 }
 
 function mergeVerdict(entries: readonly UnionEntry[]): {
   status: VerificationStatus;
   reason: string;
+  evidence: Evidence[];
+  confidence?: number;
 } {
   const statuses = new Set(entries.map((entry) => entry.status));
   const reasons = Array.from(
     new Set(entries.map((entry) => entry.reason.trim()).filter((reason) => reason.length > 0)),
   );
+  const evidence: Evidence[] = [];
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    for (const item of entry.evidence) {
+      const key = JSON.stringify(item);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      evidence.push(item);
+    }
+  }
+  const confidences = entries
+    .map((entry) => entry.confidence)
+    .filter((value): value is number => value !== undefined);
   let status: VerificationStatus;
   if (statuses.has("confirmed") && statuses.has("refuted")) {
     status = "unknown";
@@ -139,7 +153,12 @@ function mergeVerdict(entries: readonly UnionEntry[]): {
     (status === "unknown"
       ? "No verifier completed for this finding."
       : "Verified by the review workflow.");
-  return { status, reason: reason.slice(0, 4_000) };
+  return {
+    status,
+    reason: reason.slice(0, 4_000),
+    evidence: evidence.slice(0, 16),
+    ...(confidences.length === 0 ? {} : { confidence: Math.max(...confidences) }),
+  };
 }
 
 function verdictFor(entries: readonly { finding: Finding; status: VerificationStatus }[]): ReviewVerdict {
@@ -176,26 +195,32 @@ export function compileFindings(
     if (!drafts.success) {
       reviewError(`Finder "${finder.id}" produced invalid findings`);
     }
-    const verified = verifyAggregateSchema.safeParse(finder.verified);
-    const results = verified.success ? (verified.data.results ?? []) : [];
-    const aligned = results.length === drafts.data.length;
     for (const [index, draft] of drafts.data.entries()) {
-      const match = aligned
-        ? results[index]
-        : results.find((entry) => entry.finding === JSON.stringify(draft));
-      const status: VerificationStatus = match?.verdict ?? "unknown";
-      const reason = match?.reason ?? "No verifier completed for this finder.";
+      const result = options.verifications?.get(`${finder.id}:${index}`);
+      const status: VerificationStatus = result?.status ?? "unknown";
+      const reason = result?.reason ?? "No verifier completed for this finder.";
+      const evidence = result?.evidence ?? [];
+      const confidence = result?.confidence;
       const key = groupKey(draft);
+      const entry: UnionEntry = {
+        draft,
+        status,
+        reason,
+        evidence,
+        ...(confidence === undefined ? {} : { confidence }),
+      };
       const group = groups.get(key);
       if (group === undefined) {
-        groups.set(key, { draft, entries: [{ draft, status, reason }] });
+        groups.set(key, { draft, entries: [entry] });
       } else {
         group.draft = mergeDraft(group.draft, draft);
-        group.entries.push({ draft, status, reason });
+        group.entries.push(entry);
       }
     }
   }
 
+  const threshold = config.review.lowConfidenceThreshold;
+  let lowConfidenceCount = 0;
   const entries = Array.from(groups.values()).map((group) => {
     const verdict = mergeVerdict(group.entries);
     const finding: Finding = {
@@ -204,19 +229,34 @@ export function compileFindings(
       evidence: group.draft.evidence,
       ...(group.draft.suggestion === undefined ? {} : { suggestion: group.draft.suggestion }),
     };
+    const effectiveConfidence = Math.min(
+      finding.confidence,
+      verdict.confidence ?? 1,
+    );
+    let status = verdict.status;
+    let reason = verdict.reason;
+    if (threshold > 0 && effectiveConfidence < threshold) {
+      lowConfidenceCount += 1;
+      status = "unknown";
+      reason = `Low confidence (${effectiveConfidence.toFixed(2)} below ${threshold}): ${reason}`.slice(
+        0,
+        4_000,
+      );
+    }
     const verification: Verification = {
       findingId: finding.id,
-      status: verdict.status,
-      reason: verdict.reason,
-      evidence: [],
+      status,
+      reason,
+      evidence: verdict.evidence,
+      ...(verdict.confidence === undefined ? {} : { confidence: verdict.confidence }),
       verifiedBy: "assay-verifier",
     };
     return {
       finding,
       verification,
-      status: verdict.status,
+      status,
       blocking:
-        verdict.status === "confirmed" &&
+        status === "confirmed" &&
         (finding.severity === "blocker" || finding.severity === "major"),
     };
   });
@@ -237,9 +277,10 @@ export function compileFindings(
     ...(options.finderFailures ?? []).map(
       (id) => `finder ${id} failed and produced no findings`,
     ),
-    ...(options.verifierFailures ?? []).map(
-      (id) => `verification for ${id} failed; its findings are unverified`,
+    ...(options.verificationFailures ?? []).map(
+      (entry) => `verification failed: ${entry}`,
     ),
+    ...(lowConfidenceCount > 0 ? [`low-confidence findings: ${lowConfidenceCount}`] : []),
     ...context.truncations.map((entry) => `context truncated: ${entry}`),
     ...(context.degraded ?? []).map((entry) => `prefetch degraded: ${entry}`),
     ...(dropped > 0 ? [`findings truncated: ${dropped}`] : []),
@@ -248,8 +289,11 @@ export function compileFindings(
   if ((options.finderFailures?.length ?? 0) > 0) {
     residualRisks.push("One or more finders failed; review coverage is partial.");
   }
-  if ((options.verifierFailures?.length ?? 0) > 0) {
+  if ((options.verificationFailures?.length ?? 0) > 0) {
     residualRisks.push("One or more findings could not be verified.");
+  }
+  if (lowConfidenceCount > 0) {
+    residualRisks.push("Low-confidence findings were treated as unverified.");
   }
   if (dropped > 0) {
     residualRisks.push("Some findings were omitted by the configured finding limit.");

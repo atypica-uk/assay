@@ -7,16 +7,19 @@ import {
   type WorkflowInput,
   type WorkflowResult,
 } from "@atypica/foundry";
+import { z } from "zod";
 import type { AssayConfig } from "../../config/config.js";
 import { summaryDraftSchema, type SummaryDraft } from "../../contracts/review.js";
 import type { ReviewContext } from "../../context/context.js";
 import { AssayError } from "../../errors.js";
+import { resolveCriteria } from "../criteria/index.js";
 import type { ReviewEngine, ReviewEngineOptions } from "../engine.js";
 import {
   buildPayload,
   compileFindings,
   summaryInput,
   type FinderResult,
+  type VerifierResult,
 } from "./compile.js";
 import { contextForPrompt } from "./prompts.js";
 import {
@@ -25,6 +28,7 @@ import {
   buildFoundryConfig,
   buildSummaryWorkflow,
   summaryBudgetFromLimits,
+  verifierVerdictSchema,
 } from "./workflow.js";
 
 export interface FoundryEngineOptions {
@@ -62,17 +66,53 @@ function finderResults(
   return Array.from({ length: config.review.finders }, (_, index) => ({
     id: `finder-${index + 1}`,
     drafts: artifacts[`findings-${index + 1}`],
-    verified: artifacts[`verified-${index + 1}`],
   }));
 }
 
-function failureIDs(
-  result: WorkflowResult,
-  type: "step" | "verify",
-): string[] {
-  return (result.failures ?? [])
-    .filter((failure) => failure.type === type)
-    .map((failure) => failure.id);
+const verificationArtifactSchema = z.array(
+  z.looseObject({
+    item: z.looseObject({ key: z.string().min(1) }),
+    artifacts: z.looseObject({ verdict: z.unknown().optional() }),
+  }),
+);
+
+function verificationResults(
+  artifact: unknown,
+  finders: readonly FinderResult[],
+): { verifications: Map<string, VerifierResult>; failures: string[] } {
+  const verifications = new Map<string, VerifierResult>();
+  const failures: string[] = [];
+  const parsed = verificationArtifactSchema.safeParse(artifact);
+  for (const entry of parsed.success ? parsed.data : []) {
+    const verdict = verifierVerdictSchema.safeParse(entry.artifacts.verdict);
+    if (verdict.success) {
+      verifications.set(entry.item.key, {
+        status: verdict.data.verdict,
+        reason: verdict.data.reason,
+        evidence: verdict.data.evidence,
+        confidence: verdict.data.confidence,
+      });
+    } else {
+      verifications.set(entry.item.key, {
+        status: "unknown",
+        reason: "Verifier failed or returned an invalid verdict.",
+      });
+      failures.push(entry.item.key);
+    }
+  }
+  for (const finder of finders) {
+    if (!Array.isArray(finder.drafts)) continue;
+    for (let index = 0; index < finder.drafts.length; index += 1) {
+      const key = `${finder.id}:${index}`;
+      if (verifications.has(key)) continue;
+      verifications.set(key, {
+        status: "unknown",
+        reason: "Verifier failed or returned an invalid verdict.",
+      });
+      failures.push(key);
+    }
+  }
+  return { verifications, failures };
 }
 
 /** Creates a review engine backed by Foundry agents and workflows. */
@@ -85,6 +125,7 @@ export function createFoundryReviewEngine(
       if (engineOptions.signal?.aborted) {
         throw new AssayError({ code: "REVIEW_ABORTED", message: "Review was aborted" });
       }
+      resolveCriteria(config);
       const env = engineOptions.env ?? process.env;
       if (config.provider?.baseUrl !== undefined) {
         throw new AssayError({
@@ -146,11 +187,13 @@ async function reviewWithFoundry(
   if (engineOptions.signal?.aborted || findResult.status === "aborted") {
     throw new AssayError({ code: "REVIEW_ABORTED", message: "Review was aborted" });
   }
-  const finderFailures = failureIDs(findResult, "step");
+  const finderFailures = (findResult.failures ?? [])
+    .filter((failure) => failure.type === "step" && failure.id.startsWith("finder-"))
+    .map((failure) => failure.id);
   const finderOutputs = finderResults(config, findResult.artifacts);
   if (finderOutputs.every((finder) => finder.drafts === undefined)) {
     const reasons = (findResult.failures ?? [])
-      .filter((failure) => failure.type === "step")
+      .filter((failure) => failure.type === "step" && failure.id.startsWith("finder-"))
       .map((failure) => `${failure.id}: ${failure.error.message}`)
       .join("; ");
     throw new AssayError({
@@ -158,16 +201,15 @@ async function reviewWithFoundry(
       message: `No finder completed; refusing to produce a review${reasons === "" ? "" : ` (${reasons})`}`,
     });
   }
-  const verifierFailures = failureIDs(findResult, "verify");
+  const verified = verificationResults(
+    findResult.artifacts["verification-results"],
+    finderOutputs,
+  );
   const compiled = compileFindings(context, config, finderOutputs, {
     finderFailures,
-    verifierFailures,
+    verificationFailures: verified.failures,
+    verifications: verified.verifications,
   });
-  for (const failure of findResult.failures ?? []) {
-    if (failure.type === "verify") {
-      compiled.notes.push(`verification ${failure.id} failed: ${failure.error.message}`);
-    }
-  }
 
   let summary: SummaryDraft | undefined;
   if (!engineOptions.signal?.aborted) {

@@ -2,6 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import { findingDraftSchema } from "../contracts/review.js";
 import { AssayError } from "../errors.js";
 import { formatIssues } from "../zodError.js";
 
@@ -52,12 +53,30 @@ export const limitsSchema = z.strictObject({
   timeoutMs: z.number().int().min(1_000).max(86_400_000).default(2_700_000),
 });
 
+const criterionId = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[a-z0-9][a-z0-9-]*$/, "must be a lowercase criterion id");
+
+const customCriterionSchema = z.strictObject({
+  id: criterionId,
+  name: z.string().min(1).max(100),
+  summary: z.string().min(1).max(200),
+  prompt: z.string().min(1).max(4_000),
+  severityGuidance: z.string().min(1).max(1_000),
+  exampleFinding: findingDraftSchema,
+});
+
 const reviewSchema = z.strictObject({
-  criteria: z.array(z.string().min(1).max(120)).min(1).max(20).optional(),
+  criteria: z.array(criterionId).min(1).max(32).optional(),
+  customCriteria: z.array(customCriterionSchema).max(20).default([]),
   maxFindings: z.number().int().min(1).max(200).default(50),
   finders: z.number().int().min(1).max(4).default(2),
   verifierConcurrency: z.number().int().min(1).max(16).default(4),
   verifierModel: modelSchema.optional(),
+  verifyMode: z.enum(["verify", "refute"]).default("verify"),
+  lowConfidenceThreshold: z.number().min(0).max(1).default(0.5),
   summarizerModel: modelSchema.optional(),
   policyFiles: z.array(relativePath).max(20).default([]),
 });

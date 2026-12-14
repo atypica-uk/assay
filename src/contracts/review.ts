@@ -101,6 +101,7 @@ export const verificationSchema = z.strictObject({
   status: z.enum(verificationStatuses),
   reason: z.string().min(1).max(4_000),
   evidence: z.array(evidenceSchema).max(16).default([]),
+  confidence: z.number().min(0).max(1).optional(),
   verifiedBy: z.string().min(1).max(200).optional(),
 });
 

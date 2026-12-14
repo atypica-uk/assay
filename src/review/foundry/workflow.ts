@@ -11,16 +11,18 @@ import {
 import { z } from "zod";
 import type { AssayConfig } from "../../config/config.js";
 import {
+  evidenceSchema,
   findingDraftSchema,
   summaryDraftSchema,
+  type FindingDraft,
 } from "../../contracts/review.js";
 import {
   finderPrompt,
   FINDER_SYSTEM,
-  findingForVerification,
   summarizerPrompt,
   SUMMARIZER_SYSTEM,
   VERIFIER_SYSTEM,
+  verifierPrompt,
   type PromptContext,
 } from "./prompts.js";
 
@@ -30,6 +32,20 @@ export const SUMMARIZER_AGENT = "assay-summarizer";
 
 const REVIEW_RETRY = { attempts: 2 } as const;
 const REVIEW_TOOLS = ["read", "glob", "grep"] as const;
+
+/** The strict verdict contract a verifier step must return. */
+export const verifierVerdictSchema = z.strictObject({
+  verdict: z.enum(["confirmed", "refuted"]),
+  reason: z.string().min(1).max(4_000),
+  confidence: z.number().min(0).max(1),
+  evidence: z.array(evidenceSchema).max(16).default([]),
+});
+
+/** One finding queued for independent verification. */
+export interface VerificationItem {
+  key: string;
+  draft: FindingDraft;
+}
 
 export function toModelRef(model: AssayConfig["model"]): ModelRef {
   return {
@@ -178,32 +194,51 @@ export function buildFindWorkflow(config: AssayConfig): WorkflowDescriptor {
     retry: REVIEW_RETRY,
     continueOnError: true,
   }));
-  const verifySteps = Array.from({ length: finderCount }, (_, index) => ({
-    id: `verify-${index + 1}`,
-    type: "verify" as const,
-    agent: VERIFIER_AGENT,
-    findings: (ctx: { artifacts: Readonly<Record<string, unknown>> }) => {
-      const drafts = ctx.artifacts[`findings-${index + 1}`];
-      if (!Array.isArray(drafts)) return [];
-      return drafts.map((draft) =>
-        findingForVerification(draft as Parameters<typeof findingForVerification>[0]),
-      );
-    },
-    produces: { name: `verified-${index + 1}` },
-    concurrency: config.review.verifierConcurrency,
-    mode: "verify" as const,
-    retry: REVIEW_RETRY,
-    continueOnError: true,
-  }));
+  const verificationItems = (ctx: {
+    artifacts: Readonly<Record<string, unknown>>;
+  }): VerificationItem[] => {
+    const items: VerificationItem[] = [];
+    for (let finder = 1; finder <= finderCount; finder += 1) {
+      const drafts = ctx.artifacts[`findings-${finder}`];
+      if (!Array.isArray(drafts)) continue;
+      for (const [index, draft] of drafts.entries()) {
+        items.push({
+          key: `finder-${finder}:${index}`,
+          draft: draft as FindingDraft,
+        });
+      }
+    }
+    return items;
+  };
 
   return defineWorkflow({
     id: "assay-find",
     inputs: ["context"],
     steps: [
       { id: "finders", type: "parallel", steps: finderSteps },
-      { id: "verifications", type: "parallel", steps: verifySteps },
+      {
+        id: "verification",
+        type: "forEach",
+        items: verificationItems,
+        produces: { name: "verification-results" },
+        concurrency: config.review.verifierConcurrency,
+        steps: [
+          {
+            id: "verifier",
+            agent: VERIFIER_AGENT,
+            produces: { name: "verdict", schema: verifierVerdictSchema },
+            prompt: (ctx: { item?: unknown }) =>
+              verifierPrompt(
+                (ctx.item as VerificationItem).draft,
+                config.review.verifyMode,
+              ),
+            retry: REVIEW_RETRY,
+            continueOnError: true,
+          },
+        ],
+      },
     ],
-    output: verifySteps.map((step) => step.produces.name),
+    output: ["verification-results"],
   });
 }
 

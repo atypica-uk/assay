@@ -10,7 +10,9 @@
   "review": {
     "maxFindings": 50,
     "finders": 2,
-    "verifierConcurrency": 4
+    "verifierConcurrency": 4,
+    "verifyMode": "verify",
+    "lowConfidenceThreshold": 0.5
   },
   "limits": {
     "maxFiles": 200,

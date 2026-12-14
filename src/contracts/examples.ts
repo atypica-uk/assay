@@ -1,6 +1,7 @@
 import {
   findingId,
   REVIEW_CONTRACT_VERSION,
+  type FindingDraft,
   type ReviewPayload,
 } from "./review.js";
 
@@ -15,6 +16,32 @@ const unanchored = {
   title: "No test covers cancelled retries",
   anchor: null,
 };
+
+/** A schema-valid finding draft used by parser tests and prompt fixtures. */
+export const FINDING_DRAFT_EXAMPLE = {
+  criterion: "correctness",
+  severity: "major",
+  title: "Retry loop can exceed the configured deadline",
+  body: "The loop checks the per-attempt timeout but not the overall deadline, so slow responses can run past `timeoutMs`.",
+  confidence: 0.86,
+  anchor: { path: "src/fetch.ts", startLine: 24, endLine: 27, side: "RIGHT" },
+  evidence: [
+    {
+      kind: "code",
+      detail: "The loop compares `attempt < retries` but never reads `deadline`.",
+      path: "src/fetch.ts",
+      line: 24,
+    },
+  ],
+  suggestion: {
+    path: "src/fetch.ts",
+    startLine: 24,
+    endLine: 27,
+    replacement:
+      "for (let attempt = 0; attempt < retries; attempt += 1) {\n  if (Date.now() >= deadline) break;\n  // ...\n}",
+    rationale: "Check the deadline at the top of each retry.",
+  },
+} satisfies FindingDraft;
 
 /** A schema-valid payload used by parser tests and prompt fixtures. */
 export const REVIEW_PAYLOAD_EXAMPLE = {
