@@ -151,6 +151,10 @@ describe("config", () => {
         JSON.stringify({ ...MINIMAL, access: { allowedAssociations: ["ADMIN"] } }),
       ],
       ["team.json", JSON.stringify({ ...MINIMAL, access: { teams: ["not-a-team"] } })],
+      [
+        "policy-path.json",
+        JSON.stringify({ ...MINIMAL, review: { policyFile: "../outside.json" } }),
+      ],
       ["empty.json", JSON.stringify({ version: 1 })],
     ];
     for (const [name, content] of cases) {

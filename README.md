@@ -143,6 +143,12 @@ Review criteria live in the versioned `src/review/criteria/v1/` directory and
 can be selected or overridden per repository in configuration. See
 [docs/criteria.md](docs/criteria.md).
 
+A repository policy file from the base branch can add named classifiers,
+declarative conditions and an approval gate (`requestChanges` > `comment` >
+`approve`). Safety clamps preserve confirmed blockers, unverified findings, low
+coverage and self-authored non-approval; a policy error fails closed with
+`POLICY_INVALID` before the model runs. See [docs/policy.md](docs/policy.md).
+
 The Foundry engine currently runs in **embedded mode**: it uses the caller's
 workspace and provider environment. Treat that as a development surface until
 the isolated runtime lands ([#16](https://github.com/atypica-uk/assay/issues/16)).
@@ -217,7 +223,8 @@ host. The model never chooses the review event, comments or labels:
       "find": [{ "provider": "anthropic", "model": "claude-sonnet-4-5" }],
       "verify": [{ "provider": "anthropic", "model": "claude-sonnet-4-5" }]
     },
-    "policyFiles": [".github/assay.md"]
+    "policyFiles": [".github/assay.md"],
+    "policyFile": ".github/assay-policy.json"
   },
   "limits": { "maxFiles": 200, "maxDiffBytes": 524288 },
   "github": {
@@ -258,6 +265,10 @@ host. The model never chooses the review event, comments or labels:
 - `access` gates who may trigger a review: repository visibility, forks,
   Dependabot, author associations, and optional author/organization/team
   allowlists. See [docs/action.md](docs/action.md).
+- `review.policyFile` loads the structured policy from the base branch (see
+  [docs/policy.md](docs/policy.md)); `--annotations` prints GitHub workflow
+  annotations and CLI exit codes map verdicts (`0` approve, `10` comment, `20`
+  request_changes).
 - `submit` controls inline comments, stale-review dismissal, thread resolution,
   labels and reviewer requests.
 - Credentials are referenced by environment-variable name, never stored in the

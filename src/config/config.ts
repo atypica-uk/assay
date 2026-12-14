@@ -149,6 +149,7 @@ const reviewSchema = z.strictObject({
   lowConfidenceThreshold: z.number().min(0).max(1).default(0.5),
   summarizerModel: modelSchema.optional(),
   policyFiles: z.array(relativePath).max(20).default([]),
+  policyFile: relativePath.optional(),
 });
 export type ReviewConfig = z.infer<typeof reviewSchema>;
 

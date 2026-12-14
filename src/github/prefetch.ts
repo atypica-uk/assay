@@ -8,7 +8,6 @@ import {
   priorReviewSchema,
   priorReviewThreadSchema,
   pullRequestMetaSchema,
-  sensitiveFileSchema,
   type ChangedFile,
   type CommitSummary,
   type FetchedFile,
@@ -16,8 +15,8 @@ import {
   type PriorReview,
   type PriorReviewThread,
   type ReviewContext,
-  type SensitiveFile,
 } from "../context/context.js";
+import { detectSensitiveFiles } from "../context/risk.js";
 import { AssayError } from "../errors.js";
 import { GitHubApiError, GitHubClient } from "./client.js";
 import { eventTarget, readGitHubEvent } from "./event.js";
@@ -242,28 +241,6 @@ function mapFile(entry: z.infer<typeof apiFile>): ChangedFile {
       : { changes: entry.changes }),
     binary: false,
   };
-}
-
-function sensitiveFiles(files: readonly ChangedFile[]): SensitiveFile[] {
-  const seen = new Set<string>();
-  const found: SensitiveFile[] = [];
-  const checks: Array<[RegExp, string]> = [
-    [/(^|\/)\.env(\..*)?$/i, "environment file"],
-    [/(^|\/)(secrets?|credentials?)(\/|$)/i, "secret-bearing path"],
-    [/(^|\/)(id_(rsa|dsa|ecdsa|ed25519)|.+\.(pem|key|p12|pfx))$/i, "key material"],
-    [/^\.github\/workflows\//i, "CI workflow"],
-    [/(^|\/)(Dockerfile|docker-compose\.[^/]+)$/i, "container build"],
-  ];
-  for (const file of files) {
-    for (const candidate of [file.path, file.previousPath]) {
-      if (candidate === undefined || seen.has(candidate)) continue;
-      const check = checks.find(([pattern]) => pattern.test(candidate));
-      if (check === undefined) continue;
-      seen.add(candidate);
-      found.push({ path: candidate, reason: check[1] });
-    }
-  }
-  return found.slice(0, 200);
 }
 
 function referencedIssues(body: string, repository: string, number: number): number[] {
@@ -666,14 +643,15 @@ export async function prefetchGitHubContext(
     options.config.github.prefetch.linkedIssues,
     degraded,
   );
-  const [policyFiles, template, prior] = await Promise.all([
-    fetchPolicyFiles(
-      client,
-      repository,
-      meta.baseRef,
-      options.config.review.policyFiles,
-      degraded,
+  const policyPaths = [
+    ...new Set(
+      options.config.review.policyFile === undefined
+        ? options.config.review.policyFiles
+        : [...options.config.review.policyFiles, options.config.review.policyFile],
     ),
+  ];
+  const [policyFiles, template, prior] = await Promise.all([
+    fetchPolicyFiles(client, repository, meta.baseRef, policyPaths, degraded),
     fetchTemplate(
       client,
       repository,
@@ -703,7 +681,7 @@ export async function prefetchGitHubContext(
     ...(template === undefined ? {} : { template }),
     priorThreads: prior.threads,
     priorReviews: prior.reviews,
-    sensitiveFiles: sensitiveFiles(files),
+    sensitiveFiles: detectSensitiveFiles(files),
     ...(degraded.length === 0
       ? {}
       : { degraded: [...new Set(degraded)].slice(0, MAX_DEGRADED) }),

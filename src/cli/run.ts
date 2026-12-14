@@ -7,6 +7,7 @@ import { readGitHubEvent } from "../github/event.js";
 import { resolveGitHubTarget, prefetchGitHubContext } from "../github/prefetch.js";
 import { submitReview, type SubmissionResult } from "../github/submit.js";
 import { noopReviewEngine, type ReviewEngine } from "../review/engine.js";
+import { formatAnnotations, verdictExitCode } from "../review/policy.js";
 import { runReview } from "../review/run.js";
 import { VERSION } from "../version.js";
 
@@ -47,8 +48,9 @@ Review options:
   --model <spec>    Override all stage models for this run: provider/model[@variant]
   --output <file>   Also write the payload JSON to a file
   --result <file>   Write the submission result JSON (requires real submission)
+  --annotations     Print GitHub workflow annotations for the verdict and findings
 
-Submission is not implemented yet; review runs require --dry-run.
+Exit codes: 0 approve, 10 comment, 20 request_changes, 1 error, 2 usage.
 `;
 
 type EngineName = "foundry" | "noop";
@@ -62,6 +64,7 @@ interface ReviewArgs {
   pr?: number;
   dryRun: boolean;
   engine: EngineName;
+  annotations: boolean;
   model?: AssayModel;
   output?: string;
   result?: string;
@@ -115,6 +118,7 @@ function parseReviewArgs(args: readonly string[]): ReviewArgs {
     github: false,
     dryRun: false,
     engine: "foundry",
+    annotations: false,
   };
   const seen = new Set<string>();
   let index = 0;
@@ -195,6 +199,11 @@ function parseReviewArgs(args: readonly string[]): ReviewArgs {
         parsed.dryRun = true;
         index += 1;
         break;
+      case "--annotations":
+        if (flag.includes("=")) usage("--annotations does not take a value");
+        parsed.annotations = true;
+        index += 1;
+        break;
       default:
         usage(`Unknown option: ${flag}`);
     }
@@ -219,7 +228,7 @@ function parseConfigArg(args: readonly string[]): string {
   return config;
 }
 
-async function review(args: readonly string[], io: CliIO): Promise<void> {
+async function review(args: readonly string[], io: CliIO): Promise<number> {
   const parsed = parseReviewArgs(args);
   if (!parsed.dryRun && !parsed.github) {
     throw new AssayError({
@@ -281,6 +290,9 @@ async function review(args: readonly string[], io: CliIO): Promise<void> {
     ...(parsed.model === undefined ? {} : { modelOverride: parsed.model }),
   });
   const text = `${JSON.stringify(run.payload, null, 2)}\n`;
+  if (parsed.annotations) {
+    for (const line of formatAnnotations(run.payload)) io.stdout(`${line}\n`);
+  }
   io.stdout(text);
   if (parsed.output !== undefined) {
     const output = path.resolve(io.cwd, parsed.output);
@@ -296,7 +308,7 @@ async function review(args: readonly string[], io: CliIO): Promise<void> {
   }
   if (parsed.dryRun || target === undefined) {
     io.stderr(`assay: dry run (${run.engine} engine); nothing submitted\n`);
-    return;
+    return verdictExitCode(run.payload.summary.verdict);
   }
   const submission: SubmissionResult = await submitReview({
     payload: run.payload,
@@ -320,6 +332,7 @@ async function review(args: readonly string[], io: CliIO): Promise<void> {
   io.stderr(
     `assay: ${submission.created ? "submitted" : "already submitted"} review ${submission.reviewId ?? "?"} (${submission.event})\n`,
   );
+  return verdictExitCode(run.payload.summary.verdict);
 }
 
 function validateConfig(args: readonly string[], io: CliIO): void {
@@ -351,8 +364,7 @@ export async function runCli(argv: readonly string[], io: CliIO = defaultIO()): 
       return 0;
     }
     if (command === "review") {
-      await review(args, io);
-      return 0;
+      return await review(args, io);
     }
     if (command === "validate-config") {
       validateConfig(args, io);

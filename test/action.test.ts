@@ -32,6 +32,7 @@ describe("action metadata", () => {
     expect(run).toContain("--dry-run");
     expect(run).toContain("--engine");
     expect(run).toContain("--github");
+    expect(run).toContain("--annotations");
   });
 
   it("ships a least-privilege, credential-free, concurrent reference workflow", () => {

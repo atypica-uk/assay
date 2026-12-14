@@ -48,6 +48,11 @@ The host owns all writes:
 - `submit.inlineComments`, `submit.resolveThreads` and
   `submit.dismissStaleReviews` can disable each reconciliation step.
 - `--result <file>` writes the submission result for telemetry.
+- The repository policy file from the base branch can adjust the final verdict
+  with safety clamps; see [docs/policy.md](policy.md).
+- The Action passes `--annotations`; verdict exit codes (`0` approve, `10`
+  comment, `20` request_changes) are surfaced as annotations and the submitted
+  review while the step keeps succeeding, so runtime errors remain distinct.
 
 ## Checkout
 

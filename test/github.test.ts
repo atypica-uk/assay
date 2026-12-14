@@ -22,6 +22,7 @@ function temp(): string {
 
 interface Route {
   path: string | RegExp;
+  search?: RegExp;
   accept?: RegExp;
   status?: number;
   body?: unknown;
@@ -39,20 +40,21 @@ function response(route: Route): Response {
 
 function makeFetch(routes: Route[]): {
   fetch: typeof fetch;
-  calls: Array<{ path: string; accept: string; authorization: string }>;
+  calls: Array<{ path: string; search: string; accept: string; authorization: string }>;
 } {
-  const calls: Array<{ path: string; accept: string; authorization: string }> = [];
+  const calls: Array<{ path: string; search: string; accept: string; authorization: string }> = [];
   const fetchImpl = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(input instanceof URL ? input.toString() : String(input));
     const headers = new Headers(init?.headers);
     const accept = headers.get("accept") ?? "";
     const authorization = headers.get("authorization") ?? "";
-    calls.push({ path: url.pathname, accept, authorization });
+    calls.push({ path: url.pathname, search: url.search, accept, authorization });
     const route = routes.find(
       (entry) =>
         (typeof entry.path === "string"
           ? entry.path === url.pathname
           : entry.path.test(url.pathname)) &&
+        (entry.search === undefined || entry.search.test(url.search)) &&
         (entry.accept === undefined || entry.accept.test(accept)),
     );
     return response(route ?? { path: url.pathname, status: 404 });
@@ -305,6 +307,39 @@ describe("github prefetch", () => {
       code: "CONTEXT_INVALID",
       message: expect.stringContaining("GH_TOKEN"),
     });
+  });
+
+  it("reads the configured policy file from the base ref only", async () => {
+    const policyPath = "/repos/o/r/contents/.github/assay-policy.json";
+    const basePolicy = JSON.stringify({ version: 1, gate: { comment: { always: true } } });
+    const { context: loaded, calls } = await prefetch(
+      routes([
+        {
+          path: policyPath,
+          search: /[?&]ref=main(?:&|$)/,
+          text: basePolicy,
+        },
+        {
+          path: policyPath,
+          search: /[?&]ref=feature(?:&|$)/,
+          text: JSON.stringify({
+            version: 1,
+            gate: { requestChanges: { always: true } },
+          }),
+        },
+      ]),
+      config({ review: { policyFile: ".github/assay-policy.json" } }),
+    );
+    expect(loaded.policyFiles).toEqual([
+      expect.objectContaining({
+        path: ".github/assay-policy.json",
+        content: basePolicy,
+      }),
+    ]);
+    const policyCalls = calls.filter((call) => call.path === policyPath);
+    expect(policyCalls).toHaveLength(1);
+    expect(policyCalls[0]!.search).toContain("ref=main");
+    expect(policyCalls.some((call) => call.search.includes("ref=feature"))).toBe(false);
   });
 
   it("resolves explicit and event targets", () => {

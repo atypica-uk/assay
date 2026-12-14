@@ -74,13 +74,40 @@ describe("cli", () => {
       run.io,
     );
 
-    expect(code).toBe(0);
+    expect(code).toBe(10);
     const payload = parseReviewPayload(JSON.parse(run.stdout()));
     expect(payload.pr.number).toBe(42);
     expect(payload.findings).toEqual([]);
     expect(payload.summary.verdict).toBe("comment");
     expect(payload.summary.coverage.filesReviewed).toBe(3);
     expect(run.stderr()).toContain("nothing submitted");
+  });
+
+  it("prints workflow annotations for the verdict without changing the payload", async () => {
+    const run = capture();
+    const code = await runCli(
+      [
+        "review",
+        "--config",
+        "assay.example.json",
+        "--fixture",
+        "fixtures/pr-basic",
+        "--engine",
+        "noop",
+        "--annotations",
+        "--dry-run",
+      ],
+      run.io,
+    );
+    expect(code).toBe(10);
+    const output = run.stdout();
+    expect(output).toContain("::warning title=Assay review (comment)::");
+    const payloadText = output
+      .split("\n")
+      .filter((line) => !line.startsWith("::"))
+      .join("\n");
+    const payload = parseReviewPayload(JSON.parse(payloadText));
+    expect(payload.summary.verdict).toBe("comment");
   });
 
   it("writes the payload to an output file", async () => {
@@ -101,7 +128,7 @@ describe("cli", () => {
       run.io,
     );
 
-    expect(code).toBe(0);
+    expect(code).toBe(10);
     expect(JSON.parse(readFileSync(output, "utf8"))).toEqual(JSON.parse(run.stdout()));
   });
 
@@ -261,7 +288,7 @@ describe("cli", () => {
         ],
         run.io,
       ),
-    ).toBe(0);
+    ).toBe(10);
   });
 
   it("reports a missing provider credential for the foundry engine", async () => {
