@@ -1,6 +1,7 @@
 import type { AssayConfig, AssayModel } from "../config/config.js";
 import { REVIEW_CONTRACT_VERSION } from "../contracts/review.js";
 import type { ReviewContext } from "../context/context.js";
+import type { ReviewTelemetry } from "../telemetry/collector.js";
 
 /** Shared per-run options an engine may use. */
 export interface ReviewEngineOptions {
@@ -8,6 +9,7 @@ export interface ReviewEngineOptions {
   workspace: string;
   /** Single model override for all review stages (local development/eval). */
   modelOverride?: AssayModel;
+  telemetry?: ReviewTelemetry;
   env?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
   onEvent?: (event: unknown) => void;

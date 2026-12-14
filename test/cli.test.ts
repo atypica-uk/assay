@@ -110,6 +110,60 @@ describe("cli", () => {
     expect(payload.summary.verdict).toBe("comment");
   });
 
+  it("writes bounded metrics and a job summary from the final payload", async () => {
+    root = mkdtempSync(path.join(tmpdir(), "assay-cli-telemetry-"));
+    const metricsPath = path.join(root, "metrics.prom");
+    const summaryPath = path.join(root, "summary.md");
+    const run = capture({ GITHUB_STEP_SUMMARY: summaryPath });
+    const code = await runCli(
+      [
+        "review",
+        "--config",
+        "assay.example.json",
+        "--fixture",
+        "fixtures/pr-basic",
+        "--engine",
+        "noop",
+        "--annotations",
+        "--metrics",
+        metricsPath,
+        "--dry-run",
+      ],
+      run.io,
+    );
+    expect(code).toBe(10);
+    expect(run.stdout()).toContain("::warning title=Assay review (comment)::");
+    const metrics = readFileSync(metricsPath, "utf8");
+    expect(metrics).toContain('assay_review_info{verdict="comment"} 1');
+    expect(metrics).toContain("assay_review_findings_total 0");
+    expect(metrics).toContain('assay_review_span_duration_ms{span="prefetch"');
+    expect(metrics).not.toContain("Add retry budget to fetch helper");
+    const summary = readFileSync(summaryPath, "utf8");
+    expect(summary).toContain("## Assay review: comment");
+    expect(summary).toContain("- **Findings:** 0 (0 blocking)");
+    expect(run.stderr()).toContain("assay: review comment:");
+    expect(run.stderr()).toContain("nothing submitted");
+
+    const failedMetrics = capture();
+    const failedCode = await runCli(
+      [
+        "review",
+        "--config",
+        "assay.example.json",
+        "--fixture",
+        "fixtures/pr-basic",
+        "--engine",
+        "noop",
+        "--metrics",
+        path.join(root, "missing", "metrics.prom"),
+        "--dry-run",
+      ],
+      failedMetrics.io,
+    );
+    expect(failedCode).toBe(10);
+    expect(failedMetrics.stderr()).toContain("metrics could not be written");
+  });
+
   it("writes the payload to an output file", async () => {
     root = mkdtempSync(path.join(tmpdir(), "assay-cli-"));
     const output = path.join(root, "review.json");

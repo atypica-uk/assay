@@ -3,6 +3,8 @@ import { parseReviewPayload, type ReviewPayload } from "../contracts/review.js";
 import { loadContext, type ReviewContext } from "../context/context.js";
 import { AssayError } from "../errors.js";
 import { noopReviewEngine, type ReviewEngine } from "./engine.js";
+import type { ReviewTelemetry, TelemetrySnapshot } from "../telemetry/collector.js";
+import { createTelemetryForConfig } from "../telemetry/config.js";
 import { applyPolicy, resolvePolicy, type PolicyDecision } from "./policy.js";
 
 export interface RunReviewOptions {
@@ -15,6 +17,7 @@ export interface RunReviewOptions {
   cwd?: string;
   signal?: AbortSignal;
   modelOverride?: LoadedConfig["config"]["model"];
+  telemetry?: ReviewTelemetry;
   onEvent?: (event: unknown) => void;
   engine?: ReviewEngine;
 }
@@ -25,32 +28,58 @@ export interface ReviewRun {
   engine: string;
   payload: ReviewPayload;
   policy: PolicyDecision;
+  telemetry: TelemetrySnapshot;
 }
 
 /** Loads review context, runs the engine and validates the payload contract. */
 export async function runReview(options: RunReviewOptions): Promise<ReviewRun> {
-  const context =
-    options.context ??
-    loadContext({
-      ...(options.fixture === undefined ? {} : { fixture: options.fixture }),
-      ...(options.event === undefined ? {} : { event: options.event }),
-      ...(options.env === undefined ? {} : { env: options.env }),
-      ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-      limits: options.config.config.limits,
-    });
-  resolvePolicy(context, options.config.config);
+  const telemetry =
+    options.telemetry ?? createTelemetryForConfig(options.config.config);
+  let context: ReviewContext;
+  if (options.context !== undefined) {
+    context = options.context;
+  } else {
+    const started = Date.now();
+    try {
+      context = loadContext({
+        ...(options.fixture === undefined ? {} : { fixture: options.fixture }),
+        ...(options.event === undefined ? {} : { event: options.event }),
+        ...(options.env === undefined ? {} : { env: options.env }),
+        ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+        limits: options.config.config.limits,
+      });
+      telemetry.recordSpan("prefetch", started, "ok");
+    } catch (error) {
+      telemetry.recordSpan("prefetch", started, "error");
+      if (error instanceof AssayError) telemetry.recordFailure(error.code);
+      throw error;
+    }
+  }
+  try {
+    resolvePolicy(context, options.config.config);
+  } catch (error) {
+    if (error instanceof AssayError) telemetry.recordFailure(error.code);
+    throw error;
+  }
   const engine = options.engine ?? noopReviewEngine;
-  const payload = parseReviewPayload(
-    await engine.review(context, options.config.config, {
-      workspace: options.config.workspace,
-      ...(options.env === undefined ? {} : { env: options.env }),
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-      ...(options.modelOverride === undefined
-        ? {}
-        : { modelOverride: options.modelOverride }),
-      ...(options.onEvent === undefined ? {} : { onEvent: options.onEvent }),
-    }),
-  );
+  let payload;
+  try {
+    payload = parseReviewPayload(
+      await engine.review(context, options.config.config, {
+        workspace: options.config.workspace,
+        ...(options.env === undefined ? {} : { env: options.env }),
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(options.modelOverride === undefined
+          ? {}
+          : { modelOverride: options.modelOverride }),
+        telemetry,
+        ...(options.onEvent === undefined ? {} : { onEvent: options.onEvent }),
+      }),
+    );
+  } catch (error) {
+    if (error instanceof AssayError) telemetry.recordFailure(error.code);
+    throw error;
+  }
   if (payload.pr.number !== context.pr.number) {
     throw new AssayError({
       code: "CONTRACT_INVALID",
@@ -64,16 +93,24 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewRun> {
         "Review payload base/head SHAs do not match the reviewed context; refusing to continue",
     });
   }
-  const applied = applyPolicy({
-    payload,
-    context,
-    config: options.config.config,
-    env: options.env ?? process.env,
-  });
+  let applied;
+  try {
+    applied = applyPolicy({
+      payload,
+      context,
+      config: options.config.config,
+      env: options.env ?? process.env,
+    });
+  } catch (error) {
+    if (error instanceof AssayError) telemetry.recordFailure(error.code);
+    throw error;
+  }
+  const finalPayload = parseReviewPayload(applied.payload);
   return {
     context,
     engine: engine.name,
-    payload: parseReviewPayload(applied.payload),
+    payload: finalPayload,
     policy: applied.decision,
+    telemetry: telemetry.snapshot(finalPayload),
   };
 }

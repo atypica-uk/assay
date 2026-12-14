@@ -56,6 +56,9 @@ The host owns all writes:
 - The Action passes `--annotations`; verdict exit codes (`0` approve, `10`
   comment, `20` request_changes) are surfaced as annotations and the submitted
   review while the step keeps succeeding, so runtime errors remain distinct.
+- A compact review summary goes to the step log and a matching markdown job
+  summary is appended through `GITHUB_STEP_SUMMARY`. Use `--metrics <file>`
+  locally for Prometheus text; see [docs/observability.md](observability.md).
 
 ## Checkout
 
