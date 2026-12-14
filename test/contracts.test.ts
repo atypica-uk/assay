@@ -92,6 +92,16 @@ describe("review contract", () => {
     const sha = payload();
     sha.pr.headSha = "abc";
     invalid(sha, /40-character/);
+
+    const badSuggestion = payload();
+    badSuggestion.findings[0]!.suggestion = {
+      path: "src/fetch.ts",
+      startLine: 24,
+      endLine: 20,
+      replacement: "x",
+      rationale: "bad range",
+    };
+    invalid(badSuggestion, /endLine/);
   });
 
   it("classifies unanchored findings without dropping them", () => {

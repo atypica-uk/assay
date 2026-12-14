@@ -135,6 +135,13 @@ const customCriterionSchema = z.strictObject({
   exampleFinding: findingDraftSchema,
 });
 
+const suggestionsSchema = z.strictObject({
+  enabled: z.boolean().default(true),
+  maxCount: z.number().int().min(0).max(50).default(10),
+  maxReplacementChars: z.number().int().min(1).max(20_000).default(4_000),
+  concurrency: z.number().int().min(1).max(16).default(4),
+});
+
 const reviewSchema = z.strictObject({
   level: z.enum(["auto", "quick", "standard", "deep"]).default("standard"),
   levels: levelsSchema.optional(),
@@ -150,6 +157,7 @@ const reviewSchema = z.strictObject({
   summarizerModel: modelSchema.optional(),
   policyFiles: z.array(relativePath).max(20).default([]),
   policyFile: relativePath.optional(),
+  suggestions: z.prefault(suggestionsSchema, {}),
 });
 export type ReviewConfig = z.infer<typeof reviewSchema>;
 

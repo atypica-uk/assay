@@ -106,6 +106,7 @@ describe("review profile", () => {
     expect(agents.map((agent) => agent.model)).toEqual([
       { set: FIND_MODEL_SET },
       { set: VERIFY_MODEL_SET },
+      { set: VERIFY_MODEL_SET },
       { set: SUMMARIZE_MODEL_SET },
     ]);
   });
