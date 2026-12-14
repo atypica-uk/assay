@@ -15,12 +15,17 @@ import type { ResolvedAssayConfig } from "../profile.js";
 import {
   evidenceSchema,
   findingDraftSchema,
+  suggestionSchema,
   summaryDraftSchema,
+  type Finding,
   type FindingDraft,
+  type Suggestion,
 } from "../../contracts/review.js";
 import {
   finderPrompt,
   FINDER_SYSTEM,
+  suggestionPrompt,
+  SUGGESTION_SYSTEM,
   summarizerPrompt,
   SUMMARIZER_SYSTEM,
   VERIFIER_SYSTEM,
@@ -31,6 +36,7 @@ import {
 export const FINDER_AGENT = "assay-finder";
 export const VERIFIER_AGENT = "assay-verifier";
 export const SUMMARIZER_AGENT = "assay-summarizer";
+export const SUGGESTION_AGENT = "assay-suggester";
 
 const REVIEW_RETRY = { attempts: 2 } as const;
 const REVIEW_TOOLS = ["read", "glob", "grep"] as const;
@@ -48,6 +54,40 @@ export interface VerificationItem {
   key: string;
   draft: FindingDraft;
 }
+
+/** One finding queued for suggestion authoring or vetting. */
+export interface SuggestionItem {
+  key: string;
+  finding: Finding;
+  candidate: Suggestion | null;
+  diffExcerpt: string;
+  styleContext: string;
+}
+
+export const suggestionDecisionSchema = z
+  .strictObject({
+    decision: z.enum(["accept", "reject", "author", "none"]),
+    reason: z.string().min(1).max(1_000),
+    suggestion: suggestionSchema.nullable(),
+  })
+  .superRefine((value, context) => {
+    const needsSuggestion = value.decision === "accept" || value.decision === "author";
+    if (needsSuggestion && value.suggestion === null) {
+      context.addIssue({
+        code: "custom",
+        path: ["suggestion"],
+        message: `${value.decision} requires a suggestion`,
+      });
+    }
+    if (!needsSuggestion && value.suggestion !== null) {
+      context.addIssue({
+        code: "custom",
+        path: ["suggestion"],
+        message: `${value.decision} requires null suggestion`,
+      });
+    }
+  });
+export type SuggestionDecision = z.infer<typeof suggestionDecisionSchema>;
 
 export const FIND_MODEL_SET = "assay-find";
 export const VERIFY_MODEL_SET = "assay-verify";
@@ -99,6 +139,13 @@ export function buildAgents(_config: ResolvedAssayConfig): AgentDescriptor[] {
       tools: REVIEW_TOOLS,
     }),
     agent({
+      id: SUGGESTION_AGENT,
+      description: "Suggestion author and independent vetter",
+      system: SUGGESTION_SYSTEM,
+      model: { set: VERIFY_MODEL_SET },
+      tools: REVIEW_TOOLS,
+    }),
+    agent({
       id: SUMMARIZER_AGENT,
       description: "Review summarizer",
       system: SUMMARIZER_SYSTEM,
@@ -127,10 +174,11 @@ export function buildFoundryConfig(config: ResolvedAssayConfig): FoundryConfig {
   };
 }
 
-const FIND_WORKFLOW_SHARE = 0.8;
+const FIND_WORKFLOW_SHARE = 0.7;
 const FINDER_STAGE_SHARE = 0.5;
 const FINDER_DURATION_SHARE = 0.6;
-const SUMMARY_WORKFLOW_SHARE = 0.2;
+const SUGGESTION_WORKFLOW_SHARE = 0.15;
+const SUMMARY_WORKFLOW_SHARE = 0.15;
 
 function scaleBudget(budget: Budget, fraction: number, duration: boolean): Budget {
   return {
@@ -172,7 +220,22 @@ export function finderStepBudget(config: ResolvedAssayConfig): Budget {
   };
 }
 
-/** The separate summary workflow gets the remaining share. */
+/** The suggestion workflow gets its own 15% share. */
+export function suggestionBudgetFromLimits(config: ResolvedAssayConfig): Budget {
+  const limits = config.limits;
+  return scaleBudget(
+    {
+      maxCost: limits.maxCostUsd,
+      maxTokens: limits.maxTokens,
+      maxTurns: limits.maxTurns,
+      maxDurationMs: limits.timeoutMs,
+    },
+    SUGGESTION_WORKFLOW_SHARE,
+    true,
+  );
+}
+
+/** The separate summary workflow gets the remaining 15% share. */
 export function summaryBudgetFromLimits(config: ResolvedAssayConfig): Budget {
   const limits = config.limits;
   return scaleBudget(
@@ -254,6 +317,43 @@ export function buildFindWorkflow(config: ResolvedAssayConfig): WorkflowDescript
       },
     ],
     output: ["verification-results"],
+  });
+}
+
+/** Builds the suggestion authoring/vetting workflow over eligible findings. */
+export function buildSuggestionWorkflow(config: ResolvedAssayConfig): WorkflowDescriptor {
+  return defineWorkflow({
+    id: "assay-suggest",
+    inputs: ["suggestions"],
+    steps: [
+      {
+        id: "suggestions",
+        type: "forEach",
+        items: (ctx: { artifacts: Readonly<Record<string, unknown>> }) =>
+          (ctx.artifacts.suggestions as SuggestionItem[] | undefined) ?? [],
+        produces: { name: "suggestion-results" },
+        concurrency: config.review.suggestions.concurrency,
+        steps: [
+          {
+            id: "suggester",
+            agent: SUGGESTION_AGENT,
+            produces: { name: "decision", schema: suggestionDecisionSchema },
+            prompt: (ctx: { item?: unknown }) => {
+              const item = ctx.item as SuggestionItem;
+              return suggestionPrompt({
+                finding: item.finding,
+                candidate: item.candidate,
+                diffExcerpt: item.diffExcerpt,
+                styleContext: item.styleContext,
+              });
+            },
+            retry: REVIEW_RETRY,
+            continueOnError: true,
+          },
+        ],
+      },
+    ],
+    output: ["suggestion-results"],
   });
 }
 

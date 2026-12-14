@@ -67,6 +67,12 @@ describe("config", () => {
     expect(loaded.config.review.verifyMode).toBe("verify");
     expect(loaded.config.review.lowConfidenceThreshold).toBe(0.5);
     expect(loaded.config.review.customCriteria).toEqual([]);
+    expect(loaded.config.review.suggestions).toEqual({
+      enabled: true,
+      maxCount: 10,
+      maxReplacementChars: 4_000,
+      concurrency: 4,
+    });
     expect(loaded.config.github).toEqual({
       apiUrl: "https://api.github.com",
       tokenEnv: "GITHUB_TOKEN",

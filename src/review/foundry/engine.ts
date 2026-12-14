@@ -24,10 +24,18 @@ import {
 } from "./compile.js";
 import { contextForPrompt } from "./prompts.js";
 import {
+  applySuggestionResults,
+  prepareSuggestions,
+  suggestionNote,
+  type SuggestionStats,
+} from "./suggestions.js";
+import {
   budgetFromLimits,
   buildFindWorkflow,
   buildFoundryConfig,
+  buildSuggestionWorkflow,
   buildSummaryWorkflow,
+  suggestionBudgetFromLimits,
   summaryBudgetFromLimits,
   verifierVerdictSchema,
 } from "./workflow.js";
@@ -212,6 +220,52 @@ async function reviewWithFoundry(
     verificationFailures: verified.failures,
     verifications: verified.verifications,
   });
+
+  if (config.review.suggestions.enabled) {
+    const statuses = new Map(
+      compiled.verifications.map((verification) => [
+        verification.findingId,
+        verification.status,
+      ]),
+    );
+    const prepared = prepareSuggestions(context, config, compiled.findings, (id) =>
+      statuses.get(id) ?? "unknown",
+    );
+    compiled.findings = prepared.findings;
+    let stats: SuggestionStats = prepared.stats;
+    if (prepared.items.length > 0) {
+      try {
+        const suggestionResult = await runToResult(
+          foundry,
+          buildSuggestionWorkflow(config),
+          {
+            ...input,
+            budget: suggestionBudgetFromLimits(config),
+            artifacts: { suggestions: prepared.items },
+          },
+          engineOptions.onEvent,
+        );
+        const applied = applySuggestionResults(
+          prepared,
+          suggestionResult.artifacts["suggestion-results"],
+        );
+        compiled.findings = applied.findings;
+        stats = applied.stats;
+      } catch (error) {
+        if (engineOptions.signal?.aborted) throw error;
+        const applied = applySuggestionResults(prepared, []);
+        compiled.findings = applied.findings;
+        stats = applied.stats;
+        compiled.notes.push("suggestion vetting failed; suggestions removed");
+      }
+    }
+    const note = suggestionNote(stats);
+    if (note !== undefined) compiled.notes.push(note);
+  } else {
+    compiled.findings = compiled.findings.map((finding) =>
+      finding.suggestion === undefined ? finding : { ...finding, suggestion: null },
+    );
+  }
 
   let summary: SummaryDraft | undefined;
   if (!engineOptions.signal?.aborted) {

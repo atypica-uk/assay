@@ -224,7 +224,8 @@ host. The model never chooses the review event, comments or labels:
       "verify": [{ "provider": "anthropic", "model": "claude-sonnet-4-5" }]
     },
     "policyFiles": [".github/assay.md"],
-    "policyFile": ".github/assay-policy.json"
+    "policyFile": ".github/assay-policy.json",
+    "suggestions": { "enabled": true, "maxCount": 10, "maxReplacementChars": 4000 }
   },
   "limits": { "maxFiles": 200, "maxDiffBytes": 524288 },
   "github": {
@@ -269,6 +270,8 @@ host. The model never chooses the review event, comments or labels:
   [docs/policy.md](docs/policy.md)); `--annotations` prints GitHub workflow
   annotations and CLI exit codes map verdicts (`0` approve, `10` comment, `20`
   request_changes).
+- `review.suggestions` controls suggestion authoring/vetting (enabled, count,
+  replacement size cap and concurrency).
 - `submit` controls inline comments, stale-review dismissal, thread resolution,
   labels and reviewer requests.
 - Credentials are referenced by environment-variable name, never stored in the

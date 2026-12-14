@@ -45,13 +45,19 @@ export const anchorSchema = z
   );
 
 /** A replacement patch with its rationale. */
-export const suggestionSchema = z.strictObject({
-  path: relativePosixPath,
-  startLine: z.number().int().positive(),
-  endLine: z.number().int().positive().optional(),
-  replacement: z.string().max(20_000),
-  rationale: z.string().min(1).max(2_000),
-});
+export const suggestionSchema = z
+  .strictObject({
+    path: relativePosixPath,
+    startLine: z.number().int().positive(),
+    endLine: z.number().int().positive().optional(),
+    replacement: z.string().max(20_000),
+    rationale: z.string().min(1).max(2_000),
+  })
+  .refine(
+    (suggestion) =>
+      suggestion.endLine === undefined || suggestion.endLine >= suggestion.startLine,
+    { message: "endLine must be greater than or equal to startLine", path: ["endLine"] },
+  );
 
 const findingBaseSchema = z.strictObject({
   criterion: z.string().min(1).max(100),

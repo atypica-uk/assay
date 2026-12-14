@@ -13,7 +13,13 @@
     "finders": 2,
     "verifierConcurrency": 4,
     "verifyMode": "verify",
-    "lowConfidenceThreshold": 0.5
+    "lowConfidenceThreshold": 0.5,
+    "suggestions": {
+      "enabled": true,
+      "maxCount": 10,
+      "maxReplacementChars": 4000,
+      "concurrency": 4
+    }
   },
   "limits": {
     "maxFiles": 200,

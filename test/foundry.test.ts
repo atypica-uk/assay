@@ -79,7 +79,11 @@ function config(overrides: {
   return assayConfigSchema.parse({
     version: 1,
     model: { provider: "test", model: "test-model" },
-    review: { finders: overrides.finders ?? 2, ...overrides.review },
+    review: {
+      suggestions: { enabled: false },
+      finders: overrides.finders ?? 2,
+      ...overrides.review,
+    },
     ...(overrides.limits === undefined ? {} : { limits: overrides.limits }),
   });
 }
@@ -393,10 +397,10 @@ describe("foundry engine", () => {
       env: {},
     });
     expect(budget).toMatchObject({
-      maxTokens: Math.floor(Math.floor(12_345 * 0.8) * 0.25),
-      maxCost: 0.1,
-      maxTurns: Math.floor(Math.floor(300 * 0.8) * 0.25),
-      maxDurationMs: Math.floor(2_700_000 * 0.8 * 0.6),
+      maxTokens: Math.floor(Math.floor(12_345 * 0.7) * 0.25),
+      maxCost: 0.5 * 0.7 * 0.25,
+      maxTurns: Math.floor(Math.floor(300 * 0.7) * 0.25),
+      maxDurationMs: Math.floor(2_700_000 * 0.7 * 0.6),
     });
 
     const controller = new AbortController();
@@ -609,11 +613,11 @@ describe("foundry engine", () => {
     expect(started).toBe(2);
     expect(verifierBudget).toBeDefined();
     expect(verifierBudget!.maxTokens!).toBeLessThanOrEqual(
-      Math.floor(10_000 * 0.8),
+      Math.floor(10_000 * 0.7),
     );
-    expect(verifierBudget!.maxCost!).toBeLessThanOrEqual(0.8);
+    expect(verifierBudget!.maxCost!).toBeLessThanOrEqual(0.7);
     expect(verifierBudget!.maxTurns!).toBeLessThanOrEqual(
-      Math.floor(100 * 0.8),
+      Math.floor(100 * 0.7),
     );
   });
 
