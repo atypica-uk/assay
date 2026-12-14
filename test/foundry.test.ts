@@ -25,6 +25,7 @@ import {
   VERIFY_MODEL_SET,
 } from "../src/review/foundry/workflow.js";
 import { resolveReviewProfile } from "../src/review/profile.js";
+import { ReviewTelemetry } from "../src/telemetry/collector.js";
 
 const repoRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const fixture = path.join(repoRoot, "fixtures/pr-basic");
@@ -708,6 +709,28 @@ describe("foundry engine", () => {
       ],
       [SUMMARIZE_MODEL_SET]: [{ providerID: "other", modelID: "summary-model" }],
     });
+  });
+
+  it("emits fixed-name spans and payload metrics from a fixture workflow run", async () => {
+    const telemetry = new ReviewTelemetry({
+      allowedCriteria: ["correctness"],
+      allowedModels: ["test/test-model"],
+    });
+    const { foundry } = fakeFoundry(handler());
+    const engine = createFoundryReviewEngine({ create: async () => foundry });
+    const payload = await review(engine, config(), {
+      workspace: repoRoot,
+      env: {},
+      telemetry,
+    });
+    const snapshot = telemetry.snapshot(payload);
+    expect(snapshot.spans.map((span) => span.name)).toEqual(
+      expect.arrayContaining(["find", "verify", "dedupe", "summarize"]),
+    );
+    expect(snapshot.metrics.verdict).toBe(payload.summary.verdict);
+    expect(snapshot.metrics.findings.total).toBe(payload.findings.length);
+    expect(snapshot.metrics.findings.blocking).toBe(payload.summary.blockingFindingIds.length);
+    expect(snapshot.metrics.verifications.confirmed).toBe(1);
   });
 
   it("carries the fixture contract through a compiled result", () => {

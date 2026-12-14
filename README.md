@@ -199,7 +199,11 @@ host. The model never chooses the review event, comments or labels:
   requests the workflow does not want. Missing write permissions fail with
   `PERMISSION_DENIED`, and API failures use `SUBMISSION_FAILED`.
 - `--result <file>` writes the submission result (review id, URL, event,
-  dismissed reviews, resolved threads, labels and reviewers).
+  dismissed reviews, resolved threads, labels, reviewers and replies).
+- `--metrics <file>` writes bounded Prometheus metrics; when
+  `GITHUB_STEP_SUMMARY` is set, a matching markdown job summary is appended.
+  A compact run summary goes to stderr, and `--annotations` emits workflow
+  annotations. See [docs/observability.md](docs/observability.md).
 
 ## Configuration
 
@@ -363,8 +367,9 @@ ASSAY_LIVE=1 npm test -- test/live
 ```
 
 Security boundaries, prompt-injection controls and current limitations are in
-[docs/threat-model.md](docs/threat-model.md). Known follow-ups are tracked in
-[docs/followups.md](docs/followups.md).
+[docs/threat-model.md](docs/threat-model.md). Telemetry metrics, spans, privacy
+rules and dashboard queries are in [docs/observability.md](docs/observability.md).
+Known follow-ups are tracked in [docs/followups.md](docs/followups.md).
 
 Add tests for behaviour changes and update the relevant docs or issues. Keep
 issues and documentation free of credentials, machine-specific paths and

@@ -1,0 +1,309 @@
+import { describe, expect, it } from "vitest";
+import { assayConfigSchema } from "../src/config/config.js";
+import { REVIEW_PAYLOAD_EXAMPLE } from "../src/contracts/examples.js";
+import type { ReviewPayload } from "../src/contracts/review.js";
+import {
+  ReviewTelemetry,
+  type TelemetrySnapshot,
+} from "../src/telemetry/collector.js";
+import { createTelemetryForConfig } from "../src/telemetry/config.js";
+import {
+  createTelemetryPlugin,
+  TELEMETRY_PLUGIN_ID,
+  TELEMETRY_SINK_ID,
+} from "../src/telemetry/plugin.js";
+import {
+  renderCompactSummary,
+  renderJobSummary,
+  renderPrometheus,
+} from "../src/telemetry/render.js";
+
+function payload(): ReviewPayload {
+  const value = structuredClone(REVIEW_PAYLOAD_EXAMPLE) as ReviewPayload;
+  value.findings[0]!.criterion = "correctness";
+  value.findings[1]!.criterion = "tests";
+  value.verifications[1]!.status = "unknown";
+  value.reconciliation = {
+    outcomes: [
+      {
+        threadIndex: 0,
+        findingId: null,
+        status: "duplicate",
+        action: "keep",
+        reason: "existing thread",
+      },
+    ],
+  };
+  return value;
+}
+
+function fixtureEvents(collector: ReviewTelemetry): void {
+  collector.observeWorkflowEvent({
+    type: "workflow.started",
+    workflowID: "assay-find",
+    runID: "run-1",
+  });
+  collector.observeWorkflowEvent({
+    type: "parallel.started",
+    workflowID: "assay-find",
+    parallelID: "finders",
+  });
+  collector.observeWorkflowEvent({
+    type: "parallel.completed",
+    workflowID: "assay-find",
+    parallelID: "finders",
+    branches: 2,
+    failed: 0,
+  });
+  collector.observeWorkflowEvent({
+    type: "forEach.started",
+    workflowID: "assay-find",
+    forEachID: "verification",
+  });
+  collector.observeWorkflowEvent({
+    type: "forEach.completed",
+    workflowID: "assay-find",
+    forEachID: "verification",
+    items: 1,
+    failed: 0,
+  });
+  collector.observeWorkflowEvent({
+    type: "step.event",
+    workflowID: "assay-find",
+    stepID: "finder-1",
+    event: {
+      type: "run.completed",
+      result: { usage: { model: { providerID: "test", modelID: "model" } } },
+    },
+  });
+  collector.observeWorkflowEvent({
+    type: "step.event",
+    workflowID: "assay-find",
+    stepID: "finder-2",
+    event: {
+      type: "run.completed",
+      result: { usage: { model: { providerID: "unknown", modelID: "secret" } } },
+    },
+  });
+  collector.observeWorkflowEvent({
+    type: "workflow.completed",
+    workflowID: "assay-find",
+    result: {
+      usage: {
+        inputTokens: 100,
+        outputTokens: 20,
+        totalTokens: 120,
+        cost: 0.01,
+        turns: 2,
+        attempts: 1,
+        durationMs: 50,
+        model: { providerID: "test", modelID: "model" },
+        tools: {
+          read: { started: 2, completed: 1, failed: 1 },
+          grep: { started: 1, completed: 1, failed: 0 },
+        },
+      },
+    },
+  });
+  collector.observeWorkflowEvent({
+    type: "workflow.started",
+    workflowID: "assay-summary",
+    runID: "run-2",
+  });
+  collector.observeWorkflowEvent({
+    type: "workflow.completed",
+    workflowID: "assay-summary",
+    result: {
+      usage: {
+        inputTokens: 10,
+        outputTokens: 5,
+        totalTokens: 15,
+        cost: 0.001,
+        turns: 1,
+        attempts: 1,
+      },
+    },
+  });
+}
+
+describe("review telemetry", () => {
+  it("collects bounded metrics and spans from fixture workflow events", () => {
+    const collector = new ReviewTelemetry({
+      allowedCriteria: ["correctness"],
+      allowedModels: ["test/model"],
+    });
+    fixtureEvents(collector);
+    collector.recordSpan("prefetch", Date.now() - 2, "ok");
+    collector.recordSpan("dedupe", Date.now() - 1, "ok");
+    collector.recordSpan("submit", Date.now(), "ok");
+
+    const snapshot = collector.snapshot(payload());
+    expect(snapshot.metrics.verdict).toBe("request_changes");
+    expect(snapshot.metrics.findings).toEqual({
+      total: 2,
+      blocking: 1,
+      byCriterion: { correctness: 1, other: 1 },
+      bySeverity: { blocker: 0, major: 1, minor: 1, nit: 0 },
+    });
+    expect(snapshot.metrics.verifications).toEqual({
+      confirmed: 1,
+      refuted: 0,
+      unknown: 1,
+      unverified: 1,
+    });
+    expect(snapshot.metrics.coverage).toEqual({
+      finders: 2,
+      filesReviewed: 2,
+      filesSkipped: 0,
+      notes: 1,
+    });
+    expect(snapshot.metrics.duplicates).toBe(1);
+    expect(snapshot.metrics.suggestions).toBe(1);
+    expect(snapshot.metrics.toolCalls).toEqual({ started: 3, completed: 2, failed: 1 });
+    expect(snapshot.metrics.toolErrors).toBe(1);
+    expect(snapshot.metrics.models).toEqual({ other: 1, "test/model": 1 });
+    expect(snapshot.metrics.usage).toEqual({
+      inputTokens: 110,
+      outputTokens: 25,
+      totalTokens: 135,
+      costUsd: 0.011,
+      turns: 3,
+      attempts: 2,
+    });
+    expect(snapshot.spans.map((span) => span.name)).toEqual([
+      "prefetch",
+      "find",
+      "verify",
+      "dedupe",
+      "summarize",
+      "submit",
+    ]);
+    for (const span of snapshot.spans) {
+      expect(span.durationMs).toBeGreaterThanOrEqual(0);
+      expect(span.status).toBe("ok");
+    }
+  });
+
+  it("deduplicates the same event delivered through workflow streaming and a sink", () => {
+    const collector = new ReviewTelemetry({ allowedModels: ["test/model"] });
+    const completed = {
+      type: "workflow.completed",
+      workflowID: "assay-summary",
+      result: {
+        usage: { inputTokens: 5, outputTokens: 5, totalTokens: 10, cost: 0, turns: 1 },
+      },
+    };
+    collector.observeWorkflowEvent(completed);
+    collector.observeSinkEvent({ scope: "workflow", event: completed });
+    expect(collector.snapshot(payload()).metrics.usage.totalTokens).toBe(10);
+  });
+
+  it("renders Prometheus metrics with bounded labels and no payload text", () => {
+    const collector = new ReviewTelemetry({
+      allowedCriteria: ["correctness"],
+      allowedModels: ["test/model"],
+    });
+    fixtureEvents(collector);
+    collector.recordFailure("POLICY_INVALID");
+    const review = payload();
+    const snapshot = collector.snapshot(review);
+    const metrics = renderPrometheus(snapshot);
+
+    expect(metrics).toContain('assay_review_info{verdict="request_changes"} 1');
+    expect(metrics).toContain("assay_review_findings_total 2");
+    expect(metrics).toContain(
+      'assay_review_findings_by_criterion_total{criterion="correctness"} 1',
+    );
+    expect(metrics).toContain('assay_review_findings_by_criterion_total{criterion="other"} 1');
+    expect(metrics).not.toContain('assay_review_verifications_total{status="unverified"}');
+    expect(metrics).toContain('assay_review_verifications_total{status="unknown"} 1');
+    expect(metrics).toContain('assay_review_runs_total{model="test/model"} 1');
+    expect(metrics).toContain('assay_review_runs_total{model="other"} 1');
+    expect(metrics).toContain('assay_review_failures_total{code="POLICY_INVALID"} 1');
+    expect(metrics).toContain('assay_review_span_duration_ms{span="find"');
+    expect(metrics).not.toContain(review.findings[0]!.title);
+    expect(metrics).not.toContain(review.findings[0]!.body);
+    expect(metrics).not.toContain(review.summary.overview);
+  });
+
+  it("renders compact and job summaries from the same payload", () => {
+    const collector = new ReviewTelemetry({ allowedCriteria: ["correctness"] });
+    fixtureEvents(collector);
+    const review = payload();
+    const snapshot: TelemetrySnapshot = collector.snapshot(review);
+    const compact = renderCompactSummary(snapshot);
+    expect(compact).toContain("review request_changes:");
+    expect(compact).toContain("2 finding(s) (1 blocking)");
+    expect(compact).toContain("1 unverified");
+
+    const job = renderJobSummary(review, snapshot);
+    expect(job).toContain("## Assay review: request_changes");
+    expect(job).toContain(review.summary.overview);
+    expect(job).toContain("- **Findings:** 2 (1 blocking)");
+    expect(job).toContain("- **Verification:** 1 confirmed, 0 refuted, 1 unverified");
+  });
+
+  it("wraps the collector as a Foundry event-sink plugin and isolates sink failures", () => {
+    const collector = new ReviewTelemetry({ allowedModels: ["test/model"] });
+    const plugin = createTelemetryPlugin(collector);
+    expect(plugin.id).toBe(TELEMETRY_PLUGIN_ID);
+    const sink = plugin.sinks?.[0];
+    expect(sink?.id).toBe(TELEMETRY_SINK_ID);
+
+    sink?.onEvent({
+      scope: "workflow",
+      event: { type: "workflow.started", workflowID: "assay-summary" },
+    } as never);
+    sink?.onEvent({
+      scope: "workflow",
+      event: {
+        type: "workflow.completed",
+        workflowID: "assay-summary",
+        result: { usage: { inputTokens: 5, outputTokens: 5, totalTokens: 10, cost: 0, turns: 1 } },
+      },
+    } as never);
+    const snapshot = collector.snapshot(payload());
+    expect(snapshot.spans.map((span) => span.name)).toContain("summarize");
+    expect(snapshot.metrics.usage.totalTokens).toBe(10);
+
+    const broken = {
+      observeSinkEvent() {
+        throw new Error("sink exploded");
+      },
+    } as unknown as ReviewTelemetry;
+    const brokenPlugin = createTelemetryPlugin(broken);
+    expect(() =>
+      brokenPlugin.sinks?.[0]?.onEvent({
+        scope: "workflow",
+        event: { type: "workflow.started", workflowID: "assay-summary" },
+      } as never),
+    ).not.toThrow();
+  });
+
+  it("bounds labels from configured criteria and model chains", () => {
+    const settings = assayConfigSchema.parse({
+      version: 1,
+      model: { provider: "test", model: "base" },
+      review: {
+        criteria: ["correctness"],
+        modelChains: { find: [{ provider: "test", model: "base" }] },
+      },
+    });
+    const collector = createTelemetryForConfig(settings);
+    collector.observeSinkEvent({
+      scope: "run",
+      event: {
+        type: "run.completed",
+        result: { usage: { model: { providerID: "test", modelID: "base" } } },
+      },
+    });
+    const review = payload();
+    review.findings[1]!.criterion = "unlisted-criterion";
+    const snapshot = collector.snapshot(review);
+    expect(snapshot.metrics.findings.byCriterion).toEqual({
+      correctness: 1,
+      other: 1,
+    });
+    expect(snapshot.metrics.models).toEqual({ "test/base": 1 });
+  });
+});

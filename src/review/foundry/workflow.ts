@@ -6,6 +6,7 @@ import {
   type AgentDescriptor,
   type Budget,
   type FoundryConfig,
+  type FoundryPlugin,
   type ModelRef,
   type WorkflowDescriptor,
 } from "@atypica/foundry";
@@ -156,7 +157,10 @@ export function buildAgents(_config: ResolvedAssayConfig): AgentDescriptor[] {
 }
 
 /** Builds the Foundry configuration used by the review engine. */
-export function buildFoundryConfig(config: ResolvedAssayConfig): FoundryConfig {
+export function buildFoundryConfig(
+  config: ResolvedAssayConfig,
+  plugins: readonly FoundryPlugin[] = [],
+): FoundryConfig {
   const fallback = toConcrete(config.review.modelChains.find[0]!);
   return {
     modelPolicy: defineModelPolicy({
@@ -169,6 +173,7 @@ export function buildFoundryConfig(config: ResolvedAssayConfig): FoundryConfig {
       [SUMMARIZE_MODEL_SET]: config.review.modelChains.summarize.map(toConcrete),
     }),
     agents: buildAgents(config),
+    ...(plugins.length === 0 ? {} : { plugins: [...plugins] }),
     runtime: { mode: "embedded" },
     validateModels: true,
   };

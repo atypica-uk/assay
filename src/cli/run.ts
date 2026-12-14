@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadConfig, type AssayModel } from "../config/config.js";
 import { AssayError } from "../errors.js";
@@ -7,8 +7,16 @@ import { readGitHubEvent } from "../github/event.js";
 import { resolveGitHubTarget, prefetchGitHubContext } from "../github/prefetch.js";
 import { submitReview, type SubmissionResult } from "../github/submit.js";
 import { noopReviewEngine, type ReviewEngine } from "../review/engine.js";
+import type { ReviewPayload } from "../contracts/review.js";
 import { formatAnnotations, verdictExitCode } from "../review/policy.js";
 import { runReview } from "../review/run.js";
+import type { ReviewTelemetry, TelemetrySnapshot } from "../telemetry/collector.js";
+import { createTelemetryForConfig } from "../telemetry/config.js";
+import {
+  renderCompactSummary,
+  renderJobSummary,
+  renderPrometheus,
+} from "../telemetry/render.js";
 import { VERSION } from "../version.js";
 
 /** Streams and environment the CLI uses; injectable for tests. */
@@ -49,6 +57,7 @@ Review options:
   --output <file>   Also write the payload JSON to a file
   --result <file>   Write the submission result JSON (requires real submission)
   --annotations     Print GitHub workflow annotations for the verdict and findings
+  --metrics <file>  Write bounded Prometheus metrics for this run
 
 Exit codes: 0 approve, 10 comment, 20 request_changes, 1 error, 2 usage.
 `;
@@ -65,6 +74,7 @@ interface ReviewArgs {
   dryRun: boolean;
   engine: EngineName;
   annotations: boolean;
+  metrics?: string;
   model?: AssayModel;
   output?: string;
   result?: string;
@@ -204,6 +214,12 @@ function parseReviewArgs(args: readonly string[]): ReviewArgs {
         parsed.annotations = true;
         index += 1;
         break;
+      case "--metrics": {
+        const [value, next] = takeValue(args, index, name);
+        parsed.metrics = value;
+        index = next;
+        break;
+      }
       default:
         usage(`Unknown option: ${flag}`);
     }
@@ -228,6 +244,31 @@ function parseConfigArg(args: readonly string[]): string {
   return config;
 }
 
+function writeTelemetryOutputs(
+  parsed: ReviewArgs,
+  io: CliIO,
+  payload: ReviewPayload,
+  snapshot: TelemetrySnapshot,
+): void {
+  if (parsed.metrics !== undefined) {
+    const output = path.resolve(io.cwd, parsed.metrics);
+    try {
+      writeFileSync(output, renderPrometheus(snapshot), "utf8");
+    } catch {
+      io.stderr(`assay: metrics could not be written: ${output}\n`);
+    }
+  }
+  const summaryPath = io.env.GITHUB_STEP_SUMMARY;
+  if (summaryPath !== undefined && summaryPath.trim() !== "") {
+    try {
+      appendFileSync(summaryPath, renderJobSummary(payload, snapshot), "utf8");
+    } catch {
+      io.stderr("assay: job summary could not be written\n");
+    }
+  }
+  io.stderr(`assay: ${renderCompactSummary(snapshot)}\n`);
+}
+
 async function review(args: readonly string[], io: CliIO): Promise<number> {
   const parsed = parseReviewArgs(args);
   if (!parsed.dryRun && !parsed.github) {
@@ -240,6 +281,7 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
     usage("--result requires real submission (omit --dry-run)");
   }
   const config = loadConfig(parsed.config, io.cwd);
+  const telemetry: ReviewTelemetry = createTelemetryForConfig(config.config);
   if (parsed.fixture !== undefined && parsed.event !== undefined) {
     usage("Provide either --fixture or --event, not both");
   }
@@ -252,28 +294,36 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
   let prefetched;
   let target: { repository: string; number: number } | undefined;
   if (parsed.github) {
-    const event = readGitHubEvent({
-      ...(parsed.event === undefined ? {} : { event: parsed.event }),
-      env: io.env,
-      cwd: io.cwd,
-    });
-    if (event !== undefined) {
-      const decision = await evaluateAccess({ config: config.config, event, env: io.env });
-      assertAccess(decision);
+    const prefetchStarted = Date.now();
+    try {
+      const event = readGitHubEvent({
+        ...(parsed.event === undefined ? {} : { event: parsed.event }),
+        env: io.env,
+        cwd: io.cwd,
+      });
+      if (event !== undefined) {
+        const decision = await evaluateAccess({ config: config.config, event, env: io.env });
+        assertAccess(decision);
+      }
+      target = resolveGitHubTarget({
+        ...(parsed.repo === undefined ? {} : { repository: parsed.repo }),
+        ...(parsed.pr === undefined ? {} : { number: parsed.pr }),
+        ...(parsed.event === undefined ? {} : { event: parsed.event }),
+        env: io.env,
+        cwd: io.cwd,
+      });
+      prefetched = await prefetchGitHubContext({
+        config: config.config,
+        repository: target.repository,
+        number: target.number,
+        env: io.env,
+      });
+      telemetry.recordSpan("prefetch", prefetchStarted, "ok");
+    } catch (error) {
+      telemetry.recordSpan("prefetch", prefetchStarted, "error");
+      if (error instanceof AssayError) telemetry.recordFailure(error.code);
+      throw error;
     }
-    target = resolveGitHubTarget({
-      ...(parsed.repo === undefined ? {} : { repository: parsed.repo }),
-      ...(parsed.pr === undefined ? {} : { number: parsed.pr }),
-      ...(parsed.event === undefined ? {} : { event: parsed.event }),
-      env: io.env,
-      cwd: io.cwd,
-    });
-    prefetched = await prefetchGitHubContext({
-      config: config.config,
-      repository: target.repository,
-      number: target.number,
-      env: io.env,
-    });
   }
   const engine: ReviewEngine =
     parsed.engine === "noop"
@@ -287,6 +337,7 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
     env: io.env,
     cwd: io.cwd,
     engine,
+    telemetry,
     ...(parsed.model === undefined ? {} : { modelOverride: parsed.model }),
   });
   const text = `${JSON.stringify(run.payload, null, 2)}\n`;
@@ -307,17 +358,27 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
     }
   }
   if (parsed.dryRun || target === undefined) {
+    writeTelemetryOutputs(parsed, io, run.payload, run.telemetry);
     io.stderr(`assay: dry run (${run.engine} engine); nothing submitted\n`);
     return verdictExitCode(run.payload.summary.verdict);
   }
-  const submission: SubmissionResult = await submitReview({
-    payload: run.payload,
-    config: config.config,
-    repository: target.repository,
-    number: target.number,
-    context: run.context,
-    env: io.env,
-  });
+  const submitStarted = Date.now();
+  let submission: SubmissionResult;
+  try {
+    submission = await submitReview({
+      payload: run.payload,
+      config: config.config,
+      repository: target.repository,
+      number: target.number,
+      context: run.context,
+      env: io.env,
+    });
+    telemetry.recordSpan("submit", submitStarted, "ok");
+  } catch (error) {
+    telemetry.recordSpan("submit", submitStarted, "error");
+    if (error instanceof AssayError) telemetry.recordFailure(error.code);
+    throw error;
+  }
   if (parsed.result !== undefined) {
     const output = path.resolve(io.cwd, parsed.result);
     try {
@@ -330,6 +391,8 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
       });
     }
   }
+  const snapshot = telemetry.snapshot(run.payload);
+  writeTelemetryOutputs(parsed, io, run.payload, snapshot);
   io.stderr(
     `assay: ${submission.created ? "submitted" : "already submitted"} review ${submission.reviewId ?? "?"} (${submission.event})\n`,
   );

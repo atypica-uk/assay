@@ -82,6 +82,27 @@ export {
   type ReadEventOptions,
 } from "./github/event.js";
 export { reconcileCompiled } from "./review/reconcile.js";
+export {
+  ReviewTelemetry,
+  TELEMETRY_SPAN_NAMES,
+  type ReviewMetrics,
+  type TelemetryOptions,
+  type TelemetrySnapshot,
+  type TelemetrySpan,
+  type TelemetrySpanName,
+  type TelemetryUsage,
+} from "./telemetry/collector.js";
+export { createTelemetryForConfig } from "./telemetry/config.js";
+export {
+  TELEMETRY_PLUGIN_ID,
+  TELEMETRY_SINK_ID,
+  createTelemetryPlugin,
+} from "./telemetry/plugin.js";
+export {
+  renderCompactSummary,
+  renderJobSummary,
+  renderPrometheus,
+} from "./telemetry/render.js";
 export { parseDiffChangedLines, suggestionAnchorValid } from "./review/diff.js";
 export {
   applyPolicy,

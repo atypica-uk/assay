@@ -15,6 +15,8 @@ import { AssayError } from "../../errors.js";
 import { resolveCriteria } from "../criteria/index.js";
 import { resolveReviewProfile, type ResolvedAssayConfig } from "../profile.js";
 import { reconcileCompiled } from "../reconcile.js";
+import type { ReviewTelemetry } from "../../telemetry/collector.js";
+import { createTelemetryPlugin } from "../../telemetry/plugin.js";
 import type { ReviewEngine, ReviewEngineOptions } from "../engine.js";
 import {
   buildPayload,
@@ -159,11 +161,28 @@ export function createFoundryReviewEngine(
       }
 
       const foundry = await (options.create?.(effective) ??
-        createFoundry(buildFoundryConfig(effective)));
+        createFoundry(
+          buildFoundryConfig(
+            effective,
+            engineOptions.telemetry === undefined
+              ? []
+              : [createTelemetryPlugin(engineOptions.telemetry)],
+          ),
+        ));
       try {
-        return await reviewWithFoundry(foundry, context, effective, engineOptions);
+        return await reviewWithFoundry(
+          foundry,
+          context,
+          effective,
+          engineOptions,
+          engineOptions.telemetry,
+        );
       } catch (error) {
-        if (error instanceof AssayError) throw error;
+        if (error instanceof AssayError) {
+          engineOptions.telemetry?.recordFailure(error.code);
+          throw error;
+        }
+        engineOptions.telemetry?.recordFailure("REVIEW_FAILED");
         const message = error instanceof Error ? error.message : String(error);
         throw new AssayError({
           code: "REVIEW_FAILED",
@@ -182,7 +201,16 @@ async function reviewWithFoundry(
   context: ReviewContext,
   config: ResolvedAssayConfig,
   engineOptions: ReviewEngineOptions,
+  telemetry: ReviewTelemetry | undefined,
 ): Promise<ReturnType<typeof buildPayload>> {
+  const forward = (event: unknown): void => {
+    try {
+      telemetry?.observeWorkflowEvent(event);
+    } catch {
+      // Telemetry must never affect the review.
+    }
+    engineOptions.onEvent?.(event);
+  };
   const input = {
     prompt: `Review pull request #${context.pr.number}`,
     directory: engineOptions.workspace,
@@ -193,7 +221,7 @@ async function reviewWithFoundry(
     foundry,
     buildFindWorkflow(config),
     { ...input, artifacts: { context: contextForPrompt(context) } },
-    engineOptions.onEvent,
+    forward,
   );
   if (engineOptions.signal?.aborted || findResult.status === "aborted") {
     throw new AssayError({ code: "REVIEW_ABORTED", message: "Review was aborted" });
@@ -216,12 +244,20 @@ async function reviewWithFoundry(
     findResult.artifacts["verification-results"],
     finderOutputs,
   );
-  let compiled = compileFindings(context, config, finderOutputs, {
-    finderFailures,
-    verificationFailures: verified.failures,
-    verifications: verified.verifications,
-  });
-  compiled = reconcileCompiled(context, config, compiled);
+  const dedupeStarted = Date.now();
+  let compiled;
+  try {
+    compiled = compileFindings(context, config, finderOutputs, {
+      finderFailures,
+      verificationFailures: verified.failures,
+      verifications: verified.verifications,
+    });
+    compiled = reconcileCompiled(context, config, compiled);
+  } catch (error) {
+    telemetry?.recordSpan("dedupe", dedupeStarted, "error");
+    throw error;
+  }
+  telemetry?.recordSpan("dedupe", dedupeStarted, "ok");
 
   if (config.review.suggestions.enabled) {
     const statuses = new Map(
@@ -245,7 +281,7 @@ async function reviewWithFoundry(
             budget: suggestionBudgetFromLimits(config),
             artifacts: { suggestions: prepared.items },
           },
-          engineOptions.onEvent,
+          forward,
         );
         const applied = applySuggestionResults(
           prepared,
@@ -280,7 +316,7 @@ async function reviewWithFoundry(
           budget: summaryBudgetFromLimits(config),
           artifacts: { review: summaryInput(context, compiled) },
         },
-        engineOptions.onEvent,
+        forward,
       );
       const parsed = summaryDraftSchema.safeParse(summaryResult.artifacts.summary);
       if (parsed.success) {
