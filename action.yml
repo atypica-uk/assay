@@ -36,7 +36,7 @@ runs:
         ASSAY_ENGINE: ${{ inputs.engine }}
         ASSAY_OUTPUT: ${{ inputs.output }}
       run: |
-        args=(review --config "$ASSAY_CONFIG" --github)
+        args=(review --config "$ASSAY_CONFIG" --github --annotations)
         if [ "$ASSAY_DRY_RUN" = "true" ]; then
           args+=(--dry-run)
         fi
@@ -46,4 +46,13 @@ runs:
         if [ -n "$ASSAY_OUTPUT" ]; then
           args+=(--output "$ASSAY_OUTPUT")
         fi
+        set +e
         node "${{ github.action_path }}/dist/cli.js" "${args[@]}"
+        code=$?
+        set -e
+        # Verdict codes (10 comment, 20 request_changes) are reported through
+        # annotations and the review itself; only runtime/usage errors fail the step.
+        if [ "$code" -eq 1 ] || [ "$code" -eq 2 ]; then
+          exit "$code"
+        fi
+        exit 0

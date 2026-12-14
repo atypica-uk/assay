@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "classifiers": {
+    "docs": { "paths": ["docs/**", "**/*.md"] },
+    "source": { "paths": ["src/**"] }
+  },
+  "conditions": {
+    "large-change": {
+      "any": [{ "minFiles": 40 }, { "minChangedLines": 1500 }]
+    }
+  },
+  "gate": {
+    "requestChanges": {
+      "any": [
+        { "automation": true },
+        { "sensitivePaths": true },
+        { "condition": "large-change" }
+      ]
+    },
+    "comment": { "classifier": "docs" },
+    "approve": { "minFiles": 0 }
+  }
+}

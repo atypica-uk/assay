@@ -79,6 +79,18 @@ export {
   type ReadEventOptions,
 } from "./github/event.js";
 export {
+  applyPolicy,
+  formatAnnotations,
+  parsePolicyFile,
+  resolvePolicy,
+  verdictExitCode,
+  type ApplyPolicyOptions,
+  type AssayPolicy,
+  type PolicyCondition,
+  type PolicyDecision,
+  type PolicyResult,
+} from "./review/policy.js";
+export {
   resolveReviewProfile,
   type ResolvedAssayConfig,
   type ResolvedReviewConfig,

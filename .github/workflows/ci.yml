@@ -22,5 +22,13 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: node dist/cli.js review --config assay.example.json --fixture fixtures/pr-basic --engine noop --dry-run
+      - name: Fixture dry run
+        run: |
+          set +e
+          node dist/cli.js review --config assay.example.json --fixture fixtures/pr-basic --engine noop --dry-run > /dev/null
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ] && [ "$code" -ne 10 ] && [ "$code" -ne 20 ]; then
+            exit "$code"
+          fi
       - run: node dist/cli.js validate-config --config assay.example.json

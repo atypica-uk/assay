@@ -3,6 +3,7 @@ import { parseReviewPayload, type ReviewPayload } from "../contracts/review.js";
 import { loadContext, type ReviewContext } from "../context/context.js";
 import { AssayError } from "../errors.js";
 import { noopReviewEngine, type ReviewEngine } from "./engine.js";
+import { applyPolicy, resolvePolicy, type PolicyDecision } from "./policy.js";
 
 export interface RunReviewOptions {
   config: LoadedConfig;
@@ -23,6 +24,7 @@ export interface ReviewRun {
   context: ReviewContext;
   engine: string;
   payload: ReviewPayload;
+  policy: PolicyDecision;
 }
 
 /** Loads review context, runs the engine and validates the payload contract. */
@@ -36,6 +38,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewRun> {
       ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
       limits: options.config.config.limits,
     });
+  resolvePolicy(context, options.config.config);
   const engine = options.engine ?? noopReviewEngine;
   const payload = parseReviewPayload(
     await engine.review(context, options.config.config, {
@@ -61,5 +64,16 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewRun> {
         "Review payload base/head SHAs do not match the reviewed context; refusing to continue",
     });
   }
-  return { context, engine: engine.name, payload };
+  const applied = applyPolicy({
+    payload,
+    context,
+    config: options.config.config,
+    env: options.env ?? process.env,
+  });
+  return {
+    context,
+    engine: engine.name,
+    payload: parseReviewPayload(applied.payload),
+    policy: applied.decision,
+  };
 }
