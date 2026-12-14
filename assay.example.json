@@ -28,6 +28,15 @@
   "paths": {
     "workspace": "."
   },
+  "submit": {
+    "inlineComments": true,
+    "resolveThreads": true,
+    "dismissStaleReviews": true,
+    "replaceRequestedReviewers": false,
+    "labels": [],
+    "reviewers": [],
+    "teams": []
+  },
   "access": {
     "publicRepositories": true,
     "privateRepositories": true,

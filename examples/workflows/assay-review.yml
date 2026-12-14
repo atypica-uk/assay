@@ -2,6 +2,8 @@ name: Assay review
 
 on: pull_request
 
+# Dry run only. For submission set dry-run to "false" and add
+# pull-requests: write (plus issues: write when submit.labels is configured).
 permissions:
   contents: read
   pull-requests: read

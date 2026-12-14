@@ -9,6 +9,7 @@ export type AssayErrorCode =
   | "REVIEW_FAILED"
   | "REVIEW_ABORTED"
   | "SUBMISSION_UNSUPPORTED"
+  | "SUBMISSION_FAILED"
   | "IO_FAILED"
   | "USAGE";
 
