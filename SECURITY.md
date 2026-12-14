@@ -8,5 +8,10 @@ for this repository. Do not open a public issue with vulnerability details.
 
 The review agent is intended to run without credentials in an isolated
 container. Credentials belong to the host-side runner and the brokered tools.
-If you find a path that exposes a token, a credential file or host access to the
-agent, treat it as security-sensitive.
+Today the Foundry engine runs embedded, which is not a credential or OS
+sandbox; see [`docs/threat-model.md`](docs/threat-model.md) for the current
+boundaries and limitations.
+
+If you find a path that exposes a token, a credential file, a way for
+pull-request content to cause a GitHub write, or host access to the agent, treat
+it as security-sensitive.
