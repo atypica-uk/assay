@@ -359,11 +359,23 @@ mise run install
 mise run check   # typecheck, tests, build
 ```
 
-Unit and workflow tests use a scripted Foundry runtime, so they need no key and
-run in CI. A live-model check is gated:
+Unit and workflow tests use a scripted Foundry runtime and stubbed GitHub API,
+so they need no network, tokens or Docker and run in CI. The fixture suite
+checks the expected payload, telemetry and normalized event trace:
+
+```sh
+npm run test:unit
+npm run test:fixtures
+npm run fixtures:update   # regenerate expected fixture output after review
+```
+
+Live-model and real-GitHub checks are explicitly gated and documented in
+[docs/testing.md](docs/testing.md):
 
 ```sh
 ASSAY_LIVE=1 npm test -- test/live
+ASSAY_LIVE_GITHUB=1 ASSAY_LIVE_REPO=owner/name ASSAY_LIVE_PR=123 \
+  GITHUB_TOKEN=... npm test -- test/live/github.live.test.ts
 ```
 
 Security boundaries, prompt-injection controls and current limitations are in

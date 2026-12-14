@@ -18,6 +18,9 @@
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:unit": "vitest run --exclude test/golden.test.ts",
+    "test:fixtures": "vitest run test/golden.test.ts",
+    "fixtures:update": "UPDATE_FIXTURES=1 vitest run test/golden.test.ts",
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run test && npm run build"
   },

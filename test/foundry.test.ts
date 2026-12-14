@@ -53,6 +53,10 @@ function fakeFoundry(handler: Handler): { foundry: Foundry; closed: () => boolea
     stream: (agent, input) =>
       (async function* (): AsyncGenerator<FoundryEvent> {
         const output = await handler(String(agent), input);
+        if (output instanceof FoundryError) {
+          yield { type: "run.failed", error: output };
+          return;
+        }
         if (output instanceof Error) {
           yield {
             type: "run.failed",
@@ -370,6 +374,35 @@ describe("foundry engine", () => {
 
     await review(engine);
     expect(started).toBe(2);
+  });
+
+  it("fails closed on malformed finder output", async () => {
+    const { foundry } = fakeFoundry((agent, input) => {
+      if (agent === "assay-finder") return "not valid json";
+      return handler()(agent, input);
+    });
+    const engine = createFoundryReviewEngine({ create: async () => foundry });
+    await expect(review(engine, config({ finders: 1 }))).rejects.toMatchObject({
+      code: "REVIEW_FAILED",
+      message: expect.stringContaining("No finder completed"),
+    });
+  });
+
+  it("fails closed when a finder exhausts its budget", async () => {
+    const { foundry } = fakeFoundry((agent, input) => {
+      if (agent === "assay-finder") {
+        return new FoundryError({
+          code: "BUDGET_EXCEEDED",
+          message: "Run budget exceeded",
+        });
+      }
+      return handler()(agent, input);
+    });
+    const engine = createFoundryReviewEngine({ create: async () => foundry });
+    await expect(review(engine, config({ finders: 1 }))).rejects.toMatchObject({
+      code: "REVIEW_FAILED",
+      message: expect.stringContaining("No finder completed"),
+    });
   });
 
   it("retries a transient finder failure", async () => {

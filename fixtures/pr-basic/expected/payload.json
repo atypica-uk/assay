@@ -1,0 +1,77 @@
+{
+  "contractVersion": 1,
+  "pr": {
+    "number": 42,
+    "title": "Add retry budget to fetch helper",
+    "author": "octocat",
+    "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "url": "https://github.com/example/example/pull/42"
+  },
+  "findings": [
+    {
+      "criterion": "correctness",
+      "severity": "major",
+      "title": "Retry loop ignores the overall deadline",
+      "body": "The loop computes a deadline but never checks it, so retries can run past the configured timeout.",
+      "confidence": 0.9,
+      "anchor": {
+        "path": "src/fetch.ts",
+        "startLine": 24,
+        "endLine": 27,
+        "side": "RIGHT"
+      },
+      "evidence": [
+        {
+          "kind": "diff",
+          "detail": "The retry loop has no deadline comparison.",
+          "path": "src/fetch.ts",
+          "line": 24
+        }
+      ],
+      "suggestion": {
+        "path": "src/fetch.ts",
+        "startLine": 24,
+        "endLine": 27,
+        "replacement": "for (let attempt = 0; attempt < retries; attempt += 1) {\n  if (Date.now() >= deadline) break;\n  // fetch attempt\n}",
+        "rationale": "Stop retrying once the deadline has passed."
+      },
+      "id": "F-9084dbacf24f"
+    }
+  ],
+  "verifications": [
+    {
+      "findingId": "F-9084dbacf24f",
+      "status": "confirmed",
+      "reason": "The deadline is never compared against the current time.",
+      "evidence": [
+        {
+          "kind": "code",
+          "detail": "Only the backoff delay reads the timeout value.",
+          "path": "src/fetch.ts",
+          "line": 24
+        }
+      ],
+      "confidence": 0.92,
+      "verifiedBy": "assay-verifier"
+    }
+  ],
+  "summary": {
+    "verdict": "request_changes",
+    "overview": "One confirmed blocking issue: the retry loop can outlive the configured deadline.",
+    "blockingFindingIds": [
+      "F-9084dbacf24f"
+    ],
+    "coverage": {
+      "finders": 1,
+      "filesReviewed": 3,
+      "filesSkipped": 0,
+      "notes": [
+        "suggestions: 1 accepted (0 authored), 0 rejected, 0 none"
+      ]
+    },
+    "residualRisks": [
+      "Fixture review."
+    ]
+  }
+}

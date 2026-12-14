@@ -11,7 +11,12 @@ mise run install
 mise run typecheck
 mise run test
 mise run build
+
+npm run test:fixtures   # golden fixture payload, telemetry and event trace
 ```
+
+Test layers, fixture updates and opt-in live checks are described in
+[docs/testing.md](docs/testing.md).
 
 Add tests for behaviour changes and update the relevant docs or issues. Keep
 issues and documentation free of credentials, machine-specific paths and

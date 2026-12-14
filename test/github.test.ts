@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { assayConfigSchema } from "../src/config/config.js";
 import { AssayError } from "../src/errors.js";
+import { GitHubClient } from "../src/github/client.js";
 import { prefetchGitHubContext, resolveGitHubTarget } from "../src/github/prefetch.js";
 
 const sha = (char: string): string => char.repeat(40);
@@ -307,6 +308,74 @@ describe("github prefetch", () => {
       code: "CONTEXT_INVALID",
       message: expect.stringContaining("GH_TOKEN"),
     });
+  });
+
+  it("fails clearly on rate limits, malformed required responses and oversized bodies", async () => {
+    const rateLimited = await prefetch(
+      routes([
+        {
+          path: "/repos/o/r/pulls/7",
+          accept: /json/,
+          status: 403,
+          headers: { "x-ratelimit-remaining": "0" },
+          body: { message: "rate limited" },
+        },
+      ]),
+    ).catch((error: unknown) => error);
+    expect(rateLimited).toBeInstanceOf(AssayError);
+    expect((rateLimited as AssayError).code).toBe("PERMISSION_DENIED");
+    expect((rateLimited as AssayError).message).toContain("rate limited");
+
+    const malformed = await prefetch(
+      routes([
+        {
+          path: "/repos/o/r/pulls/7",
+          accept: /json/,
+          text: "<html>not json</html>",
+        },
+      ]),
+    ).catch((error: unknown) => error);
+    expect(malformed).toBeInstanceOf(AssayError);
+    expect((malformed as AssayError).code).toBe("CONTEXT_INVALID");
+    expect((malformed as AssayError).message).toContain("malformed JSON");
+
+    const optionalMalformed = await prefetch(
+      routes([
+        {
+          path: "/repos/o/r/pulls/7/commits",
+          text: "not json",
+        },
+      ]),
+    );
+    expect(optionalMalformed.context.commits).toEqual([]);
+    expect(optionalMalformed.context.degraded?.join(" ")).toContain("commits");
+
+    const oversized = new GitHubClient({
+      baseUrl: "https://api.github.test",
+      token: "ghp_test",
+      fetch: async () => new Response("0123456789", { status: 200 }),
+    });
+    await expect(
+      oversized.request("/repos/o/r", { maxBytes: 5 }),
+    ).rejects.toThrow(/exceeded 5 bytes/);
+  });
+
+  it("bounds request timeouts and fails closed on network errors", async () => {
+    const hanging: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new Error("request aborted"));
+        });
+      });
+    const client = new GitHubClient({
+      baseUrl: "https://api.github.test",
+      token: "ghp_test",
+      fetch: hanging,
+      timeoutMs: 5,
+    });
+    await expect(client.request("/repos/o/r", { maxBytes: 100 })).rejects.toThrow(
+      /network error/,
+    );
   });
 
   it("reads the configured policy file from the base ref only", async () => {
