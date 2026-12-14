@@ -241,6 +241,7 @@ export function compileFindings(
       (id) => `verification for ${id} failed; its findings are unverified`,
     ),
     ...context.truncations.map((entry) => `context truncated: ${entry}`),
+    ...(context.degraded ?? []).map((entry) => `prefetch degraded: ${entry}`),
     ...(dropped > 0 ? [`findings truncated: ${dropped}`] : []),
   ];
   const residualRisks: string[] = [];
@@ -338,7 +339,7 @@ export function buildPayload(
         finders: compiled.counts.finders,
         filesReviewed: compiled.counts.filesReviewed,
         filesSkipped: compiled.counts.filesSkipped,
-        notes: compiled.notes,
+        notes: [...new Set(compiled.notes)].slice(0, 20),
       },
       residualRisks,
     },

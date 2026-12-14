@@ -49,7 +49,8 @@ export const noopReviewEngine: ReviewEngine = {
           notes: [
             `context: ${context.source}`,
             ...context.truncations.map((entry) => `truncated: ${entry}`),
-          ],
+            ...(context.degraded ?? []).map((entry) => `prefetch degraded: ${entry}`),
+          ].slice(0, 20),
         },
         residualRisks: ["Automated review did not run."],
       },

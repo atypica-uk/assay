@@ -16,6 +16,16 @@ const httpUrl = z
     "must use http or https",
   );
 
+const relativePath = z
+  .string()
+  .min(1)
+  .max(1024)
+  .refine((value) => !path.isAbsolute(value), "must be a relative path")
+  .refine(
+    (value) => !value.split("/").includes("..") && !value.includes("\\"),
+    "must not contain traversal or backslashes",
+  );
+
 const modelSchema = z.strictObject({
   provider: z
     .string()
@@ -49,11 +59,19 @@ const reviewSchema = z.strictObject({
   verifierConcurrency: z.number().int().min(1).max(16).default(4),
   verifierModel: modelSchema.optional(),
   summarizerModel: modelSchema.optional(),
+  policyFiles: z.array(relativePath).max(20).default([]),
+});
+
+const prefetchSchema = z.strictObject({
+  template: z.boolean().default(true),
+  linkedIssues: z.boolean().default(true),
+  priorThreads: z.boolean().default(true),
 });
 
 const githubSchema = z.strictObject({
   apiUrl: httpUrl.default("https://api.github.com"),
   tokenEnv: envName.default("GITHUB_TOKEN"),
+  prefetch: z.prefault(prefetchSchema, {}),
 });
 
 const pathsSchema = z.strictObject({

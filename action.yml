@@ -36,10 +36,7 @@ runs:
         ASSAY_ENGINE: ${{ inputs.engine }}
         ASSAY_OUTPUT: ${{ inputs.output }}
       run: |
-        args=(review --config "$ASSAY_CONFIG")
-        if [ -n "${GITHUB_EVENT_PATH:-}" ]; then
-          args+=(--event "$GITHUB_EVENT_PATH")
-        fi
+        args=(review --config "$ASSAY_CONFIG" --github)
         if [ "$ASSAY_DRY_RUN" = "true" ]; then
           args+=(--dry-run)
         fi

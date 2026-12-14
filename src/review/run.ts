@@ -6,6 +6,8 @@ import { noopReviewEngine, type ReviewEngine } from "./engine.js";
 
 export interface RunReviewOptions {
   config: LoadedConfig;
+  /** Pre-fetched context; skips fixture/event loading when provided. */
+  context?: ReviewContext;
   fixture?: string;
   event?: string;
   env?: NodeJS.ProcessEnv;
@@ -24,13 +26,15 @@ export interface ReviewRun {
 
 /** Loads review context, runs the engine and validates the payload contract. */
 export async function runReview(options: RunReviewOptions): Promise<ReviewRun> {
-  const context = loadContext({
-    ...(options.fixture === undefined ? {} : { fixture: options.fixture }),
-    ...(options.event === undefined ? {} : { event: options.event }),
-    ...(options.env === undefined ? {} : { env: options.env }),
-    ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-    limits: options.config.config.limits,
-  });
+  const context =
+    options.context ??
+    loadContext({
+      ...(options.fixture === undefined ? {} : { fixture: options.fixture }),
+      ...(options.event === undefined ? {} : { event: options.event }),
+      ...(options.env === undefined ? {} : { env: options.env }),
+      ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+      limits: options.config.config.limits,
+    });
   const engine = options.engine ?? noopReviewEngine;
   const payload = parseReviewPayload(
     await engine.review(context, options.config.config, {

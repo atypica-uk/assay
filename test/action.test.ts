@@ -31,7 +31,7 @@ describe("action metadata", () => {
     expect(run).toContain("review --config");
     expect(run).toContain("--dry-run");
     expect(run).toContain("--engine");
-    expect(run).toContain("--event");
+    expect(run).toContain("--github");
   });
 
   it("pins the Node floor it runs on", () => {

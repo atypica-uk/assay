@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../config/config.js";
 import { AssayError } from "../errors.js";
+import { resolveGitHubTarget, prefetchGitHubContext } from "../github/prefetch.js";
 import { noopReviewEngine, type ReviewEngine } from "../review/engine.js";
 import { runReview } from "../review/run.js";
 import { VERSION } from "../version.js";
@@ -26,13 +27,16 @@ export function defaultIO(): CliIO {
 const HELP = `Assay — agentic pull-request review
 
 Usage:
-  assay review --config <file> [--fixture <dir> | --event <file>] [--dry-run] [--engine foundry|noop] [--output <file>]
+  assay review --config <file> [--github [--repo <owner/name>] [--pr <number>] | --fixture <dir> | --event <file>] [--dry-run] [--engine foundry|noop] [--output <file>]
   assay validate-config [--config <file>]
   assay version
   assay help
 
 Review options:
   --config <file>   Configuration file (default: assay.json)
+  --github          Prefetch bounded PR context from the GitHub REST API
+  --repo <name>     Repository owner/name for --github (default: GITHUB_REPOSITORY)
+  --pr <number>     Pull request number for --github (default: from the event)
   --fixture <dir>   Read PR metadata, files, diff and commits from a fixture directory
   --event <file>    Read a GitHub pull_request event (default: GITHUB_EVENT_PATH)
   --dry-run         Produce and validate the review payload without submitting it
@@ -46,8 +50,11 @@ type EngineName = "foundry" | "noop";
 
 interface ReviewArgs {
   config: string;
+  github: boolean;
   fixture?: string;
   event?: string;
+  repo?: string;
+  pr?: number;
   dryRun: boolean;
   engine: EngineName;
   output?: string;
@@ -71,7 +78,12 @@ function takeValue(args: readonly string[], index: number, flag: string): [strin
 }
 
 function parseReviewArgs(args: readonly string[]): ReviewArgs {
-  const parsed: ReviewArgs = { config: "assay.json", dryRun: false, engine: "foundry" };
+  const parsed: ReviewArgs = {
+    config: "assay.json",
+    github: false,
+    dryRun: false,
+    engine: "foundry",
+  };
   const seen = new Set<string>();
   let index = 0;
   while (index < args.length) {
@@ -95,6 +107,27 @@ function parseReviewArgs(args: readonly string[]): ReviewArgs {
       case "--event": {
         const [value, next] = takeValue(args, index, name);
         parsed.event = value;
+        index = next;
+        break;
+      }
+      case "--github":
+        if (flag.includes("=")) usage("--github does not take a value");
+        parsed.github = true;
+        index += 1;
+        break;
+      case "--repo": {
+        const [value, next] = takeValue(args, index, name);
+        parsed.repo = value;
+        index = next;
+        break;
+      }
+      case "--pr": {
+        const [value, next] = takeValue(args, index, name);
+        const number = Number(value);
+        if (!Number.isSafeInteger(number) || number <= 0) {
+          usage("--pr must be a positive integer");
+        }
+        parsed.pr = number;
         index = next;
         break;
       }
@@ -154,12 +187,34 @@ async function review(args: readonly string[], io: CliIO): Promise<void> {
   if (parsed.fixture !== undefined && parsed.event !== undefined) {
     usage("Provide either --fixture or --event, not both");
   }
+  if (parsed.github && (parsed.fixture !== undefined || parsed.event !== undefined)) {
+    usage("--github cannot be combined with --fixture or --event");
+  }
+  if (!parsed.github && (parsed.repo !== undefined || parsed.pr !== undefined)) {
+    usage("--repo and --pr require --github");
+  }
+  let prefetched;
+  if (parsed.github) {
+    const target = resolveGitHubTarget({
+      ...(parsed.repo === undefined ? {} : { repository: parsed.repo }),
+      ...(parsed.pr === undefined ? {} : { number: parsed.pr }),
+      env: io.env,
+      cwd: io.cwd,
+    });
+    prefetched = await prefetchGitHubContext({
+      config: config.config,
+      repository: target.repository,
+      number: target.number,
+      env: io.env,
+    });
+  }
   const engine: ReviewEngine =
     parsed.engine === "noop"
       ? noopReviewEngine
       : (await import("../review/foundry/engine.js")).createFoundryReviewEngine();
   const run = await runReview({
     config,
+    ...(prefetched === undefined ? {} : { context: prefetched }),
     ...(parsed.fixture === undefined ? {} : { fixture: parsed.fixture }),
     ...(parsed.event === undefined ? {} : { event: parsed.event }),
     env: io.env,

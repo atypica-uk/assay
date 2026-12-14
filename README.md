@@ -9,12 +9,11 @@ integration. The review agent runs in Foundry's isolated runtime with a
 read-only workspace, no provider credentials, and brokered access to GitHub and
 allowlisted HTTP.
 
-**Status:** core workflow. The CLI loads bounded PR context, runs concurrent
-Foundry finders with independent verification, dedupes findings in host code
-and produces a contract-validated payload. Submission, GitHub prefetch and the
-isolated runtime are the next milestones
+**Status:** review core. The CLI prefetches bounded PR context from GitHub or a
+fixture, runs concurrent Foundry finders with independent verification, dedupes
+findings in host code and produces a contract-validated payload. Submission and
+the isolated runtime are the next milestones
 ([#13](https://github.com/atypica-uk/assay/issues/13),
-[#3](https://github.com/atypica-uk/assay/issues/3),
 [#16](https://github.com/atypica-uk/assay/issues/16)).
 
 ## Principles
@@ -74,6 +73,17 @@ workflow, which needs a provider credential in the environment named by
 `provider.apiKeyEnv`. Submission is not implemented yet, so a run without
 `--dry-run` fails with `SUBMISSION_UNSUPPORTED`.
 
+With a token, the same command can prefetch a real pull request instead of a
+fixture:
+
+```sh
+GITHUB_TOKEN=... node dist/cli.js review --config assay.example.json \
+  --github --repo owner/name --pr 42 --engine noop --dry-run
+```
+
+Omit `--engine noop` to run the Foundry review against the prefetched context;
+the workspace must already be checked out at the PR head.
+
 The same commands work without mise when Node 26.4+ is active:
 
 ```sh
@@ -110,6 +120,30 @@ workspace and provider environment. Treat that as a development surface until
 the isolated runtime lands ([#16](https://github.com/atypica-uk/assay/issues/16)).
 Credentials are never written to the payload or logs.
 
+## GitHub prefetch
+
+`--github` gathers the review context on the host before any model turn:
+
+- PR title, body, author, base/head SHAs, labels, draft, mergeability and
+  counts;
+- bounded changed-file metadata (renames included), the base-ref diff and the
+  commit list;
+- closing/linked issues and their recent comments;
+- the base branch's PR template and configured `review.policyFiles`;
+- prior reviews, inline threads and author replies;
+- sensitive-path candidates such as `.env`, key material and CI workflows.
+
+Every value is bounded. `limits.maxFiles` and `limits.maxDiffBytes` bound the
+large inputs; comments, commits, issues, threads, files and policy content each
+have fixed caps. A failed optional read (template, policy file, linked issue,
+prior thread or commit list) is recorded in `context.degraded` and never fails
+the review. Missing tokens, a denied PR read, redirects or oversized required
+responses fail with `CONTEXT_INVALID` before a model runs. The token is used
+only by the host REST client and never appears in the context, prompt or
+payload.
+
+The Action runs `--github` automatically from the pull-request event.
+
 ## Configuration
 
 `assay.json` (or `.yaml`/`.yml`) is validated before anything runs:
@@ -119,9 +153,16 @@ Credentials are never written to the payload or logs.
   "version": 1,
   "model": { "provider": "anthropic", "model": "claude-sonnet-4-5" },
   "provider": { "apiKeyEnv": "ANTHROPIC_API_KEY" },
-  "review": { "finders": 2, "verifierConcurrency": 4 },
+  "review": {
+    "finders": 2,
+    "verifierConcurrency": 4,
+    "policyFiles": [".github/assay.md"]
+  },
   "limits": { "maxFiles": 200, "maxDiffBytes": 524288 },
-  "github": { "tokenEnv": "GITHUB_TOKEN" },
+  "github": {
+    "tokenEnv": "GITHUB_TOKEN",
+    "prefetch": { "template": true, "linkedIssues": true, "priorThreads": true }
+  },
   "paths": { "workspace": "." }
 }
 ```
@@ -131,6 +172,10 @@ Credentials are never written to the payload or logs.
 - `review.finders` (1–4) and `review.verifierConcurrency` (1–16) bound the
   fan-out; `review.verifierModel` and `review.summarizerModel` can override the
   review model.
+- `review.policyFiles` lists repository-relative review policy files to read
+  from the base ref.
+- `github.prefetch` enables or disables the PR template, linked issues and
+  prior review threads.
 - Credentials are referenced by environment-variable name, never stored in the
   configuration or printed.
 - `paths.workspace` is resolved relative to the configuration file.
@@ -156,17 +201,25 @@ shared valid fixture for parser tests and future prompt examples.
 ## GitHub Action
 
 ```yaml
-- uses: actions/checkout@v7
-- uses: atypica-uk/assay@v0
-  env:
-    ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-  with:
-    config: assay.json
-    dry-run: "true"
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+env:
+  ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+  GITHUB_TOKEN: ${{ github.token }}
+
+steps:
+  - uses: actions/checkout@v7
+  - uses: atypica-uk/assay@v0
+    with:
+      config: assay.json
+      dry-run: "true"
 ```
 
-The provider credential is passed to the Action's environment, never to the
-agent payload.
+The provider and GitHub credentials are passed to the Action's environment,
+never to the agent payload. The GitHub token needs read access to contents,
+pull requests and issues for prefetch.
 
 Inputs:
 

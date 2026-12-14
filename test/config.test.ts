@@ -64,7 +64,9 @@ describe("config", () => {
     expect(loaded.config.github).toEqual({
       apiUrl: "https://api.github.com",
       tokenEnv: "GITHUB_TOKEN",
+      prefetch: { template: true, linkedIssues: true, priorThreads: true },
     });
+    expect(loaded.config.review.policyFiles).toEqual([]);
   });
 
   it("loads YAML and merges explicit limits", () => {
