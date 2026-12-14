@@ -1,0 +1,416 @@
+import { describe, expect, it } from "vitest";
+import { assayConfigSchema } from "../src/config/config.js";
+import { REVIEW_PAYLOAD_EXAMPLE } from "../src/contracts/examples.js";
+import type { ReviewPayload } from "../src/contracts/review.js";
+import { AssayError } from "../src/errors.js";
+import { planSubmission, submitReview } from "../src/github/submit.js";
+
+const token = "ghp_write_token";
+
+function config(overrides: {
+  submit?: Record<string, unknown>;
+  github?: Record<string, unknown>;
+} = {}) {
+  return assayConfigSchema.parse({
+    version: 1,
+    model: { provider: "test", model: "test-model" },
+    github: {
+      apiUrl: "https://api.github.test",
+      graphqlUrl: "https://api.github.test/graphql",
+      tokenEnv: "GH_TOKEN",
+      ...overrides.github,
+    },
+    ...(overrides.submit === undefined ? {} : { submit: overrides.submit }),
+  });
+}
+
+function payload(): ReviewPayload {
+  return structuredClone(REVIEW_PAYLOAD_EXAMPLE) as ReviewPayload;
+}
+
+interface StubState {
+  reviews: Array<{ id: number; state: string; body: string; html_url: string }>;
+  threads: Array<{
+    id: string;
+    isResolved: boolean;
+    comments: { nodes: Array<{ body: string }> };
+  }>;
+  requested: { users: Array<{ login: string }>; teams: Array<{ slug: string }> };
+  graphqlCalls: Array<{ query: string; variables: Record<string, unknown> }>;
+  posts: Array<{ event: string; body: string; comments: unknown[]; commit_id: string }>;
+  dismissals: number[];
+  labelCalls: unknown[];
+  reviewerCalls: Array<{ method: string; body: unknown }>;
+  nextFail: "none" | "review-after-store" | "review-403" | "graphql" | "labels-403";
+}
+
+function makeApi(initial?: Partial<StubState>): {
+  fetch: typeof fetch;
+  state: StubState;
+  auth: string[];
+} {
+  const state: StubState = {
+    reviews: initial?.reviews ?? [],
+    threads: initial?.threads ?? [],
+    requested: initial?.requested ?? { users: [], teams: [] },
+    graphqlCalls: [],
+    posts: [],
+    dismissals: [],
+    labelCalls: [],
+    reviewerCalls: [],
+    nextFail: "none",
+  };
+  let nextReviewId = 900;
+  const auth: string[] = [];
+  const fetchImpl = async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ): Promise<Response> => {
+    const url = new URL(input instanceof URL ? input.toString() : String(input));
+    const method = (init?.method ?? "GET").toUpperCase();
+    const headers = new Headers(init?.headers);
+    auth.push(headers.get("authorization") ?? "");
+    const body =
+      init?.body === undefined ? undefined : (JSON.parse(String(init.body)) as Record<string, unknown>);
+    const json = (value: unknown, status = 200): Response =>
+      new Response(JSON.stringify(value), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+
+    if (url.pathname === "/graphql" && method === "POST") {
+      const query = String(body?.query ?? "");
+      const variables = (body?.variables ?? {}) as Record<string, unknown>;
+      state.graphqlCalls.push({ query, variables });
+      if (state.nextFail === "graphql") {
+        return json({ errors: [{ message: "Resource not accessible by integration" }] });
+      }
+      if (query.includes("reviewThreads")) {
+        return json({
+          data: {
+            repository: {
+              pullRequest: {
+                reviewThreads: {
+                  nodes: state.threads,
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                },
+              },
+            },
+          },
+        });
+      }
+      const threadId = String(variables.threadId);
+      const thread = state.threads.find((entry) => entry.id === threadId);
+      if (thread !== undefined) thread.isResolved = true;
+      return json({ data: { resolveReviewThread: { thread: { id: threadId, isResolved: true } } } });
+    }
+
+    if (url.pathname === "/repos/o/r/pulls/7/reviews" && method === "GET") {
+      return json(state.reviews);
+    }
+    if (url.pathname === "/repos/o/r/pulls/7/reviews" && method === "POST") {
+      const payloadBody = body as unknown as {
+        event: string;
+        body: string;
+        comments: unknown[];
+        commit_id: string;
+      };
+      state.posts.push(payloadBody);
+      if (state.nextFail === "review-403") {
+        return json({ message: "forbidden" }, 403);
+      }
+      const review = {
+        id: nextReviewId,
+        state: payloadBody.event === "APPROVE" ? "APPROVED" : payloadBody.event === "REQUEST_CHANGES" ? "CHANGES_REQUESTED" : "COMMENTED",
+        body: payloadBody.body,
+        html_url: `https://github.com/o/r/pull/7#pullrequestreview-${nextReviewId}`,
+      };
+      nextReviewId += 1;
+      state.reviews.push(review);
+      if (state.nextFail === "review-after-store") {
+        return json({ message: "boom" }, 500);
+      }
+      return json(review, 201);
+    }
+    const dismissal = /^\/repos\/o\/r\/pulls\/7\/reviews\/(\d+)\/dismissals$/.exec(url.pathname);
+    if (dismissal !== null && method === "PUT") {
+      const id = Number(dismissal[1]);
+      state.dismissals.push(id);
+      const review = state.reviews.find((entry) => entry.id === id);
+      if (review !== undefined) review.state = "DISMISSED";
+      return json({ id });
+    }
+    if (url.pathname === "/repos/o/r/issues/7/labels" && method === "POST") {
+      if (state.nextFail === "labels-403") return json({ message: "forbidden" }, 403);
+      state.labelCalls.push(body);
+      return json([]);
+    }
+    if (url.pathname === "/repos/o/r/pulls/7/requested_reviewers") {
+      if (method === "GET") return json(state.requested);
+      state.reviewerCalls.push({ method, body });
+      return json({});
+    }
+    return json({ message: "not found" }, 404);
+  };
+  return { fetch: fetchImpl as typeof fetch, state, auth };
+}
+
+describe("submission plan", () => {
+  it("maps verdicts, builds inline comments and keeps unanchored findings in the body", () => {
+    const settings = config({
+      submit: { labels: ["reviewed"], reviewers: ["bob"], teams: ["reviewers"] },
+    });
+    const source = payload();
+    const plan = planSubmission(source, settings);
+
+    expect(plan.event).toBe("REQUEST_CHANGES");
+    expect(plan.comments).toHaveLength(1);
+    expect(plan.comments[0]).toMatchObject({
+      path: "src/fetch.ts",
+      line: 27,
+      startLine: 24,
+      side: "RIGHT",
+    });
+    expect(plan.comments[0]!.body).toContain("Suggested change");
+    expect(plan.comments[0]!.body).toContain("assay-finding:");
+    expect(plan.body).toContain("Unanchored; not posted as an inline comment.");
+    expect(plan.body).toContain(plan.marker);
+    expect(plan.labels).toEqual(["reviewed"]);
+    expect(plan.reviewers).toEqual(["bob"]);
+    expect(plan.teams).toEqual(["reviewers"]);
+
+    const approve = payload();
+    approve.summary.verdict = "approve";
+    approve.summary.blockingFindingIds = [];
+    expect(planSubmission(approve, settings).event).toBe("APPROVE");
+
+    const comment = payload();
+    comment.summary.verdict = "comment";
+    comment.summary.blockingFindingIds = [];
+    expect(planSubmission(comment, settings).event).toBe("COMMENT");
+  });
+
+  it("omits inline comments when disabled and only posts confirmed anchored findings", () => {
+    const settings = config({ submit: { inlineComments: false } });
+    expect(planSubmission(payload(), settings).comments).toEqual([]);
+
+    const source = payload();
+    source.verifications = source.verifications.map((entry) => ({
+      ...entry,
+      status: "unknown" as const,
+    }));
+    const withComments = planSubmission(payload(), config());
+    expect(withComments.comments).toHaveLength(1);
+    expect(
+      planSubmission(source, config()).comments,
+    ).toEqual([]);
+  });
+});
+
+describe("submitReview", () => {
+  it("submits one review, reconciles threads, labels and reviewers", async () => {
+    const activeId = payload().findings[0]!.id;
+    const api = makeApi({
+      reviews: [
+        {
+          id: 1,
+          state: "APPROVED",
+          body: "old\n<!-- assay-review:old -->",
+          html_url: "https://github.com/o/r/pull/7#pullrequestreview-1",
+        },
+        {
+          id: 2,
+          state: "COMMENTED",
+          body: "human review",
+          html_url: "https://github.com/o/r/pull/7#pullrequestreview-2",
+        },
+      ],
+      threads: [
+        {
+          id: "T-stale",
+          isResolved: false,
+          comments: { nodes: [{ body: "old\n<!-- assay-finding:F-111111111111 -->" }] },
+        },
+        {
+          id: "T-active",
+          isResolved: false,
+          comments: { nodes: [{ body: `active\n<!-- assay-finding:${activeId} -->` }] },
+        },
+        {
+          id: "T-human",
+          isResolved: false,
+          comments: { nodes: [{ body: "human thread" }] },
+        },
+      ],
+    });
+    const settings = config({
+      submit: { labels: ["reviewed"], reviewers: ["bob"], teams: ["reviewers"] },
+    });
+
+    const result = await submitReview({
+      payload: payload(),
+      config: settings,
+      repository: "o/r",
+      number: 7,
+      env: { GH_TOKEN: token },
+      fetch: api.fetch,
+    });
+
+    expect(result).toMatchObject({
+      created: true,
+      event: "REQUEST_CHANGES",
+      inlineComments: 1,
+      dismissedReviewIds: [1],
+      resolvedThreadIds: ["T-stale"],
+      labelsApplied: ["reviewed"],
+      requestedReviewers: { reviewers: ["bob"], teams: ["reviewers"] },
+    });
+    const plan = planSubmission(payload(), settings);
+    expect(api.state.posts).toHaveLength(1);
+    expect(api.state.posts[0]).toMatchObject({
+      event: "REQUEST_CHANGES",
+      commit_id: payload().pr.headSha,
+      body: plan.body,
+    });
+    expect(api.state.posts[0]!.comments).toHaveLength(1);
+    expect(api.state.dismissals).toEqual([1]);
+    expect(api.state.labelCalls).toEqual([{ labels: ["reviewed"] }]);
+    expect(api.auth.every((header) => header === `Bearer ${token}`)).toBe(true);
+    expect(JSON.stringify(result)).not.toContain(token);
+
+    const replay = await submitReview({
+      payload: payload(),
+      config: settings,
+      repository: "o/r",
+      number: 7,
+      env: { GH_TOKEN: token },
+      fetch: api.fetch,
+    });
+    expect(replay.created).toBe(false);
+    expect(replay.reviewId).toBe(result.reviewId);
+    expect(api.state.posts).toHaveLength(1);
+  });
+
+  it("does not duplicate a review when a retry follows a lost response", async () => {
+    const api = makeApi();
+    api.state.nextFail = "review-after-store";
+    const settings = config({ submit: { labels: [], reviewers: [], teams: [], resolveThreads: false } });
+
+    await expect(
+      submitReview({
+        payload: payload(),
+        config: settings,
+        repository: "o/r",
+        number: 7,
+        env: { GH_TOKEN: token },
+        fetch: api.fetch,
+      }),
+    ).rejects.toMatchObject({ code: "SUBMISSION_FAILED" });
+    expect(api.state.posts).toHaveLength(1);
+
+    api.state.nextFail = "none";
+    const retry = await submitReview({
+      payload: payload(),
+      config: settings,
+      repository: "o/r",
+      number: 7,
+      env: { GH_TOKEN: token },
+      fetch: api.fetch,
+    });
+    expect(retry.created).toBe(false);
+    expect(api.state.posts).toHaveLength(1);
+  });
+
+  it("fails clearly on missing token and missing write permission", async () => {
+    await expect(
+      submitReview({
+        payload: payload(),
+        config: config(),
+        repository: "o/r",
+        number: 7,
+        env: {},
+      }),
+    ).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+      message: expect.stringContaining("GH_TOKEN"),
+    });
+
+    const denied = makeApi();
+    denied.state.nextFail = "review-403";
+    await expect(
+      submitReview({
+        payload: payload(),
+        config: config({ submit: { resolveThreads: false } }),
+        repository: "o/r",
+        number: 7,
+        env: { GH_TOKEN: token },
+        fetch: denied.fetch,
+      }),
+    ).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+      message: expect.stringContaining("pull-requests: write"),
+    });
+  });
+
+  it("maps label and GraphQL permission failures to PERMISSION_DENIED", async () => {
+    const labelsDenied = makeApi();
+    labelsDenied.state.nextFail = "labels-403";
+    await expect(
+      submitReview({
+        payload: payload(),
+        config: config({ submit: { labels: ["x"], resolveThreads: false } }),
+        repository: "o/r",
+        number: 7,
+        env: { GH_TOKEN: token },
+        fetch: labelsDenied.fetch,
+      }),
+    ).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+      message: expect.stringContaining("issues: write"),
+    });
+
+    const graphqlDenied = makeApi();
+    graphqlDenied.state.nextFail = "graphql";
+    await expect(
+      submitReview({
+        payload: payload(),
+        config: config(),
+        repository: "o/r",
+        number: 7,
+        env: { GH_TOKEN: token },
+        fetch: graphqlDenied.fetch,
+      }),
+    ).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
+  });
+
+  it("replaces requested reviewers only when explicitly configured", async () => {
+    const api = makeApi({
+      requested: {
+        users: [{ login: "alice" }, { login: "bob" }],
+        teams: [{ slug: "old-team" }],
+      },
+    });
+    const result = await submitReview({
+      payload: payload(),
+      config: config({
+        submit: {
+          reviewers: ["bob"],
+          teams: ["reviewers"],
+          replaceRequestedReviewers: true,
+          resolveThreads: false,
+        },
+      }),
+      repository: "o/r",
+      number: 7,
+      env: { GH_TOKEN: token },
+      fetch: api.fetch,
+    });
+    expect(result.removedReviewers).toEqual({ reviewers: ["alice"], teams: ["old-team"] });
+    expect(api.state.reviewerCalls).toEqual([
+      { method: "DELETE", body: { reviewers: ["alice"], team_reviewers: ["old-team"] } },
+      { method: "POST", body: { reviewers: ["bob"], team_reviewers: ["reviewers"] } },
+    ]);
+  });
+});

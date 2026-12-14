@@ -6,7 +6,8 @@ read-only token and no persisted checkout credentials.
 
 ## Permissions
 
-Request only reads today:
+Repository metadata is always readable. A dry run needs only these read
+scopes:
 
 | Scope | Why |
 | --- | --- |
@@ -14,13 +15,39 @@ Request only reads today:
 | `pull-requests: read` | Prefetch PR metadata, changed files, diff, commits, reviews and inline threads. |
 | `issues: read` | Read closing/linked issues and their comments. |
 
-Repository metadata is always readable. The token does not need write scopes
-until submission lands (#13); at that point reviews need `pull-requests: write`,
-and labels need `issues: write` only when explicitly enabled. Never grant write
-scopes for a dry run.
+Real submission (`dry-run: "false"`) additionally needs:
 
-A missing token fails with `CONTEXT_INVALID`; a denied GitHub read fails with
-`PERMISSION_DENIED` and names the required scopes before any model call.
+| Scope | Why |
+| --- | --- |
+| `pull-requests: write` | Create the review and inline comments, dismiss superseded Assay reviews, resolve Assay threads and request reviewers. |
+| `issues: write` | Apply configured `submit.labels` only. Omit this scope when no labels are configured. |
+
+Never grant write scopes for a dry run. A missing token fails with
+`CONTEXT_INVALID`; a denied GitHub read fails with `PERMISSION_DENIED` and names
+the required scopes before any model call. Denied writes fail with
+`PERMISSION_DENIED` naming the write scopes, and other write failures use
+`SUBMISSION_FAILED`.
+
+## Submission
+
+The host owns all writes:
+
+- Payload verdicts map to `APPROVE`, `REQUEST_CHANGES` or `COMMENT`.
+- Confirmed anchored findings become inline comments; unanchored or unverified
+  findings are listed in the summary body.
+- Reviews contain a deterministic payload marker. Retries check existing
+  reviews by marker, so a lost response or repeated run does not duplicate the
+  review or comments.
+- Superseded Assay reviews in `APPROVED` or `CHANGES_REQUESTED` state are
+  dismissed. Unresolved Assay inline threads whose finding is no longer
+  confirmed are resolved via GitHub GraphQL.
+- `submit.labels`, `submit.reviewers` and `submit.teams` are applied only when
+  configured. `submit.replaceRequestedReviewers: true` removes current requests
+  before applying the configured set; leave it off if humans also manage
+  reviewers.
+- `submit.inlineComments`, `submit.resolveThreads` and
+  `submit.dismissStaleReviews` can disable each reconciliation step.
+- `--result <file>` writes the submission result for telemetry.
 
 ## Checkout
 

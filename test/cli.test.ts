@@ -212,6 +212,26 @@ describe("cli", () => {
       ),
     ).toBe(2);
     expect(pr.stderr()).toContain("positive integer");
+
+    const result = capture();
+    expect(
+      await runCli(
+        [
+          "review",
+          "--config",
+          "assay.example.json",
+          "--fixture",
+          "fixtures/pr-basic",
+          "--engine",
+          "noop",
+          "--dry-run",
+          "--result",
+          "out.json",
+        ],
+        result.io,
+      ),
+    ).toBe(2);
+    expect(result.stderr()).toContain("--result requires real submission");
   });
 
   it("reports a missing provider credential for the foundry engine", async () => {

@@ -70,8 +70,22 @@ const prefetchSchema = z.strictObject({
 
 const githubSchema = z.strictObject({
   apiUrl: httpUrl.default("https://api.github.com"),
+  graphqlUrl: httpUrl.optional(),
   tokenEnv: envName.default("GITHUB_TOKEN"),
   prefetch: z.prefault(prefetchSchema, {}),
+});
+
+const submitSchema = z.strictObject({
+  inlineComments: z.boolean().default(true),
+  resolveThreads: z.boolean().default(true),
+  dismissStaleReviews: z.boolean().default(true),
+  replaceRequestedReviewers: z.boolean().default(false),
+  labels: z.array(z.string().min(1).max(100)).max(50).default([]),
+  reviewers: z.array(z.string().min(1).max(100)).max(20).default([]),
+  teams: z
+    .array(z.string().regex(/^[A-Za-z0-9._-]+$/, "must be a team slug"))
+    .max(20)
+    .default([]),
 });
 
 const pathsSchema = z.strictObject({
@@ -123,6 +137,7 @@ export const assayConfigSchema = z.strictObject({
   github: z.prefault(githubSchema, {}),
   paths: z.prefault(pathsSchema, {}),
   access: z.prefault(accessSchema, {}),
+  submit: z.prefault(submitSchema, {}),
 });
 
 /** A validated Assay configuration with defaults applied. */

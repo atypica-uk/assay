@@ -67,6 +67,15 @@ describe("config", () => {
       prefetch: { template: true, linkedIssues: true, priorThreads: true },
     });
     expect(loaded.config.review.policyFiles).toEqual([]);
+    expect(loaded.config.submit).toEqual({
+      inlineComments: true,
+      resolveThreads: true,
+      dismissStaleReviews: true,
+      replaceRequestedReviewers: false,
+      labels: [],
+      reviewers: [],
+      teams: [],
+    });
     expect(loaded.config.access).toEqual({
       publicRepositories: true,
       privateRepositories: true,

@@ -12,10 +12,9 @@ allowlisted HTTP.
 **Status:** review core. The CLI gates Action runs with an access policy,
 prefetches bounded PR context from GitHub or a fixture, runs concurrent Foundry
 finders with independent verification, dedupes findings in host code and
-produces a contract-validated payload. Submission and the isolated runtime are
-the next milestones
-([#13](https://github.com/atypica-uk/assay/issues/13),
-[#16](https://github.com/atypica-uk/assay/issues/16)).
+produces a contract-validated payload and submits or updates the host-side
+GitHub review. The isolated runtime is the next milestone
+([#16](https://github.com/atypica-uk/assay/issues/16)).
 
 ## Principles
 
@@ -71,8 +70,9 @@ node dist/cli.js review --config assay.example.json \
 `review --dry-run` prints the normalized review payload. `--engine noop` is a
 keyless smoke run; omit it to run the Foundry find → verify → summarize
 workflow, which needs a provider credential in the environment named by
-`provider.apiKeyEnv`. Submission is not implemented yet, so a run without
-`--dry-run` fails with `SUBMISSION_UNSUPPORTED`.
+`provider.apiKeyEnv`. `--dry-run` avoids all writes; omit it with `--github` to
+submit the review through the host integration. A local run without `--github`
+is dry-run only and fails with `SUBMISSION_UNSUPPORTED` otherwise.
 
 With a token, the same command can prefetch a real pull request instead of a
 fixture:
@@ -145,6 +145,28 @@ payload.
 
 The Action runs `--github` automatically from the pull-request event.
 
+## Submission
+
+Without `--dry-run`, a `--github` run submits the validated payload from the
+host. The model never chooses the review event, comments or labels:
+
+- Payload verdicts map to `APPROVE`, `REQUEST_CHANGES` or `COMMENT`.
+- Confirmed anchored findings become inline comments with evidence and
+  suggestions; unanchored or unverified findings are listed in the summary
+  body, never silently dropped.
+- Reviews carry a deterministic marker derived from the payload. Retries look
+  up that marker first, so a lost response or repeated run does not create a
+  second review or duplicate comments.
+- Previous Assay reviews marked as `APPROVED` or `CHANGES_REQUESTED` are
+  dismissed when superseded. Unresolved Assay inline threads whose finding is
+  no longer confirmed are resolved through GitHub GraphQL.
+- Labels, requested reviewers and reviewer teams are written only when
+  configured under `submit`; `replaceRequestedReviewers` removes existing
+  requests the workflow does not want. Missing write permissions fail with
+  `PERMISSION_DENIED`, and API failures use `SUBMISSION_FAILED`.
+- `--result <file>` writes the submission result (review id, URL, event,
+  dismissed reviews, resolved threads, labels and reviewers).
+
 ## Configuration
 
 `assay.json` (or `.yaml`/`.yml`) is validated before anything runs:
@@ -169,6 +191,12 @@ The Action runs `--github` automatically from the pull-request event.
     "dependabot": false,
     "allowedAssociations": ["OWNER", "MEMBER", "COLLABORATOR"]
   },
+  "submit": {
+    "inlineComments": true,
+    "resolveThreads": true,
+    "dismissStaleReviews": true,
+    "labels": []
+  },
   "paths": { "workspace": "." }
 }
 ```
@@ -185,6 +213,8 @@ The Action runs `--github` automatically from the pull-request event.
 - `access` gates who may trigger a review: repository visibility, forks,
   Dependabot, author associations, and optional author/organization/team
   allowlists. See [docs/action.md](docs/action.md).
+- `submit` controls inline comments, stale-review dismissal, thread resolution,
+  labels and reviewer requests.
 - Credentials are referenced by environment-variable name, never stored in the
   configuration or printed.
 - `paths.workspace` is resolved relative to the configuration file.

@@ -75,6 +75,15 @@ export {
   type ReadEventOptions,
 } from "./github/event.js";
 export {
+  planSubmission,
+  submitReview,
+  type InlineComment,
+  type ReviewEvent,
+  type SubmissionPlan,
+  type SubmissionResult,
+  type SubmitReviewOptions,
+} from "./github/submit.js";
+export {
   prefetchGitHubContext,
   resolveGitHubTarget,
   type GitHubPrefetchOptions,

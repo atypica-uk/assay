@@ -5,6 +5,7 @@ import { AssayError } from "../errors.js";
 import { assertAccess, evaluateAccess } from "../github/access.js";
 import { readGitHubEvent } from "../github/event.js";
 import { resolveGitHubTarget, prefetchGitHubContext } from "../github/prefetch.js";
+import { submitReview, type SubmissionResult } from "../github/submit.js";
 import { noopReviewEngine, type ReviewEngine } from "../review/engine.js";
 import { runReview } from "../review/run.js";
 import { VERSION } from "../version.js";
@@ -44,6 +45,7 @@ Review options:
   --dry-run         Produce and validate the review payload without submitting it
   --engine <name>   Review engine: foundry (default) or noop for a keyless dry run
   --output <file>   Also write the payload JSON to a file
+  --result <file>   Write the submission result JSON (requires real submission)
 
 Submission is not implemented yet; review runs require --dry-run.
 `;
@@ -60,6 +62,7 @@ interface ReviewArgs {
   dryRun: boolean;
   engine: EngineName;
   output?: string;
+  result?: string;
 }
 
 function usage(message: string): never {
@@ -148,6 +151,12 @@ function parseReviewArgs(args: readonly string[]): ReviewArgs {
         index = next;
         break;
       }
+      case "--result": {
+        const [value, next] = takeValue(args, index, name);
+        parsed.result = value;
+        index = next;
+        break;
+      }
       case "--dry-run":
         if (flag.includes("=")) usage("--dry-run does not take a value");
         parsed.dryRun = true;
@@ -179,11 +188,14 @@ function parseConfigArg(args: readonly string[]): string {
 
 async function review(args: readonly string[], io: CliIO): Promise<void> {
   const parsed = parseReviewArgs(args);
-  if (!parsed.dryRun) {
+  if (!parsed.dryRun && !parsed.github) {
     throw new AssayError({
       code: "SUBMISSION_UNSUPPORTED",
-      message: "Submitting reviews is not implemented yet; pass --dry-run",
+      message: "Submitting reviews requires --github; pass --dry-run for a local payload",
     });
+  }
+  if (parsed.result !== undefined && parsed.dryRun) {
+    usage("--result requires real submission (omit --dry-run)");
   }
   const config = loadConfig(parsed.config, io.cwd);
   if (parsed.fixture !== undefined && parsed.event !== undefined) {
@@ -196,6 +208,7 @@ async function review(args: readonly string[], io: CliIO): Promise<void> {
     usage("--repo and --pr require --github");
   }
   let prefetched;
+  let target: { repository: string; number: number } | undefined;
   if (parsed.github) {
     const event = readGitHubEvent({
       ...(parsed.event === undefined ? {} : { event: parsed.event }),
@@ -206,7 +219,7 @@ async function review(args: readonly string[], io: CliIO): Promise<void> {
       const decision = await evaluateAccess({ config: config.config, event, env: io.env });
       assertAccess(decision);
     }
-    const target = resolveGitHubTarget({
+    target = resolveGitHubTarget({
       ...(parsed.repo === undefined ? {} : { repository: parsed.repo }),
       ...(parsed.pr === undefined ? {} : { number: parsed.pr }),
       ...(parsed.event === undefined ? {} : { event: parsed.event }),
@@ -236,18 +249,43 @@ async function review(args: readonly string[], io: CliIO): Promise<void> {
   const text = `${JSON.stringify(run.payload, null, 2)}\n`;
   io.stdout(text);
   if (parsed.output !== undefined) {
-    const target = path.resolve(io.cwd, parsed.output);
+    const output = path.resolve(io.cwd, parsed.output);
     try {
-      writeFileSync(target, text, "utf8");
+      writeFileSync(output, text, "utf8");
     } catch (error) {
       throw new AssayError({
         code: "IO_FAILED",
-        message: `Review payload could not be written: ${target}`,
+        message: `Review payload could not be written: ${output}`,
         cause: error,
       });
     }
   }
-  io.stderr(`assay: dry run (${run.engine} engine); nothing submitted\n`);
+  if (parsed.dryRun || target === undefined) {
+    io.stderr(`assay: dry run (${run.engine} engine); nothing submitted\n`);
+    return;
+  }
+  const submission: SubmissionResult = await submitReview({
+    payload: run.payload,
+    config: config.config,
+    repository: target.repository,
+    number: target.number,
+    env: io.env,
+  });
+  if (parsed.result !== undefined) {
+    const output = path.resolve(io.cwd, parsed.result);
+    try {
+      writeFileSync(output, `${JSON.stringify(submission, null, 2)}\n`, "utf8");
+    } catch (error) {
+      throw new AssayError({
+        code: "IO_FAILED",
+        message: `Submission result could not be written: ${output}`,
+        cause: error,
+      });
+    }
+  }
+  io.stderr(
+    `assay: ${submission.created ? "submitted" : "already submitted"} review ${submission.reviewId ?? "?"} (${submission.event})\n`,
+  );
 }
 
 function validateConfig(args: readonly string[], io: CliIO): void {

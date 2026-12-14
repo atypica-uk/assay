@@ -28,6 +28,8 @@ export interface GitHubClientOptions {
 const REQUEST_TIMEOUT_MS = 60_000;
 
 export interface GitHubRequestOptions {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: unknown;
   accept?: string;
   maxBytes: number;
   /** Keep a bounded prefix instead of failing when the response is larger. */
@@ -100,9 +102,10 @@ export class GitHubClient {
   async request(path: string, options: GitHubRequestOptions): Promise<GitHubResponse> {
     const url = joinUrl(this.#baseUrl, path);
     let response: Response;
+    const method = options.method ?? "GET";
     try {
       response = await this.#fetch(url, {
-        method: "GET",
+        method,
         redirect: "manual",
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: {
@@ -110,7 +113,9 @@ export class GitHubClient {
           Authorization: `Bearer ${this.#token}`,
           "X-GitHub-Api-Version": "2022-11-28",
           "User-Agent": "assay",
+          ...(options.body === undefined ? {} : { "Content-Type": "application/json" }),
         },
+        ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
       });
     } catch (error) {
       throw new GitHubApiError({
