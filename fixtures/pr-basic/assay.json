@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "model": {
+    "provider": "test",
+    "model": "test-model"
+  },
+  "review": {
+    "criteria": ["correctness"],
+    "finders": 1,
+    "suggestions": {
+      "enabled": true
+    }
+  },
+  "paths": {
+    "workspace": "../.."
+  }
+}

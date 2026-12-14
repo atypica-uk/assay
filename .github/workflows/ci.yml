@@ -19,9 +19,14 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm run test:unit
+      - name: Golden fixture review
+        run: npm run test:fixtures
+      - name: Build
+        run: npm run build
       - name: Fixture dry run
         run: |
           set +e

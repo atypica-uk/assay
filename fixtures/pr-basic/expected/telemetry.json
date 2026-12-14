@@ -1,0 +1,75 @@
+{
+  "metrics": {
+    "verdict": "request_changes",
+    "findings": {
+      "total": 1,
+      "blocking": 1,
+      "byCriterion": {
+        "correctness": 1
+      },
+      "bySeverity": {
+        "blocker": 0,
+        "major": 1,
+        "minor": 0,
+        "nit": 0
+      }
+    },
+    "verifications": {
+      "confirmed": 1,
+      "refuted": 0,
+      "unknown": 0,
+      "unverified": 0
+    },
+    "coverage": {
+      "finders": 1,
+      "filesReviewed": 3,
+      "filesSkipped": 0,
+      "notes": 1
+    },
+    "duplicates": 0,
+    "suggestions": 1,
+    "toolCalls": {
+      "started": 4,
+      "completed": 4,
+      "failed": 0
+    },
+    "toolErrors": 0,
+    "models": {
+      "test/test-model": 4
+    },
+    "usage": {
+      "inputTokens": 400,
+      "outputTokens": 80,
+      "totalTokens": 480,
+      "costUsd": 0.004,
+      "turns": 4,
+      "attempts": 4
+    }
+  },
+  "spans": [
+    {
+      "name": "prefetch",
+      "status": "ok"
+    },
+    {
+      "name": "find",
+      "status": "ok"
+    },
+    {
+      "name": "verify",
+      "status": "ok"
+    },
+    {
+      "name": "dedupe",
+      "status": "ok"
+    },
+    {
+      "name": "suggestions",
+      "status": "ok"
+    },
+    {
+      "name": "summarize",
+      "status": "ok"
+    }
+  ]
+}

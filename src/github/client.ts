@@ -23,6 +23,8 @@ export interface GitHubClientOptions {
   baseUrl: string;
   token: string;
   fetch?: typeof fetch;
+  /** Per-request timeout; defaults to 60 seconds. */
+  timeoutMs?: number;
 }
 
 const REQUEST_TIMEOUT_MS = 60_000;
@@ -92,11 +94,13 @@ export class GitHubClient {
   readonly #baseUrl: string;
   readonly #token: string;
   readonly #fetch: typeof fetch;
+  readonly #timeoutMs: number;
 
   constructor(options: GitHubClientOptions) {
     this.#baseUrl = options.baseUrl;
     this.#token = options.token;
     this.#fetch = options.fetch ?? fetch;
+    this.#timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   }
 
   async request(path: string, options: GitHubRequestOptions): Promise<GitHubResponse> {
@@ -107,7 +111,7 @@ export class GitHubClient {
       response = await this.#fetch(url, {
         method,
         redirect: "manual",
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(this.#timeoutMs),
         headers: {
           Accept: options.accept ?? "application/vnd.github+json",
           Authorization: `Bearer ${this.#token}`,
