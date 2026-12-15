@@ -67,7 +67,7 @@ export interface TelemetryOptions {
 }
 
 const FAILURE_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
-const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/;
+const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,119}$/;
 
 function record(value: unknown): Record<string, unknown> | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
@@ -183,8 +183,24 @@ export class ReviewTelemetry {
     const id = text(model.modelID);
     if (provider === undefined || id === undefined) return undefined;
     const variant = text(model.variant);
-    const label = `${provider}/${id}${variant === undefined ? "" : `@${variant}`}`;
-    return normalizeLabel(label, this.#allowedModels, MODEL_PATTERN);
+    const base = `${provider}/${id}`;
+    const label =
+      variant === undefined || variant === "default" ? base : `${base}@${variant}`;
+    if (this.#allowedModels.size === 0) {
+      return normalizeLabel(label, undefined, MODEL_PATTERN);
+    }
+    if (this.#allowedModels.has(label)) {
+      return normalizeLabel(label, this.#allowedModels, MODEL_PATTERN);
+    }
+    if (variant === undefined || variant === "default") {
+      const matches = [...this.#allowedModels].filter((allowed) =>
+        allowed.startsWith(`${base}@`),
+      );
+      if (matches.length === 1) {
+        return normalizeLabel(matches[0], this.#allowedModels, MODEL_PATTERN);
+      }
+    }
+    return "other";
   }
 
   #addModel(raw: unknown): void {

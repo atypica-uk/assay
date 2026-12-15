@@ -15,10 +15,12 @@ finders with independent verification, dedupes findings in host code and
 produces a contract-validated payload and submits or updates the host-side
 GitHub review.
 
-> **Current security limitation:** the Foundry engine currently runs in
-> **embedded mode** in-process with the caller's workspace and environment. It
-> is not an OS or credential sandbox, and no provider/GitHub credential
-> separation is enforced until the isolated runtime lands ([#16](https://github.com/atypica-uk/assay/issues/16)).
+> **Current security limitation:** the Foundry engine runs in **embedded mode**
+> by default, in-process with the caller's workspace and environment. Embedded
+> mode is not an OS or credential sandbox. Isolated mode (`runtime.mode:
+> "isolated"`, with the Vertex provider plugin) can be enabled on a Linux host
+> with Docker/Podman; brokered tools, credential preflight and the remaining
+> isolation controls are tracked in [#16](https://github.com/atypica-uk/assay/issues/16).
 > Run embedded mode only in a trusted development environment or a
 > least-privilege CI job. See [Security model and limitations](docs/security.md)
 > and the [threat model](docs/threat-model.md).
@@ -183,10 +185,12 @@ declarative conditions and an approval gate (`requestChanges` > `comment` >
 coverage and self-authored non-approval; a policy error fails closed with
 `POLICY_INVALID` before the model runs. See [docs/policy.md](docs/policy.md).
 
-The Foundry engine currently runs in **embedded mode**: it uses the caller's
-workspace and provider environment. Treat that as a development surface until
-the isolated runtime lands ([#16](https://github.com/atypica-uk/assay/issues/16)).
-Credentials are never written to the payload or logs. See the
+The Foundry engine runs in **embedded mode** by default: it uses the caller's
+workspace and provider environment. Isolated mode can be configured with
+`runtime.mode: "isolated"` (Linux with Docker/Podman), including the Vertex
+provider plugin; the remaining isolation controls are tracked in
+[#16](https://github.com/atypica-uk/assay/issues/16). Credentials are never
+written to the payload or logs. See the
 [threat model](docs/threat-model.md) for all trust boundaries.
 
 ## GitHub prefetch

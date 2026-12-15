@@ -18,6 +18,7 @@ standard credential environment variable. Common examples:
 | `google` | `GOOGLE_GENERATIVE_AI_API_KEY` | Gemini models through the Google provider. |
 | `mistral` | `MISTRAL_API_KEY` | Mistral models. |
 | `ollama` | none required by default | Local models; the model must support tool calling and be visible to OpenCode. |
+| `google-vertex` | host ADC (`GOOGLE_APPLICATION_CREDENTIALS` or `gcloud auth application-default login`) | Vertex-hosted Claude models in the embedded runtime, e.g. `claude-sonnet-5-5`; also set `GOOGLE_CLOUD_PROJECT` and `VERTEX_LOCATION`. |
 
 Set `provider.apiKeyEnv` to the environment variable name Assay should check
 before starting Foundry. Assay checks presence only; Foundry reads the
@@ -91,27 +92,63 @@ Streamed usage and cost reporting are covered by #15.
 
 ## Vertex
 
-Vertex-hosted Anthropic models are tracked in #14. Foundry has a host-side
-Vertex provider route that mints/refreshes OAuth credentials from application
-default credentials (ADC) or workload identity federation on the host, but
-Assay does not wire that route in the current embedded engine yet.
+Vertex-hosted Anthropic models are tracked in #14. In the **embedded** runtime
+they run through OpenCode's `google-vertex` provider id, which lists Vertex
+Claude models such as `claude-sonnet-5-5`, `claude-opus-5-5` and
+`claude-fable-5-2`:
 
-When #14 lands, the intended setup is:
+```json
+{
+  "model": {
+    "provider": "google-vertex",
+    "model": "claude-sonnet-5-5",
+    "variant": "high"
+  },
+  "modelMetadata": {
+    "google-vertex": [
+      { "id": "claude-sonnet-5-5", "variants": ["default", "high"] }
+    ]
+  }
+}
+```
 
-- provider route `google-vertex-anthropic` with the regional or global Vertex
-  endpoint;
-- ADC or workload identity configured on the host (`GOOGLE_APPLICATION_CREDENTIALS`
-  or a workload identity source), with a dedicated service account holding the
-  narrowest Vertex AI role;
-- exact Vertex model ids, limits and pricing in model metadata, with effort
-  variants declared so unknown variants fail before the run;
-- **isolated mode** on a Linux host with Docker/Podman, so credentials are
-  minted on the host and never mounted into the agent;
-- a live smoke check that reports non-zero usage/cost and confirms no
-  credential file or token is visible to the agent.
+Set the project and region on the host (`GOOGLE_CLOUD_PROJECT`,
+`VERTEX_LOCATION=global`) and authenticate with application default
+credentials (ADC). `provider.apiKeyEnv` is optional for ADC. Declare
+`modelMetadata` for every explicit variant: `validate-config` and `review`
+reject unknown or undeclared variants with `CONFIG_INVALID` before any model
+call.
 
-Until then, a `google-vertex-anthropic` configuration is not a supported
-provider route. See [Troubleshooting](troubleshooting.md#model-errors) for
+`google-vertex-anthropic` is **not** a provider id in the embedded runtime. In
+isolated mode the dedicated route is provided by
+`@atypica/foundry-plugin-vertex`, which Assay wires when `runtime.mode` is
+`isolated` and `runtime.vertex` is configured:
+
+```json
+{
+  "runtime": {
+    "mode": "isolated",
+    "vertex": {
+      "project": "my-project",
+      "location": "global",
+      "providerID": "google-vertex"
+    }
+  }
+}
+```
+
+The plugin registers a route whose provider id defaults to `vertex`, uses
+host-side ADC token minting and inherits `googleVertex` catalog metadata for
+model limits, pricing and capabilities. Foundry rejects provider-route plugins
+outside isolated mode, and Assay rejects `runtime.vertex` unless
+`runtime.mode` is `isolated`. Set `providerID: "google-vertex"` if you want the
+same model reference to work in both embedded and isolated runs. The isolated
+manifest/startup check, regional endpoints, Workload Identity Federation and
+the full isolation controls remain tracked in #14 and #16.
+
+The embedded runtime shares the host environment, so ADC files and host
+OpenCode plugins are readable by the agent; the isolated credential boundary
+is tracked in #16. See [Troubleshooting](troubleshooting.md#model-errors) for
 `REVIEW_FAILED` diagnostics and [Security](security.md) for the credential
 boundary.
 

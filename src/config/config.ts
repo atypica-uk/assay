@@ -73,6 +73,35 @@ const providerSchema = z.strictObject({
   includeUsage: z.boolean().optional(),
 });
 
+const vertexSchema = z.strictObject({
+  project: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]*$/, "must be a GCP project id")
+    .optional(),
+  location: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]*$/, "must be a Vertex location")
+    .optional(),
+  providerID: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z0-9][a-z0-9._-]*$/, "must be a provider id")
+    .optional(),
+  keyFilename: z.string().min(1).max(4096).optional(),
+  canonical: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, "must be a provider id")
+    .optional(),
+});
+
+const runtimeSchema = z.strictObject({
+  mode: z.enum(["embedded", "isolated"]).default("embedded"),
+  vertex: vertexSchema.optional(),
+});
+
 /** Defaults and hard bounds for one review run. */
 export const limitsSchema = z.strictObject({
   maxFiles: z.number().int().min(1).max(5_000).default(200),
@@ -228,18 +257,29 @@ const accessSchema = z.strictObject({
 });
 
 /** The strict Assay configuration schema. */
-export const assayConfigSchema = z.strictObject({
-  version: z.literal(1),
-  model: modelSchema,
-  modelMetadata: modelMetadataSchema.optional(),
-  provider: providerSchema.optional(),
-  review: z.prefault(reviewSchema, {}),
-  limits: z.prefault(limitsSchema, {}),
-  github: z.prefault(githubSchema, {}),
-  paths: z.prefault(pathsSchema, {}),
-  access: z.prefault(accessSchema, {}),
-  submit: z.prefault(submitSchema, {}),
-});
+export const assayConfigSchema = z
+  .strictObject({
+    version: z.literal(1),
+    model: modelSchema,
+    modelMetadata: modelMetadataSchema.optional(),
+    provider: providerSchema.optional(),
+    runtime: z.prefault(runtimeSchema, {}),
+    review: z.prefault(reviewSchema, {}),
+    limits: z.prefault(limitsSchema, {}),
+    github: z.prefault(githubSchema, {}),
+    paths: z.prefault(pathsSchema, {}),
+    access: z.prefault(accessSchema, {}),
+    submit: z.prefault(submitSchema, {}),
+  })
+  .superRefine((config, context) => {
+    if (config.runtime.vertex !== undefined && config.runtime.mode !== "isolated") {
+      context.addIssue({
+        code: "custom",
+        path: ["runtime", "vertex"],
+        message: "runtime.vertex requires runtime.mode to be isolated",
+      });
+    }
+  });
 
 /** A validated Assay configuration with defaults applied. */
 export type AssayConfig = z.infer<typeof assayConfigSchema>;

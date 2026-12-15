@@ -21,6 +21,7 @@ resolved workspace and primary model.
 | `model` | yes | none | Primary model reference. |
 | `modelMetadata` | no | omitted | Declared model variants, grouped by provider id. |
 | `provider` | no | omitted | Provider route and credential environment settings. |
+| `runtime` | no | `{"mode":"embedded"}` | Execution runtime mode and the isolated Vertex provider plugin settings. |
 | `review` | no | defaults below | Review workflow, criteria, levels, policy and suggestion settings. |
 | `limits` | no | defaults below | Hard run limits and prompt/prefetch bounds. |
 | `github` | no | defaults below | GitHub API origin, token environment variable and prefetch toggles. |
@@ -57,6 +58,18 @@ Model resolution:
   fails with `CONFIG_INVALID`.
 
 See [Provider setup](providers.md) for credentials and current provider limits.
+
+## Runtime fields
+
+| Field | Required | Default | Validation and current behaviour |
+| --- | --- | --- | --- |
+| `runtime.mode` | no | `embedded` | `embedded` or `isolated`. Isolated mode runs Foundry's read-only executor and mounts the workspace read-only; Linux with Docker/Podman is required. |
+| `runtime.vertex` | no | omitted | Enables the `@atypica/foundry-plugin-vertex` provider route. Requires `runtime.mode: "isolated"`. |
+| `runtime.vertex.project` | no | `GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT` | GCP project id. |
+| `runtime.vertex.location` | no | `GOOGLE_CLOUD_LOCATION` / `GOOGLE_VERTEX_LOCATION` / `global` | Vertex region or `global`. |
+| `runtime.vertex.providerID` | no | `vertex` | Provider id used by model references; set `google-vertex` to match the embedded catalog id. |
+| `runtime.vertex.keyFilename` | no | application default credentials | Optional service-account key file resolved on the host. |
+| `runtime.vertex.canonical` | no | `googleVertex` | OpenCode catalog provider id inherited for model metadata, limits and pricing. |
 
 ## Provider fields
 

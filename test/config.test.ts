@@ -201,4 +201,34 @@ describe("config", () => {
     );
     expectCode(() => loadConfig(file, dir), "CONFIG_INVALID");
   });
+
+  it("requires isolated runtime mode for the Vertex plugin", () => {
+    const dir = temp();
+    const embedded = path.join(dir, "embedded.json");
+    write(
+      embedded,
+      JSON.stringify({
+        ...MINIMAL,
+        runtime: { vertex: { project: "test-project" } },
+      }),
+    );
+    expectCode(() => loadConfig(embedded, dir), "CONFIG_INVALID");
+
+    const isolated = path.join(dir, "isolated.json");
+    write(
+      isolated,
+      JSON.stringify({
+        ...MINIMAL,
+        runtime: {
+          mode: "isolated",
+          vertex: { project: "test-project", location: "europe-west4" },
+        },
+      }),
+    );
+    const loaded = loadConfig(isolated, dir);
+    expect(loaded.config.runtime).toEqual({
+      mode: "isolated",
+      vertex: { project: "test-project", location: "europe-west4" },
+    });
+  });
 });

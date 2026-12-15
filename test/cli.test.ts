@@ -60,6 +60,22 @@ describe("cli", () => {
     expect(run.stderr()).toBe("");
   });
 
+  it("validates model variants during validate-config", async () => {
+    root = mkdtempSync(path.join(tmpdir(), "assay-cli-variant-"));
+    const configFile = path.join(root, "assay.json");
+    writeFileSync(
+      configFile,
+      JSON.stringify({
+        version: 1,
+        model: { provider: "google-vertex", model: "claude-sonnet-5-5", variant: "bogus" },
+      }),
+    );
+    const run = capture();
+    expect(await runCli(["validate-config", "--config", configFile], run.io)).toBe(1);
+    expect(run.stderr()).toContain("[CONFIG_INVALID]");
+    expect(run.stderr()).toContain('Variant "bogus"');
+  });
+
   it("runs a fixture review as a dry run and prints the payload", async () => {
     const run = capture();
     const code = await runCli(

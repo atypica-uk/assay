@@ -149,7 +149,7 @@ export function createFoundryReviewEngine(
         throw new AssayError({
           code: "REVIEW_FAILED",
           message:
-            "provider.baseUrl is only supported by the isolated runtime, which is not wired yet; use a built-in provider",
+            "provider.baseUrl is not supported yet; use a built-in provider or the isolated Vertex route",
         });
       }
       const keyEnv = effective.provider?.apiKeyEnv;
@@ -167,6 +167,7 @@ export function createFoundryReviewEngine(
             engineOptions.telemetry === undefined
               ? []
               : [createTelemetryPlugin(engineOptions.telemetry)],
+            { workspace: engineOptions.workspace },
           ),
         ));
       try {
