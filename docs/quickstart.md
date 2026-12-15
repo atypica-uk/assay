@@ -7,8 +7,8 @@ against a repository:
 > **Current runtime limitation:** the Foundry engine runs in **embedded mode**
 > by default. Embedded mode uses the caller's workspace and process environment
 > and is not an OS or credential sandbox. Isolated mode (`runtime.mode:
-> "isolated"`) is available on Linux with Docker/Podman; remaining controls are
-> tracked in #16. Do not run the embedded engine with untrusted repository
+> "isolated"`) is available on Linux with Docker/Podman; the remaining controls
+> are tracked in #47 and #48. Do not run the embedded engine with untrusted repository
 > content in an environment that holds unrelated secrets. See
 > [Security model and limitations](security.md).
 
