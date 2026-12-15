@@ -141,18 +141,16 @@ isolated mode the dedicated route is provided by
 
 The plugin registers a route whose provider id defaults to `vertex`, supports
 regional endpoints and ADC/Workload Identity Federation via
-`google-auth-library`, mints tokens host-side and inherits `googleVertex`
+`google-auth-library`, mints tokens host-side and inherits `google-vertex`
 catalog metadata for model limits, pricing and capabilities. Foundry rejects
 provider-route plugins outside isolated mode, and Assay rejects
-`runtime.vertex` unless `runtime.mode` is `isolated`.
-
-**Current upstream limitation:** an isolated Anthropic-on-Vertex run fails
-before the first model call because the proxy `apiKey` setting is rejected by
-OpenCode's Vertex Messages package, the default `canonical` package does not
-resolve, and catalog effort variants are not inherited in isolated mode
-(atypica-uk/foundry#213). Until that is fixed, use the embedded `google-vertex`
-provider for Anthropic-on-Vertex, or track the isolated manifest/startup check
-and remaining #16 isolation controls in #14 and #16.
+`runtime.vertex` unless `runtime.mode` is `isolated`. Live isolated runs on
+Anthropic-on-Vertex (`claude-sonnet-5-5@default` with the `high` variant) and
+Gemini (`gemini-3.8-flash`) pass through the proxy with the workspace mounted
+read-only and no credentials in the agent container. Regional quota,
+Workload Identity Federation, long-run token refresh and the remaining #16
+isolation controls remain tracked in #14 and #16; other Vertex families
+(MaaS/embeddings/tuned endpoints) are tracked in Foundry FUP-26.
 
 The embedded runtime shares the host environment, so ADC files and host
 OpenCode plugins are readable by the agent; the isolated credential boundary

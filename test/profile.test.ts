@@ -136,7 +136,7 @@ describe("review profile", () => {
     const route = foundryConfig.plugins?.[0]?.providerRoutes?.[0];
     expect(route?.providerID).toBe("google-vertex");
     expect(route?.baseURL).toBe("https://europe-west4-aiplatform.googleapis.com");
-    expect(route?.canonical).toBe("googleVertex");
+    expect(route?.canonical).toBe("google-vertex");
 
     expect(buildFoundryConfig(resolveReviewProfile(config()).config).runtime).toEqual({
       mode: "embedded",
