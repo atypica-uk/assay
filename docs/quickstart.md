@@ -160,12 +160,12 @@ without persisted credentials and cancels superseded runs per PR.
    errors, usage errors and signal aborts fail the step. See
    [Action, permissions and access](action.md).
 
-**Action availability:** the reference workflow references
-`atypica-uk/assay@v0`, which is the planned release tag tracked in #22. Until
-that release is published, test the Action from a local checkout by running
-`npm ci && npm run build` in the checkout and pointing `uses:` at that action
-directory, or use the CLI commands above. Do not rely on an unpublished tag in
-production.
+**Action availability:** releases are published from `vX.Y.Z` tags and move the
+compatible major tag (`v0`). Tagged Action runs install the matching published
+`@atypica/assay` package version into `RUNNER_TEMP` with scripts disabled. Pin
+an exact tag or commit SHA for production. For a local checkout, run
+`npm ci && npm run build` and point `uses:` at that action directory, or use the
+CLI commands above. See [Release and distribution](release.md).
 
 ## Next steps
 

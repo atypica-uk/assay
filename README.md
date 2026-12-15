@@ -51,6 +51,8 @@ GitHub review.
   gates.
 - [Evaluation harness](docs/eval.md) — benchmark corpus, replay/live modes,
   quality and cost metrics, regression thresholds and baselines.
+- [Release and distribution](docs/release.md) — npm artifact, versioned Action,
+  trusted publishing/provenance and upgrade policy.
 
 ## Principles
 
@@ -389,9 +391,10 @@ The reference workflow
 shows the minimum read permissions, credential-free checkout and per-PR
 concurrency; [`docs/action.md`](docs/action.md) explains each permission, the
 access policy, fork/Dependabot handling and cancel-vs-queue concurrency.
-Release packaging, a pinned tag and the built bundle are tracked in
-[#22](https://github.com/atypica-uk/assay/issues/22); when testing the Action
-from a checkout, run `npm run build` first.
+Tagged Action releases install the matching published `@atypica/assay` version
+with lifecycle scripts disabled; local checkouts with `dist/cli.js` and
+dependencies use the checkout directly. See
+[Release and distribution](docs/release.md).
 
 ## Security model and limitations
 

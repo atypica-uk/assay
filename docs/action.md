@@ -25,9 +25,13 @@ The composite Action sets up the action's pinned Node version and invokes
 successful completion and fails the step on every other code, including
 runtime/usage errors `1`/`2` and signal aborts `130`/`143`; see
 [Exit codes and annotations](policy.md#exit-codes-and-annotations).
-This checkout includes the Action definition for development; release
-packaging and a pinned tag are tracked in #22. Run `npm run build` before
-testing the Action from a local checkout.
+Tagged releases install the matching published `@atypica/assay` package
+version into `RUNNER_TEMP` with scripts disabled; this requires npm registry
+access for the pinned package and its declared dependencies. Local development
+checkouts with `dist/cli.js` and installed dependencies use the checkout
+directly (run `npm ci && npm run build` before testing locally). Releases are
+cut from `vX.Y.Z` tags; pin an exact tag or commit SHA for production. See
+[Release and distribution](release.md).
 
 ## Permissions
 

@@ -1,0 +1,171 @@
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
+import { afterEach, describe, expect, it } from "vitest";
+
+const repoRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
+let tempRoot: string | undefined;
+
+afterEach(() => {
+  if (tempRoot !== undefined) rmSync(tempRoot, { recursive: true, force: true });
+  tempRoot = undefined;
+});
+
+function temp(): string {
+  tempRoot = mkdtempSync(path.join(tmpdir(), "assay-release-"));
+  return tempRoot;
+}
+
+describe("release packaging", () => {
+  it("keeps package, source, changelog and release check versions aligned", () => {
+    const packageJson = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+    expect(packageJson.private).not.toBe(true);
+    expect(packageJson.files).toContain("dist");
+    expect(packageJson.exports["."].import).toBe("./dist/index.js");
+
+    const pass = spawnSync(process.execPath, ["scripts/check-release.mjs"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    expect(pass.status).toBe(0);
+    expect(pass.stdout).toContain("Release check passed");
+
+    const tagPass = spawnSync(
+      process.execPath,
+      ["scripts/check-release.mjs", `v${packageJson.version}`],
+      { cwd: repoRoot, encoding: "utf8" },
+    );
+    expect(tagPass.status).toBe(0);
+
+    const mismatch = spawnSync(process.execPath, ["scripts/check-release.mjs", "v9.9.9"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    expect(mismatch.status).toBe(1);
+    expect(mismatch.stderr).toContain("does not match package version");
+  });
+
+  it("uses a local build when present and otherwise installs the pinned package", () => {
+    const root = temp();
+    const local = path.join(root, "local");
+    mkdirSync(path.join(local, "dist"), { recursive: true });
+    mkdirSync(path.join(local, "node_modules", "@atypica"), { recursive: true });
+    writeFileSync(path.join(local, "dist", "cli.js"), "");
+    const localRun = spawnSync(
+      "bash",
+      [path.join(repoRoot, "scripts", "action-install.sh"), local],
+      { cwd: repoRoot, encoding: "utf8" },
+    );
+    expect(localRun.status).toBe(0);
+    expect(localRun.stdout.trim()).toBe(path.join(local, "dist", "cli.js"));
+
+    const tagged = path.join(root, "tagged");
+    mkdirSync(tagged);
+    writeFileSync(
+      path.join(tagged, "package.json"),
+      JSON.stringify({ name: "@atypica/assay", version: "1.2.3" }),
+    );
+    const binDir = path.join(root, "bin");
+    const runnerTemp = path.join(root, "runner");
+    mkdirSync(binDir);
+    const log = path.join(root, "npm.log");
+    const fakeNpm = path.join(binDir, "npm");
+    writeFileSync(
+      fakeNpm,
+      `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${log}"\nexit 0\n`,
+    );
+    chmodSync(fakeNpm, 0o755);
+    const taggedRun = spawnSync(
+      "bash",
+      [path.join(repoRoot, "scripts", "action-install.sh"), tagged],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ""}`, RUNNER_TEMP: runnerTemp },
+      },
+    );
+    expect(taggedRun.status).toBe(0);
+    const prefix = path.join(runnerTemp, "assay-action-1.2.3");
+    expect(taggedRun.stdout.trim()).toBe(
+      path.join(prefix, "node_modules", "@atypica", "assay", "dist", "cli.js"),
+    );
+    const args = readFileSync(log, "utf8");
+    expect(args).toContain("--ignore-scripts");
+    expect(args).toContain("--prefix");
+    expect(args).toContain(prefix);
+    expect(args).toContain("@atypica/assay@1.2.3");
+  });
+
+  it("keeps the release workflow least-privilege, pinned and provenance-enabled", () => {
+    const workflowPath = path.join(repoRoot, ".github", "workflows", "release.yml");
+    const parsed = parse(readFileSync(workflowPath, "utf8")) as {
+      on: Record<string, unknown>;
+      permissions: Record<string, string>;
+      jobs: {
+        build: {
+          permissions: Record<string, string>;
+          steps: Array<{ uses?: string; run?: string; with?: Record<string, unknown> }>;
+        };
+        publish: {
+          if: string;
+          needs: string;
+          permissions: Record<string, string>;
+          steps: Array<{
+            uses?: string;
+            run?: string;
+            if?: string;
+            env?: Record<string, string>;
+            with?: Record<string, unknown>;
+          }>;
+        };
+      };
+    };
+    expect(Object.keys(parsed.on)).toEqual(expect.arrayContaining(["push", "workflow_dispatch"]));
+    expect(parsed.permissions).toEqual({ contents: "read" });
+    expect(parsed.jobs.build.permissions).toEqual({ contents: "read" });
+    expect(parsed.jobs.publish.permissions).toEqual({
+      contents: "write",
+      "id-token": "write",
+    });
+    expect(parsed.jobs.publish.needs).toBe("build");
+    expect(parsed.jobs.publish.if).toContain("github.event_name == 'push'");
+    expect(parsed.jobs.publish.if).toContain("github.ref_type == 'tag'");
+    for (const step of [...parsed.jobs.build.steps, ...parsed.jobs.publish.steps]) {
+      if (step.uses !== undefined) {
+        expect(step.uses).toMatch(/@[0-9a-f]{40}$/);
+      }
+    }
+    const checkoutSteps = [...parsed.jobs.build.steps, ...parsed.jobs.publish.steps].filter(
+      (step) => step.uses?.startsWith("actions/checkout@"),
+    );
+    for (const step of checkoutSteps) {
+      expect(step.with?.["persist-credentials"]).toBe(false);
+    }
+    const buildRuns = parsed.jobs.build.steps.map((step) => step.run ?? "").join("\n");
+    const publishRuns = parsed.jobs.publish.steps.map((step) => step.run ?? "").join("\n");
+    expect(buildRuns).toContain("npm ci");
+    expect(buildRuns).toContain("npm run check");
+    expect(buildRuns).toContain("scripts/check-release.mjs");
+    expect(buildRuns).toContain("npm run smoke:pack");
+    expect(buildRuns).toContain("sha256sum *.tgz > SHA256SUMS");
+    expect(buildRuns).not.toContain("npm publish");
+    expect(publishRuns).toContain("sha256sum -c SHA256SUMS");
+    expect(publishRuns).toContain("npm publish");
+    expect(publishRuns).toContain("--provenance");
+    expect(publishRuns).toContain("gh release create");
+    expect(publishRuns).toContain("--verify-tag");
+    expect(publishRuns).not.toContain("NPM_TOKEN");
+    expect(publishRuns).not.toContain("NODE_AUTH_TOKEN");
+  });
+
+  it("documents the release artifact, trusted publishing and upgrade policy", () => {
+    const release = readFileSync(path.join(repoRoot, "docs", "release.md"), "utf8");
+    expect(release).toContain("trusted publishing");
+    expect(release).toContain("provenance");
+    expect(release).toContain("Upgrade and deprecation policy");
+    expect(release).toContain("vX.Y.Z");
+  });
+});
