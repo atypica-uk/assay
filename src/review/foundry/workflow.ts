@@ -5,10 +5,13 @@ import {
   defineWorkflow,
   type AgentDescriptor,
   type Budget,
+  type CapabilitySet,
   type FoundryConfig,
   type FoundryPlugin,
   type ModelRef,
+  type PermissionRule,
   type RuntimeOptions,
+  type WorkflowContext,
   type WorkflowDescriptor,
 } from "@atypica/foundry";
 import { vertex } from "@atypica/foundry-plugin-vertex";
@@ -44,6 +47,54 @@ export const SUGGESTION_AGENT = "assay-suggester";
 
 const REVIEW_RETRY = { attempts: 2 } as const;
 const REVIEW_TOOLS = ["read", "glob", "grep"] as const;
+const DENY_ALL_PERMISSION: PermissionRule = { action: "*", resource: "*", effect: "deny" };
+const READ_ONLY_PERMISSIONS: readonly PermissionRule[] = [
+  DENY_ALL_PERMISSION,
+  { action: "read", resource: "*", effect: "allow" },
+  { action: "glob", resource: "*", effect: "allow" },
+  { action: "grep", resource: "*", effect: "allow" },
+];
+const NO_TOOL_PERMISSIONS: readonly PermissionRule[] = [DENY_ALL_PERMISSION];
+
+/** Explicit per-stage tool guard policy shared by agent descriptors and workflows. */
+export interface StageGuardPolicy {
+  readonly tools: readonly string[];
+  readonly permissions: readonly PermissionRule[];
+}
+
+export const STAGE_GUARDS = {
+  finder: { tools: REVIEW_TOOLS, permissions: READ_ONLY_PERMISSIONS },
+  verifier: { tools: REVIEW_TOOLS, permissions: READ_ONLY_PERMISSIONS },
+  suggester: { tools: REVIEW_TOOLS, permissions: READ_ONLY_PERMISSIONS },
+  summarizer: { tools: [], permissions: NO_TOOL_PERMISSIONS },
+} as const satisfies Record<string, StageGuardPolicy>;
+
+function stageCapabilities(
+  config: ResolvedAssayConfig,
+  tools: readonly string[],
+  ctx?: Pick<WorkflowContext, "input">,
+): CapabilitySet {
+  const directory = config.runtime.mode === "isolated" ? ctx?.input.directory : undefined;
+  return {
+    tools: [...tools],
+    ...(directory === undefined ? {} : { paths: [directory] }),
+    allowShell: false,
+  };
+}
+
+function isolatedCapabilities(
+  config: ResolvedAssayConfig,
+  tools: readonly string[],
+  workspace?: string,
+): CapabilitySet | undefined {
+  return config.runtime.mode === "isolated"
+    ? {
+        tools: [...tools],
+        ...(workspace === undefined || workspace.trim() === "" ? {} : { paths: [workspace] }),
+        allowShell: false,
+      }
+    : undefined;
+}
 
 /** The strict verdict contract a verifier step must return. */
 export const verifierVerdictSchema = z.strictObject({
@@ -114,14 +165,15 @@ function agent(input: {
   description: string;
   system: string;
   model: ModelRef;
-  tools: readonly string[];
+  guard: StageGuardPolicy;
 }): AgentDescriptor {
   return defineAgent({
     id: input.id,
     description: input.description,
     system: input.system,
     model: input.model,
-    tools: [...input.tools],
+    tools: [...input.guard.tools],
+    permissions: input.guard.permissions.map((rule) => ({ ...rule })),
   });
 }
 
@@ -133,28 +185,28 @@ export function buildAgents(_config: ResolvedAssayConfig): AgentDescriptor[] {
       description: "Independent pull-request finder",
       system: FINDER_SYSTEM,
       model: { set: FIND_MODEL_SET },
-      tools: REVIEW_TOOLS,
+      guard: STAGE_GUARDS.finder,
     }),
     agent({
       id: VERIFIER_AGENT,
       description: "Independent finding verifier",
       system: VERIFIER_SYSTEM,
       model: { set: VERIFY_MODEL_SET },
-      tools: REVIEW_TOOLS,
+      guard: STAGE_GUARDS.verifier,
     }),
     agent({
       id: SUGGESTION_AGENT,
       description: "Suggestion author and independent vetter",
       system: SUGGESTION_SYSTEM,
       model: { set: VERIFY_MODEL_SET },
-      tools: REVIEW_TOOLS,
+      guard: STAGE_GUARDS.suggester,
     }),
     agent({
       id: SUMMARIZER_AGENT,
       description: "Review summarizer",
       system: SUMMARIZER_SYSTEM,
       model: { set: SUMMARIZE_MODEL_SET },
-      tools: [],
+      guard: STAGE_GUARDS.summarizer,
     }),
   ];
 }
@@ -300,7 +352,10 @@ export function summaryBudgetFromLimits(config: ResolvedAssayConfig): Budget {
 }
 
 /** Builds the concurrent find and independent verify workflow. */
-export function buildFindWorkflow(config: ResolvedAssayConfig): WorkflowDescriptor {
+export function buildFindWorkflow(
+  config: ResolvedAssayConfig,
+  workspace?: string,
+): WorkflowDescriptor {
   const finderCount = config.review.finders;
   const finderSteps = Array.from({ length: finderCount }, (_, index) => ({
     id: `finder-${index + 1}`,
@@ -318,6 +373,12 @@ export function buildFindWorkflow(config: ResolvedAssayConfig): WorkflowDescript
         finderCount,
       ),
     budget: finderStepBudget(config),
+    ...(config.runtime.mode === "isolated"
+      ? {
+          capabilities: (ctx: Pick<WorkflowContext, "input">) =>
+            stageCapabilities(config, STAGE_GUARDS.finder.tools, ctx),
+        }
+      : {}),
     retry: REVIEW_RETRY,
     continueOnError: true,
   }));
@@ -337,6 +398,12 @@ export function buildFindWorkflow(config: ResolvedAssayConfig): WorkflowDescript
     }
     return items;
   };
+
+  const verifierCapabilities = isolatedCapabilities(
+    config,
+    STAGE_GUARDS.verifier.tools,
+    workspace,
+  );
 
   return defineWorkflow({
     id: "assay-find",
@@ -359,6 +426,9 @@ export function buildFindWorkflow(config: ResolvedAssayConfig): WorkflowDescript
                 (ctx.item as VerificationItem).draft,
                 config.review.verifyMode,
               ),
+            ...(verifierCapabilities === undefined
+              ? {}
+              : { capabilities: verifierCapabilities }),
             retry: REVIEW_RETRY,
             continueOnError: true,
           },
@@ -396,6 +466,12 @@ export function buildSuggestionWorkflow(config: ResolvedAssayConfig): WorkflowDe
                 styleContext: item.styleContext,
               });
             },
+            ...(config.runtime.mode === "isolated"
+              ? {
+                  capabilities: (ctx: Pick<WorkflowContext, "input">) =>
+                    stageCapabilities(config, STAGE_GUARDS.suggester.tools, ctx),
+                }
+              : {}),
             retry: REVIEW_RETRY,
             continueOnError: true,
           },
@@ -407,7 +483,7 @@ export function buildSuggestionWorkflow(config: ResolvedAssayConfig): WorkflowDe
 }
 
 /** Builds the follow-up summary workflow over host-deduped findings. */
-export function buildSummaryWorkflow(): WorkflowDescriptor {
+export function buildSummaryWorkflow(config: ResolvedAssayConfig): WorkflowDescriptor {
   return defineWorkflow({
     id: "assay-summary",
     inputs: ["review"],
@@ -421,6 +497,12 @@ export function buildSummaryWorkflow(): WorkflowDescriptor {
           summarizerPrompt(
             ctx.artifacts.review as Parameters<typeof summarizerPrompt>[0],
           ),
+        ...(config.runtime.mode === "isolated"
+          ? {
+              capabilities: (ctx: Pick<WorkflowContext, "input">) =>
+                stageCapabilities(config, STAGE_GUARDS.summarizer.tools, ctx),
+            }
+          : {}),
         retry: REVIEW_RETRY,
         continueOnError: true,
       },

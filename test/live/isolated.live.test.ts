@@ -18,6 +18,15 @@ const live = process.env.ASSAY_LIVE === "1";
 // macOS Docker Desktop and Podman VMs cannot provide the socket topology.
 const supported = live && process.platform === "linux";
 
+function ipcRoots(): string[] {
+  return [
+    process.env.XDG_RUNTIME_DIR,
+    process.env.TMPDIR,
+    "/var/tmp",
+    "/tmp",
+  ].filter((root): root is string => root !== undefined && root.trim() !== "");
+}
+
 /** Container names, network and IPC directories the executor would leave for an instance. */
 function isolatedResourceNames(instanceID: string): string[] {
   const names: string[] = [];
@@ -32,10 +41,7 @@ function isolatedResourceNames(instanceID: string): string[] {
     execFileSync("docker", ["network", "ls", "--format", "{{.Name}}"], { encoding: "utf8" }),
   ).filter((name) => name === `foundry-${instanceID}`);
   names.push(...networks);
-  const roots = [process.env.XDG_RUNTIME_DIR, process.env.TMPDIR, "/var/tmp", "/tmp"].filter(
-    (root): root is string => root !== undefined && root.trim() !== "",
-  );
-  for (const root of new Set(roots)) {
+  for (const root of new Set(ipcRoots())) {
     try {
       for (const entry of readdirSync(root)) {
         if (entry.startsWith(`foundry-ipc-${instanceID}-`)) names.push(path.join(root, entry));
@@ -45,6 +51,26 @@ function isolatedResourceNames(instanceID: string): string[] {
     }
   }
   return names;
+}
+
+function isolatedIpcDir(instanceID: string): string | undefined {
+  for (const root of new Set(ipcRoots())) {
+    try {
+      const entry = readdirSync(root).find((name) =>
+        name.startsWith(`foundry-ipc-${instanceID}-`),
+      );
+      if (entry !== undefined) return path.join(root, entry);
+    } catch {
+      // Missing root directories are fine.
+    }
+  }
+  return undefined;
+}
+
+function dockerInspect(container: string, format: string): string {
+  return execFileSync("docker", ["inspect", "--format", format, container], {
+    encoding: "utf8",
+  }).trim();
 }
 
 /** Stable digest of a directory tree: sorted relative paths plus file bytes. */
@@ -87,6 +113,27 @@ describe.skipIf(!supported)("live isolated review", () => {
       const before = treeDigest(workspace);
 
       let foundry: Foundry | undefined;
+      let guardError: unknown;
+      let guardSnapshot:
+        | {
+            manifest: {
+              agents: Record<
+                string,
+                {
+                  tools: { allow: string[] };
+                  permissions: Array<{ action: string; resource: string; effect: string }>;
+                }
+              >;
+            };
+            opencode: {
+              agents: Record<string, { permissions: Array<{ action: string; effect: string }> }>;
+            };
+            workspaceMount: { Destination?: string; RW?: boolean } | undefined;
+            readonlyRootfs: string;
+            networkMode: string;
+            capDrop: string[];
+          }
+        | undefined;
       const engine = createFoundryReviewEngine({
         create: async (config) => {
           foundry = await createFoundry(
@@ -99,10 +146,83 @@ describe.skipIf(!supported)("live isolated review", () => {
         await engine.review(context, profile.config, {
           workspace,
           env: process.env,
+          onEvent: (event) => {
+            const step = event as {
+              type?: string;
+              stepID?: string;
+              event?: { type?: string };
+            };
+            if (
+              step.type !== "step.event" ||
+              step.stepID !== "finder-1" ||
+              step.event?.type !== "run.started"
+            ) {
+              return;
+            }
+            if (guardSnapshot !== undefined || guardError !== undefined) return;
+            try {
+              const instanceID = foundry?.instanceID;
+              if (instanceID === undefined) throw new Error("missing isolated instance id");
+              const ipcDir = isolatedIpcDir(instanceID);
+              if (ipcDir === undefined) throw new Error("missing isolated IPC directory");
+              const manifest = JSON.parse(
+                readFileSync(path.join(ipcDir, "manifest.json"), "utf8"),
+              );
+              const opencode = JSON.parse(
+                readFileSync(path.join(ipcDir, "opencode.json"), "utf8"),
+              );
+              const agent = `foundry-${instanceID}-agent`;
+              const mounts = JSON.parse(dockerInspect(agent, "{{json .Mounts}}")) as Array<{
+                Destination?: string;
+                RW?: boolean;
+              }>;
+              guardSnapshot = {
+                manifest,
+                opencode,
+                workspaceMount: mounts.find((mount) => mount.Destination === "/workspace"),
+                readonlyRootfs: dockerInspect(agent, "{{.HostConfig.ReadonlyRootfs}}"),
+                networkMode: dockerInspect(agent, "{{.HostConfig.NetworkMode}}"),
+                capDrop: JSON.parse(dockerInspect(agent, "{{json .HostConfig.CapDrop}}")) as string[],
+              };
+            } catch (error) {
+              guardError = error;
+            }
+          },
         }),
       );
       expect(payload.pr.number).toBe(42);
       expect(payload.summary.coverage.finders).toBe(profile.config.review.finders);
+      // Guard allowlists, per-stage capability policy and container hardening
+      // are active while the isolated review is running.
+      expect(guardError).toBeUndefined();
+      expect(guardSnapshot).toBeDefined();
+      const denyAll = { action: "*", resource: "*", effect: "deny" };
+      const readAllow = ["read", "glob", "grep"].map((action) => ({
+        action,
+        resource: "*",
+        effect: "allow",
+      }));
+      for (const id of ["assay-finder", "assay-verifier", "assay-suggester"]) {
+        expect(guardSnapshot!.manifest.agents[id]?.tools.allow).toEqual([
+          "read",
+          "glob",
+          "grep",
+        ]);
+        expect(guardSnapshot!.manifest.agents[id]?.permissions).toEqual([
+          denyAll,
+          ...readAllow,
+        ]);
+        expect(guardSnapshot!.opencode.agents[id]?.permissions).toEqual([
+          denyAll,
+          ...readAllow,
+        ]);
+      }
+      expect(guardSnapshot!.manifest.agents["assay-summarizer"]?.tools.allow).toEqual([]);
+      expect(guardSnapshot!.manifest.agents["assay-summarizer"]?.permissions).toEqual([denyAll]);
+      expect(guardSnapshot!.workspaceMount?.RW).toBe(false);
+      expect(guardSnapshot!.readonlyRootfs).toBe("true");
+      expect(guardSnapshot!.networkMode).toBe("none");
+      expect(guardSnapshot!.capDrop).toContain("ALL");
       // The read-only mount must leave the checkout byte-identical.
       expect(treeDigest(workspace)).toBe(before);
 

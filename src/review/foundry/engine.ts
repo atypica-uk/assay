@@ -232,7 +232,7 @@ async function reviewWithFoundry(
   };
   const findResult = await runToResult(
     foundry,
-    buildFindWorkflow(config),
+    buildFindWorkflow(config, engineOptions.workspace),
     { ...input, artifacts: { context: contextForPrompt(context) } },
     forward,
   );
@@ -323,7 +323,7 @@ async function reviewWithFoundry(
     try {
       const summaryResult = await runToResult(
         foundry,
-        buildSummaryWorkflow(),
+        buildSummaryWorkflow(config),
         {
           ...input,
           budget: summaryBudgetFromLimits(config),
