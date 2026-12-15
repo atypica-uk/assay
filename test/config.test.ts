@@ -36,7 +36,7 @@ function expectCode(fn: () => unknown, code: AssayError["code"]): AssayError {
 
 const MINIMAL = {
   version: 1,
-  model: { provider: "anthropic", model: "claude-sonnet-4-5" },
+  model: { provider: "anthropic", model: "claude-sonnet-5-5" },
 };
 
 describe("config", () => {

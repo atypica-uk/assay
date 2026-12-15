@@ -56,7 +56,7 @@ describe("cli", () => {
     const run = capture();
     expect(await runCli(["validate-config", "--config", "assay.example.json"], run.io)).toBe(0);
     expect(run.stdout()).toContain("Configuration valid:");
-    expect(run.stdout()).toContain("anthropic/claude-sonnet-4-5");
+    expect(run.stdout()).toContain("anthropic/claude-sonnet-5-5");
     expect(run.stderr()).toBe("");
   });
 

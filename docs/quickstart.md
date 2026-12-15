@@ -130,7 +130,7 @@ without persisted credentials and cancels superseded runs per PR.
    ```json
    {
      "version": 1,
-     "model": { "provider": "anthropic", "model": "claude-sonnet-4-5" },
+     "model": { "provider": "anthropic", "model": "claude-sonnet-5-5" },
      "provider": { "apiKeyEnv": "ANTHROPIC_API_KEY" }
    }
    ```

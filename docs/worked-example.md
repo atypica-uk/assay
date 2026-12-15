@@ -23,7 +23,7 @@ node dist/cli.js validate-config --config assay.example.json
 ```
 
 Expected output starts with `Configuration valid:` and shows the resolved
-workspace and `Model: anthropic/claude-sonnet-4-5`. The config is valid without
+workspace and `Model: anthropic/claude-sonnet-5-5`. The config is valid without
 any provider key because validation does not call a model.
 
 ## 2. Produce the review payload and telemetry

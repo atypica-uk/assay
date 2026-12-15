@@ -39,6 +39,11 @@ surface needed by the review. Model ids and context/output limits are owned by
 the provider and Foundry catalog; Assay's `modelMetadata` currently declares
 variants for validation, not prices or context limits.
 
+Example model ids in this repository are pinned to currently supported models.
+When a provider retires a model, update `assay.example.json`, the examples in
+these docs, and the config/CLI test expectations in the same change so a fresh
+checkout does not hit a provider not-found error on its first call.
+
 ## Variants and model metadata
 
 Explicit variants are validated before any model call:
@@ -47,12 +52,12 @@ Explicit variants are validated before any model call:
 {
   "model": {
     "provider": "anthropic",
-    "model": "claude-sonnet-4-5",
+    "model": "claude-sonnet-5-5",
     "variant": "high"
   },
   "modelMetadata": {
     "anthropic": [
-      { "id": "claude-sonnet-4-5", "variants": ["high", "low"] }
+      { "id": "claude-sonnet-5-5", "variants": ["high", "low"] }
     ]
   }
 }
