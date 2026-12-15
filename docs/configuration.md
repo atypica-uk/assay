@@ -65,6 +65,7 @@ See [Provider setup](providers.md) for credentials and current provider limits.
 | Field | Required | Default | Validation and current behaviour |
 | --- | --- | --- | --- |
 | `runtime.mode` | no | `embedded` | `embedded` or `isolated`. Isolated mode runs Foundry's read-only executor and mounts the workspace read-only; Linux with Docker/Podman is required. |
+| `runtime.containerCommand` | no | `docker` | Container CLI executable used by isolated mode (for example `podman`). Requires `runtime.mode: "isolated"`. |
 | `runtime.vertex` | no | omitted | Enables the `@atypica/foundry-plugin-vertex` provider route. Requires `runtime.mode: "isolated"`. |
 | `runtime.vertex.project` | no | `GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT` | GCP project id. |
 | `runtime.vertex.location` | no | `GOOGLE_CLOUD_LOCATION` / `GOOGLE_VERTEX_LOCATION` / `global` | Vertex region or `global`. |

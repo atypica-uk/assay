@@ -8,11 +8,11 @@ import {
   type WorkflowResult,
 } from "@atypica/foundry";
 import { z } from "zod";
-import type { AssayConfig } from "../../config/config.js";
 import { summaryDraftSchema, type SummaryDraft } from "../../contracts/review.js";
 import type { ReviewContext } from "../../context/context.js";
 import { AssayError } from "../../errors.js";
 import { resolveCriteria } from "../criteria/index.js";
+import { assertCleanWorkspace, assertIsolatedHost } from "../preflight.js";
 import { resolveReviewProfile, type ResolvedAssayConfig } from "../profile.js";
 import { reconcileCompiled } from "../reconcile.js";
 import type { ReviewTelemetry } from "../../telemetry/collector.js";
@@ -45,7 +45,7 @@ import {
 
 export interface FoundryEngineOptions {
   /** Injectable for tests; defaults to Foundry's `createFoundry`. */
-  create?: (config: AssayConfig) => Promise<Foundry>;
+  create?: (config: ResolvedAssayConfig) => Promise<Foundry>;
   /** Skip provider credential/route checks for scripted runtimes that make no model calls. */
   skipProviderChecks?: boolean;
 }
@@ -147,6 +147,13 @@ export function createFoundryReviewEngine(
       const effective = profile.config;
       resolveCriteria(effective);
       const env = engineOptions.env ?? process.env;
+      if (effective.runtime.mode === "isolated") {
+        // Fail closed before Foundry starts: the isolated executor needs a
+        // Linux host with a container daemon, and the workspace must not
+        // carry credential files into the agent container.
+        assertIsolatedHost();
+        assertCleanWorkspace(engineOptions.workspace);
+      }
       if (options.skipProviderChecks !== true) {
         if (effective.provider?.baseUrl !== undefined) {
           throw new AssayError({

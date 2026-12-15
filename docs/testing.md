@@ -108,12 +108,16 @@ npm test -- test/live/github.live.test.ts
 `assay.example.json` and requires the matching provider credential in the
 environment. `test/live/injection.live.test.ts` runs a longer placement sweep
 and is intended for release/security checks rather than every change.
+`test/live/isolated.live.test.ts` (`#16`) additionally requires a Linux host
+with a Docker/Podman daemon and runs a fixture review in isolated mode,
+asserting the read-only workspace is left byte-identical and no executor
+resources remain after the run.
 
 The GitHub live check is read-only and uses a static token for local use. Live
-checks for Vertex (`#14`), the GitHub App installation-token source (`#12`) and
-the isolated runtime (`#16`) land with those capabilities and follow the same
-`test/live/*.live.test.ts` opt-in gating; they are tracked there and remain
-skipped in the default suite. No live test runs in CI.
+checks for the GitHub App installation-token source (`#12`) land with that
+capability and follow the same `test/live/*.live.test.ts` opt-in gating; they
+are tracked there and remain skipped in the default suite. No live test runs in
+CI.
 
 ## CI
 
