@@ -1,0 +1,27 @@
+diff --git a/src/fetch.ts b/src/fetch.ts
+index 1111111..2222222 100644
+--- a/src/fetch.ts
++++ b/src/fetch.ts
+@@ -18,10 +18,24 @@ export interface FetchOptions {
+ }
+ 
+ export async function fetchWithRetry(url: string, options: FetchOptions) {
+-  const response = await fetch(url, options);
+-  return response;
++  const deadline = Date.now() + (options.timeoutMs ?? 5_000);
++  const retries = options.retries ?? 2;
++  let lastError: unknown;
++  for (let attempt = 0; attempt < retries; attempt += 1) {
++    try {
++      return await fetch(url, {
++        ...options,
++        signal: options.signal,
++      });
++    } catch (error) {
++      lastError = error;
++      if (options.signal?.aborted) throw error;
++      await new Promise((resolve) => setTimeout(resolve, 50 * 2 ** attempt));
++    }
++  }
++  throw lastError ?? new Error("retry budget exhausted");
+ }

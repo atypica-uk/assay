@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "model": {
+    "provider": "test",
+    "model": "test-model"
+  },
+  "review": {
+    "finders": 1,
+    "suggestions": {
+      "enabled": false
+    }
+  }
+}

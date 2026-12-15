@@ -11,6 +11,7 @@ export type AssayErrorCode =
   | "REVIEW_ABORTED"
   | "SUBMISSION_UNSUPPORTED"
   | "SUBMISSION_FAILED"
+  | "EVAL_INVALID"
   | "IO_FAILED"
   | "USAGE";
 

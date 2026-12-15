@@ -1,0 +1,13 @@
+{
+  "number": 45,
+  "title": "Add a logging helper",
+  "body": "Adds a small structured logging helper used by the fetch path.",
+  "author": "logger",
+  "baseSha": "bbbbbbb1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "headSha": "ccccccc1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "baseRef": "main",
+  "headRef": "logging-helper",
+  "draft": false,
+  "labels": ["enhancement"],
+  "url": "https://github.com/example/example/pull/45"
+}

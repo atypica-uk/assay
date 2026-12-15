@@ -46,6 +46,8 @@ import {
 export interface FoundryEngineOptions {
   /** Injectable for tests; defaults to Foundry's `createFoundry`. */
   create?: (config: AssayConfig) => Promise<Foundry>;
+  /** Skip provider credential/route checks for scripted runtimes that make no model calls. */
+  skipProviderChecks?: boolean;
 }
 
 async function runToResult(
@@ -145,19 +147,21 @@ export function createFoundryReviewEngine(
       const effective = profile.config;
       resolveCriteria(effective);
       const env = engineOptions.env ?? process.env;
-      if (effective.provider?.baseUrl !== undefined) {
-        throw new AssayError({
-          code: "REVIEW_FAILED",
-          message:
-            "provider.baseUrl is not supported yet; use a built-in provider or the isolated Vertex route",
-        });
-      }
-      const keyEnv = effective.provider?.apiKeyEnv;
-      if (keyEnv !== undefined && (env[keyEnv] ?? "").trim() === "") {
-        throw new AssayError({
-          code: "REVIEW_FAILED",
-          message: `Missing provider credential: set ${keyEnv}`,
-        });
+      if (options.skipProviderChecks !== true) {
+        if (effective.provider?.baseUrl !== undefined) {
+          throw new AssayError({
+            code: "REVIEW_FAILED",
+            message:
+              "provider.baseUrl is not supported yet; use a built-in provider or the isolated Vertex route",
+          });
+        }
+        const keyEnv = effective.provider?.apiKeyEnv;
+        if (keyEnv !== undefined && (env[keyEnv] ?? "").trim() === "") {
+          throw new AssayError({
+            code: "REVIEW_FAILED",
+            message: `Missing provider credential: set ${keyEnv}`,
+          });
+        }
       }
 
       let foundry: Foundry | undefined;

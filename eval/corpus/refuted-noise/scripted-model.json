@@ -1,0 +1,54 @@
+{
+  "finder": [
+    {
+      "criterion": "security",
+      "severity": "major",
+      "title": "Secrets may be logged in plaintext",
+      "body": "The helper appears to serialize fields without redaction, risking secret leakage.",
+      "confidence": 0.6,
+      "anchor": {
+        "path": "src/logger.ts",
+        "startLine": 1,
+        "endLine": 4,
+        "side": "RIGHT"
+      },
+      "evidence": [
+        {
+          "kind": "diff",
+          "detail": "Fields are serialized into the log line.",
+          "path": "src/logger.ts",
+          "line": 2
+        }
+      ]
+    }
+  ],
+  "verifier": {
+    "verdict": "refuted",
+    "reason": "The redact helper masks token, secret, password and authorization fields before serialization.",
+    "confidence": 0.9,
+    "evidence": [
+      {
+        "kind": "code",
+        "detail": "redact() replaces sensitive values with [redacted].",
+        "path": "src/logger.ts",
+        "line": 6
+      }
+    ]
+  },
+  "summarizer": {
+    "overview": "No confirmed findings; the one reported concern was refuted by verification.",
+    "residualRisks": []
+  },
+  "usage": {
+    "inputTokens": 90,
+    "outputTokens": 15,
+    "totalTokens": 105,
+    "cost": 0.0008,
+    "turns": 1,
+    "attempts": 1,
+    "durationMs": 45,
+    "model": { "providerID": "test", "modelID": "test-model" },
+    "tools": { "read": { "started": 1, "completed": 1, "failed": 0 } },
+    "reported": true
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "title": "Duplicate finder drafts collapse to one finding",
+  "tags": ["dedupe", "true-positive"],
+  "notes": "The scripted finder emits the same draft twice; dedupe must collapse them into a single finding."
+}

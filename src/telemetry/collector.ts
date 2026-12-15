@@ -349,6 +349,11 @@ export class ReviewTelemetry {
     }
   }
 
+  /** Returns a copy of accumulated usage totals without requiring a final payload. */
+  usageSnapshot(): TelemetryUsage {
+    return { ...this.#usage };
+  }
+
   /** Produces the bounded metric and span snapshot for a final payload. */
   snapshot(payload: ReviewPayload): TelemetrySnapshot {
     const byCriterion: Record<string, number> = {};

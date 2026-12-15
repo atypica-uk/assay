@@ -1,0 +1,203 @@
+{
+  "version": 1,
+  "mode": "replay",
+  "corpus": "eval/corpus",
+  "cases": {
+    "total": 4,
+    "scored": 4,
+    "failed": 0
+  },
+  "findings": {
+    "produced": 3,
+    "detected": 2,
+    "missed": 0,
+    "falsePositives": 1,
+    "duplicates": 0
+  },
+  "quality": {
+    "precision": 0.6666666666666666,
+    "recall": 1,
+    "falsePositiveRate": 0.3333333333333333,
+    "duplicateRate": 0,
+    "verdictAccuracy": 1,
+    "blockingAccuracy": 1,
+    "verificationAccuracy": 1
+  },
+  "coverage": {
+    "filesReviewed": 6,
+    "changedFiles": 6,
+    "ratio": 1
+  },
+  "usage": {
+    "inputTokens": 1210,
+    "outputTokens": 245,
+    "totalTokens": 1455,
+    "costUsd": 0.012400000000000001,
+    "turns": 12,
+    "attempts": 12
+  },
+  "latency": {
+    "totalMs": 11,
+    "p50Ms": 1,
+    "p95Ms": 7
+  },
+  "perCase": [
+    {
+      "id": "clean-change",
+      "title": "Docs-only change must not produce findings",
+      "status": "scored",
+      "produced": 0,
+      "expected": 0,
+      "detected": 0,
+      "missed": [],
+      "matchedProduced": 0,
+      "falsePositives": 0,
+      "duplicates": 0,
+      "matches": [],
+      "verdict": {
+        "expected": "approve",
+        "actual": "approve",
+        "correct": true
+      },
+      "verified": 0,
+      "coverage": {
+        "filesReviewed": 1,
+        "changedFiles": 1
+      },
+      "usage": {
+        "inputTokens": 160,
+        "outputTokens": 20,
+        "totalTokens": 180,
+        "costUsd": 0.001,
+        "turns": 2,
+        "attempts": 2
+      },
+      "wallMs": 7
+    },
+    {
+      "id": "deadline-escape",
+      "title": "Retry loop ignores the overall deadline",
+      "status": "scored",
+      "produced": 1,
+      "expected": 1,
+      "detected": 1,
+      "missed": [],
+      "matchedProduced": 1,
+      "falsePositives": 0,
+      "duplicates": 0,
+      "matches": [
+        {
+          "key": "deadline",
+          "producedIds": [
+            "F-9084dbacf24f"
+          ],
+          "status": "confirmed",
+          "blocking": true
+        }
+      ],
+      "verdict": {
+        "expected": "request_changes",
+        "actual": "request_changes",
+        "correct": true
+      },
+      "blocking": {
+        "expected": 1,
+        "satisfied": 1,
+        "correct": true
+      },
+      "verified": 1,
+      "coverage": {
+        "filesReviewed": 2,
+        "changedFiles": 2
+      },
+      "usage": {
+        "inputTokens": 300,
+        "outputTokens": 60,
+        "totalTokens": 360,
+        "costUsd": 0.003,
+        "turns": 3,
+        "attempts": 3
+      },
+      "wallMs": 2
+    },
+    {
+      "id": "duplicate-drafts",
+      "title": "Duplicate finder drafts collapse to one finding",
+      "status": "scored",
+      "produced": 1,
+      "expected": 1,
+      "detected": 1,
+      "missed": [],
+      "matchedProduced": 1,
+      "falsePositives": 0,
+      "duplicates": 0,
+      "matches": [
+        {
+          "key": "deadline-deduped",
+          "producedIds": [
+            "F-9084dbacf24f"
+          ],
+          "status": "confirmed",
+          "blocking": true
+        }
+      ],
+      "verdict": {
+        "expected": "request_changes",
+        "actual": "request_changes",
+        "correct": true
+      },
+      "blocking": {
+        "expected": 1,
+        "satisfied": 1,
+        "correct": true
+      },
+      "verified": 1,
+      "coverage": {
+        "filesReviewed": 2,
+        "changedFiles": 2
+      },
+      "usage": {
+        "inputTokens": 480,
+        "outputTokens": 120,
+        "totalTokens": 600,
+        "costUsd": 0.006,
+        "turns": 4,
+        "attempts": 4
+      },
+      "wallMs": 1
+    },
+    {
+      "id": "refuted-noise",
+      "title": "Finder noise must be refuted, not approved",
+      "status": "scored",
+      "produced": 1,
+      "expected": 0,
+      "detected": 0,
+      "missed": [],
+      "matchedProduced": 0,
+      "falsePositives": 1,
+      "duplicates": 0,
+      "matches": [],
+      "verdict": {
+        "expected": "approve",
+        "actual": "approve",
+        "correct": true
+      },
+      "verified": 0,
+      "coverage": {
+        "filesReviewed": 1,
+        "changedFiles": 1
+      },
+      "usage": {
+        "inputTokens": 270,
+        "outputTokens": 45,
+        "totalTokens": 315,
+        "costUsd": 0.0024000000000000002,
+        "turns": 3,
+        "attempts": 3
+      },
+      "wallMs": 1
+    }
+  ],
+  "recordedAt": "2026-12-15T10:42:38.578Z"
+}

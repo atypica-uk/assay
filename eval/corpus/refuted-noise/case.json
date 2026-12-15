@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "title": "Finder noise must be refuted, not approved",
+  "tags": ["verification", "false-positive"],
+  "notes": "The scripted finder reports a bogus security issue; the verifier refutes it and the final verdict must be approve. The emitted-but-refuted finding counts as a false positive by design."
+}

@@ -1,0 +1,15 @@
+diff --git a/docs/retry.md b/docs/retry.md
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/docs/retry.md
+@@ -0,0 +1,12 @@
++# Retry helper
++
++`fetchWithRetry` accepts:
++
++- `timeoutMs`: overall deadline for the retry loop (default 5000).
++- `retries`: maximum number of attempts (default 2).
++- `signal`: caller abort signal; aborted calls stop immediately.
++
++Backoff is exponential: 50ms, 100ms, 200ms, ...
