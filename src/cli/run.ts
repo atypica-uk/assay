@@ -7,6 +7,8 @@ import { readGitHubEvent } from "../github/event.js";
 import { resolveGitHubTarget, prefetchGitHubContext } from "../github/prefetch.js";
 import { submitReview, type SubmissionResult } from "../github/submit.js";
 import { noopReviewEngine, type ReviewEngine } from "../review/engine.js";
+import { buildFoundryConfig } from "../review/foundry/workflow.js";
+import { resolveReviewProfile } from "../review/profile.js";
 import type { ReviewPayload } from "../contracts/review.js";
 import { formatAnnotations, verdictExitCode } from "../review/policy.js";
 import { runReview } from "../review/run.js";
@@ -401,6 +403,14 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
 
 function validateConfig(args: readonly string[], io: CliIO): void {
   const loaded = loadConfig(parseConfigArg(args), io.cwd);
+  const resolved = resolveReviewProfile(loaded.config);
+  try {
+    buildFoundryConfig(resolved.config, [], { workspace: loaded.workspace });
+  } catch (error) {
+    if (error instanceof AssayError) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    throw new AssayError({ code: "CONFIG_INVALID", message });
+  }
   io.stdout(
     [
       `Configuration valid: ${loaded.path}`,

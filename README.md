@@ -15,10 +15,12 @@ finders with independent verification, dedupes findings in host code and
 produces a contract-validated payload and submits or updates the host-side
 GitHub review.
 
-> **Current security limitation:** the Foundry engine currently runs in
-> **embedded mode** in-process with the caller's workspace and environment. It
-> is not an OS or credential sandbox, and no provider/GitHub credential
-> separation is enforced until the isolated runtime lands ([#16](https://github.com/atypica-uk/assay/issues/16)).
+> **Current security limitation:** the Foundry engine runs in **embedded mode**
+> by default, in-process with the caller's workspace and environment. Embedded
+> mode is not an OS or credential sandbox. Isolated mode (`runtime.mode:
+> "isolated"`, with the Vertex provider plugin) can be enabled on a Linux host
+> with Docker/Podman; brokered tools, credential preflight and the remaining
+> isolation controls are tracked in [#16](https://github.com/atypica-uk/assay/issues/16).
 > Run embedded mode only in a trusted development environment or a
 > least-privilege CI job. See [Security model and limitations](docs/security.md)
 > and the [threat model](docs/threat-model.md).
@@ -54,8 +56,9 @@ GitHub review.
   before they reach the author; malformed or missing verdicts fail closed.
 - **Credentials stay on the host.** GitHub tokens are used only by host-side
   prefetch/submission clients and never reach prompts or payloads. Provider
-  credentials are host-side configuration; the isolated credential boundary is
-  the target runtime and is not yet implemented (see the limitation above).
+  credentials are host-side configuration; isolated mode with the Vertex plugin
+  mints tokens on the host, while embedded mode shares the host environment
+  (see the limitation above).
 - **The harness owns side effects.** Gathering PR context, posting the review,
   dismissing stale reviews and resolving threads are deterministic host steps,
   not model choices.
@@ -78,10 +81,11 @@ GitHub Action / local runner
 
 The target reviewer uses Foundry workflows, agents, model policy, budgets and
 structured artifacts, an isolated read-only executor, brokered GitHub/HTTP tools
-and a provider route for the selected model backend. In the current build the
-workflow runs in Foundry's embedded runtime with `read`/`glob`/`grep` tools; the
-isolated executor and brokered tools are tracked in
-[#16](https://github.com/atypica-uk/assay/issues/16).
+and a provider route for the selected model backend. By default the workflow
+runs in Foundry's embedded runtime with `read`/`glob`/`grep` tools. Isolated
+mode (`runtime.mode: "isolated"`) is available with a read-only workspace and
+the Vertex plugin route; brokered tools and the remaining controls are tracked
+in [#16](https://github.com/atypica-uk/assay/issues/16).
 
 ## Quickstart
 
@@ -183,10 +187,12 @@ declarative conditions and an approval gate (`requestChanges` > `comment` >
 coverage and self-authored non-approval; a policy error fails closed with
 `POLICY_INVALID` before the model runs. See [docs/policy.md](docs/policy.md).
 
-The Foundry engine currently runs in **embedded mode**: it uses the caller's
-workspace and provider environment. Treat that as a development surface until
-the isolated runtime lands ([#16](https://github.com/atypica-uk/assay/issues/16)).
-Credentials are never written to the payload or logs. See the
+The Foundry engine runs in **embedded mode** by default: it uses the caller's
+workspace and provider environment. Isolated mode can be configured with
+`runtime.mode: "isolated"` (Linux with Docker/Podman), including the Vertex
+provider plugin; the remaining isolation controls are tracked in
+[#16](https://github.com/atypica-uk/assay/issues/16). Credentials are never
+written to the payload or logs. See the
 [threat model](docs/threat-model.md) for all trust boundaries.
 
 ## GitHub prefetch

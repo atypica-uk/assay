@@ -306,4 +306,74 @@ describe("review telemetry", () => {
     });
     expect(snapshot.metrics.models).toEqual({ "test/base": 1 });
   });
+
+  it("maps runtime model ids without a variant to the configured variant label", () => {
+    const settings = assayConfigSchema.parse({
+      version: 1,
+      model: { provider: "google-vertex", model: "claude-sonnet-5-5", variant: "default" },
+      modelMetadata: {
+        "google-vertex": [{ id: "claude-sonnet-5-5", variants: ["default"] }],
+      },
+      review: { level: "quick", finders: 1 },
+    });
+    const collector = createTelemetryForConfig(settings);
+    collector.observeSinkEvent({
+      scope: "run",
+      event: {
+        type: "run.completed",
+        result: { usage: { model: { providerID: "google-vertex", modelID: "claude-sonnet-5-5" } } },
+      },
+    });
+    const snapshot = collector.snapshot(payload());
+    expect(snapshot.metrics.models).toEqual({
+      "google-vertex/claude-sonnet-5-5@default": 1,
+    });
+  });
+
+  it("keeps the base model label when a runtime event reports the default variant", () => {
+    const collector = new ReviewTelemetry({
+      allowedModels: ["google-vertex/claude-sonnet-5-5"],
+    });
+    collector.observeSinkEvent({
+      scope: "run",
+      event: {
+        type: "run.completed",
+        result: {
+          usage: {
+            model: {
+              providerID: "google-vertex",
+              modelID: "claude-sonnet-5-5",
+              variant: "default",
+            },
+          },
+        },
+      },
+    });
+    expect(collector.snapshot(payload()).metrics.models).toEqual({
+      "google-vertex/claude-sonnet-5-5": 1,
+    });
+  });
+
+  it("prefers an explicit default variant over the single-variant heuristic", () => {
+    const collector = new ReviewTelemetry({
+      allowedModels: ["p/m@default", "p/m@high"],
+    });
+    collector.observeSinkEvent({
+      scope: "run",
+      event: {
+        type: "run.completed",
+        result: { usage: { model: { providerID: "p", modelID: "m", variant: "default" } } },
+      },
+    });
+    collector.observeSinkEvent({
+      scope: "run",
+      event: {
+        type: "run.completed",
+        result: { usage: { model: { providerID: "p", modelID: "m" } } },
+      },
+    });
+    expect(collector.snapshot(payload()).metrics.models).toEqual({
+      "p/m@default": 2,
+    });
+  });
 });

@@ -134,7 +134,7 @@ function defaultChains(config: AssayConfig): {
 }
 
 function validateChain(
-  stage: "find" | "verify" | "summarize",
+  stage: string,
   chain: readonly AssayModel[],
   metadata: AssayConfig["modelMetadata"],
 ): void {
@@ -200,6 +200,25 @@ export function resolveReviewProfile(
   validateChain("find", chains.find, config.modelMetadata);
   validateChain("verify", chains.verify, config.modelMetadata);
   validateChain("summarize", chains.summarize, config.modelMetadata);
+  for (const stage of ["find", "verify", "summarize"] as const) {
+    const chain = config.review.modelChains?.[stage];
+    if (chain !== undefined) validateChain(stage, chain, config.modelMetadata);
+  }
+  for (const [level, override] of Object.entries(config.review.levels ?? {})) {
+    for (const stage of ["find", "verify", "summarize"] as const) {
+      const chain = override?.models?.[stage];
+      if (chain !== undefined) {
+        validateChain(`levels.${level}.models.${stage}`, chain, config.modelMetadata);
+      }
+    }
+  }
+  for (const [stage, model] of [
+    ["model", config.model],
+    ["verifierModel", config.review.verifierModel],
+    ["summarizerModel", config.review.summarizerModel],
+  ] as const) {
+    if (model !== undefined) validateChain(stage, [model], config.modelMetadata);
+  }
 
   const resolved: ResolvedAssayConfig = {
     ...config,

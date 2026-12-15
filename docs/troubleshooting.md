@@ -74,11 +74,10 @@ normal verdicts to `0` approve, `10` comment or `20` request_changes.
   `provider.apiKeyEnv` names an environment variable that is absent or empty.
   Export it or add it to the Action job env from a secret. Never write the key
   in `assay.json`.
-- **`provider.baseUrl is only supported by the isolated runtime`** — the
-  current embedded engine rejects any custom base URL, including for
-  OpenAI-compatible backends. Remove `provider.baseUrl` and use a built-in
-  provider (for example `openrouter`) until #15/#16 land. See
-  [Provider setup](providers.md).
+- **`provider.baseUrl is not supported yet`** — the engine rejects custom base
+  URLs, including for OpenAI-compatible backends, until that route is wired
+  (#15). Remove `provider.baseUrl` and use a built-in provider (for example
+  `openrouter`) or the isolated Vertex route. See [Provider setup](providers.md).
 - **`[REVIEW_FAILED] No finder completed`** — every finder failed or returned
   invalid output; the message includes step reasons. Check the model id is
   valid for the provider, the provider is reachable with the credential, and
@@ -123,24 +122,24 @@ normal verdicts to `0` approve, `10` comment or `20` request_changes.
 
 ## Docker and isolated mode
 
-The current build runs the Foundry engine in **embedded mode** and requires no
-Docker. The isolated runtime is tracked in #16 and is not wired yet.
+The Foundry engine runs in **embedded mode** by default and requires no Docker.
+Set `runtime.mode` to `isolated` to use Foundry's isolated executor (for
+example with the `runtime.vertex` provider plugin).
 
-When isolated mode lands, host requirements will be:
+Isolated mode host requirements:
 
 - Linux host with a working Docker or Podman daemon; the runner creates a
   sibling container and communicates over container-created Unix sockets;
 - read-only checkout mount and no provider/GitHub credentials inside the agent
   container;
-- preflight refusal when the workspace contains credential files or persisted
-  git auth;
-- `--network none` for the agent with brokered tools and host-side provider
-  proxying.
+- brokered tools and host-side provider proxying;
+- credential preflight, brokered GitHub/HTTP tools and the remaining isolation
+  controls are tracked in #16.
 
 Docker Desktop and Podman VMs on macOS/Windows do not provide the socket
 topology required by Foundry isolated mode. The documented fallback is embedded
 mode on a trusted host, with the
-[security limitations](security.md#current-limitation-embedded-runtime) made
+[security limitations](security.md#current-limitation-embedded-default-and-isolated-mode) made
 explicit. Do not treat embedded mode as equivalent to isolated mode.
 
 ## When reporting a problem

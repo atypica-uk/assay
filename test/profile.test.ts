@@ -111,6 +111,59 @@ describe("review profile", () => {
     ]);
   });
 
+  it("wires the Vertex plugin and read-only workspace in isolated mode", () => {
+    const resolved = resolveReviewProfile(
+      config({
+        runtime: {
+          mode: "isolated",
+          vertex: {
+            project: "test-project",
+            location: "europe-west4",
+            providerID: "google-vertex",
+          },
+        },
+      }),
+    );
+    const foundryConfig = buildFoundryConfig(resolved.config, [], {
+      workspace: "/repo",
+    });
+    expect(foundryConfig.runtime).toEqual({
+      mode: "isolated",
+      workspace: { path: "/repo", readOnly: true },
+    });
+    expect(foundryConfig.plugins).toHaveLength(1);
+    expect(foundryConfig.plugins?.[0]?.id).toBe("atypica.vertex");
+    const route = foundryConfig.plugins?.[0]?.providerRoutes?.[0];
+    expect(route?.providerID).toBe("google-vertex");
+    expect(route?.baseURL).toBe("https://europe-west4-aiplatform.googleapis.com");
+    expect(route?.canonical).toBe("googleVertex");
+
+    expect(buildFoundryConfig(resolveReviewProfile(config()).config).runtime).toEqual({
+      mode: "embedded",
+    });
+
+    const missingWorkspace = resolveReviewProfile(
+      config({ runtime: { mode: "isolated" } }),
+    );
+    expect(() => buildFoundryConfig(missingWorkspace.config)).toThrow(
+      "Isolated runtime requires a workspace path",
+    );
+  });
+
+  it("validates variants in level overrides that are not selected", () => {
+    const settings = config({
+      model: model("test", "base"),
+      modelMetadata: { test: [{ id: "other", variants: ["high"] }] },
+      review: {
+        level: "standard",
+        levels: {
+          deep: { models: { find: [model("test", "other", "bogus")] } },
+        },
+      },
+    });
+    expect(() => resolveReviewProfile(settings)).toThrow('Unknown variant "bogus"');
+  });
+
   it("applies review level presets and narrow-only overrides", () => {
     const quick = resolveReviewProfile(config({ review: { level: "quick" } }));
     expect(quick.level).toBe("quick");

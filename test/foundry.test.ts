@@ -328,7 +328,7 @@ describe("foundry engine", () => {
     expect(payload.findings).toHaveLength(1);
   });
 
-  it("rejects custom provider base URLs until isolation lands", async () => {
+  it("rejects custom provider base URLs until a route lands", async () => {
     const engine = createFoundryReviewEngine({
       create: async () => {
         throw new Error("must not create Foundry");
@@ -341,7 +341,19 @@ describe("foundry engine", () => {
     });
     await expect(review(engine, settings)).rejects.toMatchObject({
       code: "REVIEW_FAILED",
-      message: expect.stringContaining("isolated runtime"),
+      message: expect.stringContaining("not supported yet"),
+    });
+  });
+
+  it("wraps runtime configuration failures as REVIEW_FAILED", async () => {
+    const engine = createFoundryReviewEngine({
+      create: async () => {
+        throw new Error("runtime boot failed");
+      },
+    });
+    await expect(review(engine, config(), { workspace: repoRoot, env: {} })).rejects.toMatchObject({
+      code: "REVIEW_FAILED",
+      message: expect.stringContaining("runtime boot failed"),
     });
   });
 

@@ -8,10 +8,13 @@ import {
   type FoundryConfig,
   type FoundryPlugin,
   type ModelRef,
+  type RuntimeOptions,
   type WorkflowDescriptor,
 } from "@atypica/foundry";
+import { vertex } from "@atypica/foundry-plugin-vertex";
 import { z } from "zod";
 import type { AssayModel } from "../../config/config.js";
+import { AssayError } from "../../errors.js";
 import type { ResolvedAssayConfig } from "../profile.js";
 import {
   evidenceSchema,
@@ -156,12 +159,50 @@ export function buildAgents(_config: ResolvedAssayConfig): AgentDescriptor[] {
   ];
 }
 
+export interface BuildFoundryConfigOptions {
+  /** Absolute workspace path, mounted read-only in isolated mode. */
+  workspace?: string;
+}
+
+function runtimeConfig(
+  config: ResolvedAssayConfig,
+  options: BuildFoundryConfigOptions,
+): RuntimeOptions {
+  if (config.runtime.mode !== "isolated") return { mode: "embedded" };
+  if (options.workspace === undefined || options.workspace.trim() === "") {
+    throw new AssayError({
+      code: "CONFIG_INVALID",
+      message: "Isolated runtime requires a workspace path",
+    });
+  }
+  return {
+    mode: "isolated",
+    workspace: { path: options.workspace, readOnly: true },
+  };
+}
+
+function vertexPlugin(config: ResolvedAssayConfig): FoundryPlugin[] {
+  const settings = config.runtime.vertex;
+  if (settings === undefined) return [];
+  return [
+    vertex({
+      ...(settings.project === undefined ? {} : { project: settings.project }),
+      ...(settings.location === undefined ? {} : { location: settings.location }),
+      ...(settings.providerID === undefined ? {} : { providerID: settings.providerID }),
+      ...(settings.keyFilename === undefined ? {} : { keyFilename: settings.keyFilename }),
+      ...(settings.canonical === undefined ? {} : { canonical: settings.canonical }),
+    }),
+  ];
+}
+
 /** Builds the Foundry configuration used by the review engine. */
 export function buildFoundryConfig(
   config: ResolvedAssayConfig,
   plugins: readonly FoundryPlugin[] = [],
+  options: BuildFoundryConfigOptions = {},
 ): FoundryConfig {
   const fallback = toConcrete(config.review.modelChains.find[0]!);
+  const allPlugins = [...plugins, ...vertexPlugin(config)];
   return {
     modelPolicy: defineModelPolicy({
       tiers: { fast: fallback, balanced: fallback, powerful: fallback },
@@ -173,8 +214,8 @@ export function buildFoundryConfig(
       [SUMMARIZE_MODEL_SET]: config.review.modelChains.summarize.map(toConcrete),
     }),
     agents: buildAgents(config),
-    ...(plugins.length === 0 ? {} : { plugins: [...plugins] }),
-    runtime: { mode: "embedded" },
+    ...(allPlugins.length === 0 ? {} : { plugins: allPlugins }),
+    runtime: runtimeConfig(config, options),
     validateModels: true,
   };
 }

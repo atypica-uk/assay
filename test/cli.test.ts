@@ -60,6 +60,64 @@ describe("cli", () => {
     expect(run.stderr()).toBe("");
   });
 
+  it("validates model variants during validate-config", async () => {
+    root = mkdtempSync(path.join(tmpdir(), "assay-cli-variant-"));
+    const configFile = path.join(root, "assay.json");
+    writeFileSync(
+      configFile,
+      JSON.stringify({
+        version: 1,
+        model: { provider: "google-vertex", model: "claude-sonnet-5-5", variant: "bogus" },
+      }),
+    );
+    const run = capture();
+    expect(await runCli(["validate-config", "--config", configFile], run.io)).toBe(1);
+    expect(run.stderr()).toContain("[CONFIG_INVALID]");
+    expect(run.stderr()).toContain('Variant "bogus"');
+
+    writeFileSync(
+      configFile,
+      JSON.stringify({
+        version: 1,
+        model: { provider: "test", model: "base" },
+        modelMetadata: { test: [{ id: "other", variants: ["high"] }] },
+        review: {
+          level: "standard",
+          levels: { deep: { models: { find: [{ provider: "test", model: "other", variant: "bogus" }] } } },
+        },
+      }),
+    );
+    const levelRun = capture();
+    expect(await runCli(["validate-config", "--config", configFile], levelRun.io)).toBe(1);
+    expect(levelRun.stderr()).toContain('Unknown variant "bogus"');
+  });
+
+  it("validates isolated Vertex plugin options during validate-config", async () => {
+    root = mkdtempSync(path.join(tmpdir(), "assay-cli-vertex-"));
+    const configFile = path.join(root, "assay.json");
+    writeFileSync(
+      configFile,
+      JSON.stringify({
+        version: 1,
+        model: { provider: "vertex", model: "claude-sonnet-5-5" },
+        runtime: { mode: "isolated", vertex: {} },
+      }),
+    );
+    const previousProject = process.env.GOOGLE_CLOUD_PROJECT;
+    const previousGcloud = process.env.GCLOUD_PROJECT;
+    delete process.env.GOOGLE_CLOUD_PROJECT;
+    delete process.env.GCLOUD_PROJECT;
+    try {
+      const run = capture();
+      expect(await runCli(["validate-config", "--config", configFile], run.io)).toBe(1);
+      expect(run.stderr()).toContain("[CONFIG_INVALID]");
+      expect(run.stderr()).toContain("vertex: project is required");
+    } finally {
+      if (previousProject !== undefined) process.env.GOOGLE_CLOUD_PROJECT = previousProject;
+      if (previousGcloud !== undefined) process.env.GCLOUD_PROJECT = previousGcloud;
+    }
+  });
+
   it("runs a fixture review as a dry run and prints the payload", async () => {
     const run = capture();
     const code = await runCli(

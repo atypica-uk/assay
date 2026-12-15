@@ -201,4 +201,68 @@ describe("config", () => {
     );
     expectCode(() => loadConfig(file, dir), "CONFIG_INVALID");
   });
+
+  it("requires isolated runtime mode for the Vertex plugin", () => {
+    const dir = temp();
+    const embedded = path.join(dir, "embedded.json");
+    write(
+      embedded,
+      JSON.stringify({
+        ...MINIMAL,
+        runtime: { vertex: { project: "test-project" } },
+      }),
+    );
+    expectCode(() => loadConfig(embedded, dir), "CONFIG_INVALID");
+
+    const isolated = path.join(dir, "isolated.json");
+    write(
+      isolated,
+      JSON.stringify({
+        ...MINIMAL,
+        runtime: {
+          mode: "isolated",
+          vertex: { project: "test-project", location: "europe-west4" },
+        },
+      }),
+    );
+    const loaded = loadConfig(isolated, dir);
+    expect(loaded.config.runtime).toEqual({
+      mode: "isolated",
+      vertex: { project: "test-project", location: "europe-west4" },
+    });
+  });
+
+  it("validates the Vertex key file path", () => {
+    const dir = temp();
+    const writeConfig = (name: string, keyFilename: string) => {
+      const file = path.join(dir, name);
+      write(
+        file,
+        JSON.stringify({
+          ...MINIMAL,
+          runtime: {
+            mode: "isolated",
+            vertex: { project: "test-project", keyFilename },
+          },
+        }),
+      );
+      return file;
+    };
+    expectCode(
+      () => loadConfig(writeConfig("blank.json", "   "), dir),
+      "CONFIG_INVALID",
+    );
+    expectCode(
+      () => loadConfig(writeConfig("relative.json", "key.json"), dir),
+      "CONFIG_INVALID",
+    );
+    expectCode(
+      () => loadConfig(writeConfig("inside.json", path.join(dir, "key.json")), dir),
+      "CONFIG_INVALID",
+    );
+    const outside = path.join(path.dirname(dir), `${path.basename(dir)}-key.json`);
+    expect(loadConfig(writeConfig("outside.json", outside), dir).config.runtime.vertex?.keyFilename).toBe(
+      outside,
+    );
+  });
 });
