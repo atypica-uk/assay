@@ -66,8 +66,9 @@ trust model is acceptable.
 
 Isolated mode (`runtime.mode: "isolated"`, including the `runtime.vertex`
 plugin route) is available on Linux with Docker/Podman: it provides a read-only
-workspace mount and host-side Vertex token minting. Credential-file preflight,
-brokered tools with their own allowlists and the remaining #16 controls are
+workspace mount, host-side Vertex token minting and a credential-file preflight
+that refuses a workspace containing credential files before the agent starts.
+Brokered tools with their own allowlists and the remaining #16 controls are
 still pending; see [Security](security.md).
 
 ## Egress

@@ -19,8 +19,9 @@ GitHub review.
 > by default, in-process with the caller's workspace and environment. Embedded
 > mode is not an OS or credential sandbox. Isolated mode (`runtime.mode:
 > "isolated"`, with the Vertex provider plugin) can be enabled on a Linux host
-> with Docker/Podman; brokered tools, credential preflight and the remaining
-> isolation controls are tracked in [#16](https://github.com/atypica-uk/assay/issues/16).
+> with Docker/Podman; it refuses workspaces containing credential files before
+> the agent starts. Brokered tools and the remaining isolation controls are
+> tracked in [#16](https://github.com/atypica-uk/assay/issues/16).
 > Run embedded mode only in a trusted development environment or a
 > least-privilege CI job. See [Security model and limitations](docs/security.md)
 > and the [threat model](docs/threat-model.md).

@@ -133,7 +133,9 @@ Isolated mode host requirements:
 - read-only checkout mount and no provider/GitHub credentials inside the agent
   container;
 - brokered tools and host-side provider proxying;
-- credential preflight, brokered GitHub/HTTP tools and the remaining isolation
+- credential-file preflight refuses a workspace containing credential-shaped
+  files (`.env`, `.git-credentials`, `.netrc`, Google credential JSON) before
+  the agent starts; brokered GitHub/HTTP tools and the remaining isolation
   controls are tracked in #16.
 
 Docker Desktop and Podman VMs on macOS/Windows do not provide the socket

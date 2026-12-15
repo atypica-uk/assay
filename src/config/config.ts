@@ -105,6 +105,7 @@ const vertexSchema = z.strictObject({
 
 const runtimeSchema = z.strictObject({
   mode: z.enum(["embedded", "isolated"]).default("embedded"),
+  containerCommand: z.string().min(1).max(512).optional(),
   vertex: vertexSchema.optional(),
 });
 
@@ -283,6 +284,13 @@ export const assayConfigSchema = z
         code: "custom",
         path: ["runtime", "vertex"],
         message: "runtime.vertex requires runtime.mode to be isolated",
+      });
+    }
+    if (config.runtime.containerCommand !== undefined && config.runtime.mode !== "isolated") {
+      context.addIssue({
+        code: "custom",
+        path: ["runtime", "containerCommand"],
+        message: "runtime.containerCommand requires runtime.mode to be isolated",
       });
     }
   });

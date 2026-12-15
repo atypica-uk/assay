@@ -178,6 +178,9 @@ function runtimeConfig(
   return {
     mode: "isolated",
     workspace: { path: options.workspace, readOnly: true },
+    ...(config.runtime.containerCommand === undefined
+      ? {}
+      : { containerCommand: config.runtime.containerCommand }),
   };
 }
 
