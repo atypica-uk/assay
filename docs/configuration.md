@@ -69,7 +69,7 @@ See [Provider setup](providers.md) for credentials and current provider limits.
 | `runtime.vertex.project` | no | `GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT` | GCP project id. |
 | `runtime.vertex.location` | no | `GOOGLE_CLOUD_LOCATION` / `GOOGLE_VERTEX_LOCATION` / `global` | Vertex region or `global`. |
 | `runtime.vertex.providerID` | no | `vertex` | Provider id used by model references for the isolated route. Embedded mode uses OpenCode's `google-vertex` provider id natively. |
-| `runtime.vertex.canonical` | no | `googleVertex` | OpenCode catalog provider id inherited for model metadata, limits and pricing. |
+| `runtime.vertex.canonical` | no | `google-vertex` | OpenCode catalog provider id inherited for model metadata, limits and pricing. |
 | `runtime.vertex.keyFilename` | no | application default credentials | Optional service-account key file. Must be an absolute host path outside the configured workspace; application default credentials are preferred. |
 
 ## Provider fields
