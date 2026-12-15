@@ -1,9 +1,17 @@
+import { EventEmitter } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { runMain } from "../src/cli/main.js";
 import { defaultIO, runCli, type CliIO } from "../src/cli/run.js";
+import {
+  SIGINT_EXIT_CODE,
+  SIGTERM_EXIT_CODE,
+  abortExitCode,
+  bindAbortSignals,
+} from "../src/cli/signals.js";
 import { parseReviewPayload } from "../src/contracts/review.js";
 import { VERSION } from "../src/version.js";
 
@@ -419,6 +427,112 @@ describe("cli", () => {
     expect(code).toBe(1);
     expect(run.stderr()).toContain("REVIEW_FAILED");
     expect(run.stderr()).toContain("ANTHROPIC_API_KEY");
+  });
+
+  it("binds SIGINT/SIGTERM to an abort controller, first signal wins", () => {
+    const emitter = new EventEmitter();
+    const controller = new AbortController();
+    bindAbortSignals(controller, emitter);
+    emitter.emit("SIGINT");
+    expect(controller.signal.aborted).toBe(true);
+    expect(controller.signal.reason).toBe("SIGINT");
+    emitter.emit("SIGTERM");
+    expect(controller.signal.reason).toBe("SIGINT");
+
+    const termEmitter = new EventEmitter();
+    const term = new AbortController();
+    bindAbortSignals(term, termEmitter);
+    termEmitter.emit("SIGTERM");
+    expect(term.signal.reason).toBe("SIGTERM");
+  });
+
+  it("maps aborted CLI reviews to 128 + signal exit codes", async () => {
+    for (const [reason, expected] of [
+      ["SIGINT", SIGINT_EXIT_CODE],
+      ["SIGTERM", SIGTERM_EXIT_CODE],
+      [undefined, SIGINT_EXIT_CODE],
+    ] as const) {
+      const controller = new AbortController();
+      controller.abort(reason);
+      const run = capture();
+      const code = await runCli(
+        [
+          "review",
+          "--config",
+          "assay.example.json",
+          "--fixture",
+          "fixtures/pr-basic",
+          "--dry-run",
+        ],
+        { ...run.io, signal: controller.signal },
+      );
+      expect(code).toBe(expected);
+      expect(run.stderr()).toContain("[REVIEW_ABORTED]");
+      expect(run.stdout()).toBe("");
+    }
+
+    const notAborted = new AbortController();
+    const internal = capture();
+    expect(
+      await runCli(
+        ["review", "--config", "assay.example.json", "--fixture", "fixtures/pr-basic", "--dry-run"],
+        { ...internal.io, signal: notAborted.signal },
+      ),
+    ).toBe(1);
+    expect(internal.stderr()).toContain("ANTHROPIC_API_KEY");
+    expect(abortExitCode(notAborted.signal)).toBe(1);
+    expect(abortExitCode(undefined)).toBe(1);
+  });
+
+  it("wires signals only to review commands and aborts mid-review", async () => {
+    const versionEmitter = new EventEmitter();
+    const version = capture();
+    expect(await runMain(["version"], version.io, { signals: versionEmitter })).toBe(0);
+    expect(versionEmitter.listenerCount("SIGINT")).toBe(0);
+    expect(versionEmitter.listenerCount("SIGTERM")).toBe(0);
+
+    const emitter = new EventEmitter();
+    const run = capture();
+    const pending = runMain(
+      [
+        "review",
+        "--config",
+        "assay.example.json",
+        "--fixture",
+        "fixtures/pr-basic",
+        "--engine",
+        "noop",
+        "--dry-run",
+      ],
+      run.io,
+      { signals: emitter },
+    );
+    expect(emitter.listenerCount("SIGINT")).toBe(1);
+    emitter.emit("SIGINT");
+    expect(await pending).toBe(SIGINT_EXIT_CODE);
+    expect(run.stderr()).toContain("[REVIEW_ABORTED]");
+    expect(run.stdout()).toBe("");
+
+    const postEngine = new AbortController();
+    queueMicrotask(() => postEngine.abort("SIGINT"));
+    const guarded = capture();
+    expect(
+      await runCli(
+        [
+          "review",
+          "--config",
+          "assay.example.json",
+          "--fixture",
+          "fixtures/pr-basic",
+          "--engine",
+          "noop",
+          "--dry-run",
+        ],
+        { ...guarded.io, signal: postEngine.signal },
+      ),
+    ).toBe(SIGINT_EXIT_CODE);
+    expect(guarded.stdout()).toBe("");
+    expect(guarded.stderr()).toContain("[REVIEW_ABORTED]");
   });
 
   it("rejects an unknown engine", async () => {

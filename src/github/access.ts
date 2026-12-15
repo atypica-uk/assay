@@ -21,6 +21,7 @@ export interface EvaluateAccessOptions {
   event: GitHubEventPayload;
   env?: NodeJS.ProcessEnv;
   fetch?: typeof fetch;
+  signal?: AbortSignal;
 }
 
 const REVIEW_ACTIONS = new Set([
@@ -49,6 +50,7 @@ function membershipClient(
   config: AssayConfig,
   env: NodeJS.ProcessEnv,
   fetchImpl: typeof fetch | undefined,
+  signal?: AbortSignal,
 ): GitHubClient {
   const token = env[config.github.tokenEnv];
   if (token === undefined || token.trim() === "") {
@@ -61,6 +63,7 @@ function membershipClient(
     baseUrl: config.github.apiUrl,
     token,
     ...(fetchImpl === undefined ? {} : { fetch: fetchImpl }),
+    ...(signal === undefined ? {} : { signal }),
   });
 }
 
@@ -197,7 +200,7 @@ export async function evaluateAccess(
   if (authors.includes(login.toLowerCase())) {
     matchedBy = `author:${login}`;
   } else if (policy.organizations.length > 0 || policy.teams.length > 0) {
-    const client = membershipClient(config, env, options.fetch);
+    const client = membershipClient(config, env, options.fetch, options.signal);
     for (const organization of policy.organizations) {
       if (await checkOrganization(client, organization, login)) {
         matchedBy = `organization:${organization}`;

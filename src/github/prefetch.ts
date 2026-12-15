@@ -155,6 +155,7 @@ export interface GitHubPrefetchOptions {
   number: number;
   env?: NodeJS.ProcessEnv;
   fetch?: typeof fetch;
+  signal?: AbortSignal;
 }
 
 function invalid(message: string, cause?: unknown): never {
@@ -266,6 +267,7 @@ async function optional<T>(
   try {
     return await load();
   } catch (error) {
+    if (error instanceof AssayError && error.code === "REVIEW_ABORTED") throw error;
     if (error instanceof GitHubApiError && error.status === 404) {
       degraded.push(`${label}: not found`);
     } else {
@@ -419,6 +421,7 @@ async function fetchTemplate(
       const file = await fetchFile(client, repository, candidate, ref);
       if (file !== undefined) return { ...file, path: candidate };
     } catch (error) {
+      if (error instanceof AssayError && error.code === "REVIEW_ABORTED") throw error;
       if (error instanceof GitHubApiError && error.status === 404) continue;
       const message = error instanceof Error ? error.message : String(error);
       degraded.push(`pull request template: ${message}`.slice(0, 300));
@@ -551,6 +554,7 @@ export async function prefetchGitHubContext(
     baseUrl: options.config.github.apiUrl,
     token,
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
   const repository = options.repository;
   const number = options.number;

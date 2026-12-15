@@ -16,7 +16,9 @@ import {
   compileFindings,
   type CompiledReview,
 } from "../src/review/foundry/compile.js";
+import { noopReviewEngine } from "../src/review/engine.js";
 import { createFoundryReviewEngine } from "../src/review/foundry/engine.js";
+import { runReview } from "../src/review/run.js";
 import {
   buildAgents,
   buildFoundryConfig,
@@ -461,6 +463,30 @@ describe("foundry engine", () => {
       }),
     ).rejects.toMatchObject({ code: "REVIEW_ABORTED" });
     expect(aborted.closed()).toBe(false);
+  });
+
+  it("forwards the run signal to the review engine", async () => {
+    const controller = new AbortController();
+    let seen: AbortSignal | undefined;
+    const engine = {
+      name: "spy",
+      async review(
+        ctx: typeof context,
+        cfg: ReturnType<typeof config>,
+        options: Parameters<typeof noopReviewEngine.review>[2],
+      ) {
+        seen = options.signal;
+        return noopReviewEngine.review(ctx, cfg, options);
+      },
+    };
+    const result = await runReview({
+      config: { path: "assay.json", directory: repoRoot, workspace: repoRoot, config: config() },
+      context,
+      engine,
+      signal: controller.signal,
+    });
+    expect(seen).toBe(controller.signal);
+    expect(result.payload.summary.verdict).toBe("comment");
   });
 
   it("stops a run when the signal aborts between stages", async () => {

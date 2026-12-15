@@ -1,5 +1,6 @@
 import { appendFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { abortExitCode } from "./signals.js";
 import { loadConfig, type AssayModel } from "../config/config.js";
 import { AssayError } from "../errors.js";
 import { assertAccess, evaluateAccess } from "../github/access.js";
@@ -27,6 +28,7 @@ export interface CliIO {
   stderr(text: string): void;
   cwd: string;
   env: NodeJS.ProcessEnv;
+  signal?: AbortSignal;
 }
 
 export function defaultIO(): CliIO {
@@ -63,7 +65,8 @@ Review options:
   --annotations     Print GitHub workflow annotations for the verdict and findings
   --metrics <file>  Write bounded Prometheus metrics for this run
 
-Exit codes: 0 approve, 10 comment, 20 request_changes, 1 error, 2 usage.
+Exit codes: 0 approve, 10 comment, 20 request_changes, 1 error, 2 usage,
+130 aborted by SIGINT, 143 aborted by SIGTERM.
 Eval exit codes: 0 pass, 1 threshold regression or failed cases, 2 usage.
 `;
 
@@ -274,8 +277,15 @@ function writeTelemetryOutputs(
   io.stderr(`assay: ${renderCompactSummary(snapshot)}\n`);
 }
 
+function assertReviewActive(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw new AssayError({ code: "REVIEW_ABORTED", message: "Review was aborted" });
+  }
+}
+
 async function review(args: readonly string[], io: CliIO): Promise<number> {
   const parsed = parseReviewArgs(args);
+  assertReviewActive(io.signal);
   if (!parsed.dryRun && !parsed.github) {
     throw new AssayError({
       code: "SUBMISSION_UNSUPPORTED",
@@ -307,7 +317,12 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
         cwd: io.cwd,
       });
       if (event !== undefined) {
-        const decision = await evaluateAccess({ config: config.config, event, env: io.env });
+        const decision = await evaluateAccess({
+          config: config.config,
+          event,
+          env: io.env,
+          ...(io.signal === undefined ? {} : { signal: io.signal }),
+        });
         assertAccess(decision);
       }
       target = resolveGitHubTarget({
@@ -322,6 +337,7 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
         repository: target.repository,
         number: target.number,
         env: io.env,
+        ...(io.signal === undefined ? {} : { signal: io.signal }),
       });
       telemetry.recordSpan("prefetch", prefetchStarted, "ok");
     } catch (error) {
@@ -330,6 +346,7 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
       throw error;
     }
   }
+  assertReviewActive(io.signal);
   const engine: ReviewEngine =
     parsed.engine === "noop"
       ? noopReviewEngine
@@ -343,8 +360,10 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
     cwd: io.cwd,
     engine,
     telemetry,
+    ...(io.signal === undefined ? {} : { signal: io.signal }),
     ...(parsed.model === undefined ? {} : { modelOverride: parsed.model }),
   });
+  assertReviewActive(io.signal);
   const text = `${JSON.stringify(run.payload, null, 2)}\n`;
   if (parsed.annotations) {
     for (const line of formatAnnotations(run.payload)) io.stdout(`${line}\n`);
@@ -367,6 +386,7 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
     io.stderr(`assay: dry run (${run.engine} engine); nothing submitted\n`);
     return verdictExitCode(run.payload.summary.verdict);
   }
+  assertReviewActive(io.signal);
   const submitStarted = Date.now();
   let submission: SubmissionResult;
   try {
@@ -458,6 +478,7 @@ export async function runCli(argv: readonly string[], io: CliIO = defaultIO()): 
   } catch (error) {
     if (error instanceof AssayError) {
       io.stderr(`assay: [${error.code}] ${error.message}\n`);
+      if (error.code === "REVIEW_ABORTED") return abortExitCode(io.signal);
       return error.code === "USAGE" ? 2 : 1;
     }
     const message = error instanceof Error ? error.message : String(error);

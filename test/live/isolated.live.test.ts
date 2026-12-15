@@ -121,4 +121,59 @@ describe.skipIf(!supported)("live isolated review", () => {
     },
     300_000,
   );
+
+  it(
+    "cleans up executor resources after an abort signal",
+    async () => {
+      const loaded = loadConfig("assay.example.json", repoRoot);
+      const workspace = path.join(repoRoot, "fixtures/pr-basic");
+      const isolated = {
+        ...loaded.config,
+        runtime: { ...loaded.config.runtime, mode: "isolated" as const },
+      };
+      const context = loadContext({
+        fixture: workspace,
+        limits: isolated.limits,
+        cwd: repoRoot,
+      });
+      const profile = resolveReviewProfile(isolated, context);
+      const before = treeDigest(workspace);
+      const controller = new AbortController();
+      let foundry: Foundry | undefined;
+      let aborted = false;
+      const engine = createFoundryReviewEngine({
+        create: async (config) => {
+          foundry = await createFoundry(
+            buildFoundryConfig(config, [], { workspace }),
+          );
+          return foundry;
+        },
+      });
+      await expect(
+        engine.review(context, profile.config, {
+          workspace,
+          env: process.env,
+          signal: controller.signal,
+          onEvent: (event) => {
+            const step = event as { type?: string; stepID?: string };
+            if (!aborted && step.type === "step.started" && step.stepID === "finder-1") {
+              aborted = true;
+              controller.abort();
+            }
+          },
+        }),
+      ).rejects.toMatchObject({ code: "REVIEW_ABORTED" });
+      expect(aborted).toBe(true);
+      expect(controller.signal.aborted).toBe(true);
+      expect(treeDigest(workspace)).toBe(before);
+      const instanceID = foundry?.instanceID;
+      expect(instanceID).toBeTypeOf("string");
+      expect(await isolatedResourceNames(instanceID!)).toEqual([]);
+      const removed = await removeIsolatedResources({ instanceID: instanceID! });
+      expect(removed.networks).toEqual([]);
+      expect(removed.ipcDirs).toEqual([]);
+      expect(await isolatedResourceNames(instanceID!)).toEqual([]);
+    },
+    300_000,
+  );
 });

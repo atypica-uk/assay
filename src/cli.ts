@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { defaultIO, runCli } from "./cli/run.js";
+import { runMain } from "./cli/main.js";
 
-const code = await runCli(process.argv.slice(2), defaultIO());
+const code = await runMain(process.argv.slice(2));
 process.exitCode = code;

@@ -25,6 +25,8 @@ export interface GitHubClientOptions {
   fetch?: typeof fetch;
   /** Per-request timeout; defaults to 60 seconds. */
   timeoutMs?: number;
+  /** Caller abort signal combined with the per-request timeout. */
+  signal?: AbortSignal;
 }
 
 const REQUEST_TIMEOUT_MS = 60_000;
@@ -95,23 +97,27 @@ export class GitHubClient {
   readonly #token: string;
   readonly #fetch: typeof fetch;
   readonly #timeoutMs: number;
+  readonly #signal: AbortSignal | undefined;
 
   constructor(options: GitHubClientOptions) {
     this.#baseUrl = options.baseUrl;
     this.#token = options.token;
     this.#fetch = options.fetch ?? fetch;
     this.#timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
+    this.#signal = options.signal;
   }
 
   async request(path: string, options: GitHubRequestOptions): Promise<GitHubResponse> {
     const url = joinUrl(this.#baseUrl, path);
     let response: Response;
     const method = options.method ?? "GET";
+    const timeout = AbortSignal.timeout(this.#timeoutMs);
+    const signal = this.#signal === undefined ? timeout : AbortSignal.any([timeout, this.#signal]);
     try {
       response = await this.#fetch(url, {
         method,
         redirect: "manual",
-        signal: AbortSignal.timeout(this.#timeoutMs),
+        signal,
         headers: {
           Accept: options.accept ?? "application/vnd.github+json",
           Authorization: `Bearer ${this.#token}`,
@@ -122,6 +128,9 @@ export class GitHubClient {
         ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
       });
     } catch (error) {
+      if (this.#signal?.aborted) {
+        throw new AssayError({ code: "REVIEW_ABORTED", message: "Review was aborted" });
+      }
       throw new GitHubApiError({
         message: `GitHub API GET ${url.pathname} failed: network error`,
         cause: error,
@@ -133,7 +142,19 @@ export class GitHubClient {
         status: response.status,
       });
     }
-    const body = await readBounded(response, options.maxBytes, options.truncate === true);
+    let body: { text: string; truncated: boolean };
+    try {
+      body = await readBounded(response, options.maxBytes, options.truncate === true);
+    } catch (error) {
+      if (this.#signal?.aborted) {
+        throw new AssayError({ code: "REVIEW_ABORTED", message: "Review was aborted" });
+      }
+      if (error instanceof GitHubApiError) throw error;
+      throw new GitHubApiError({
+        message: `GitHub API GET ${url.pathname} failed while reading the response`,
+        cause: error,
+      });
+    }
     if (!response.ok && !(options.allowStatuses?.includes(response.status) ?? false)) {
       const rate = response.headers.get("x-ratelimit-remaining");
       const suffix = rate === "0" ? " (rate limited)" : "";

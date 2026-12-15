@@ -54,7 +54,8 @@ This prints a normalized review payload for the fixture PR. The noop engine
 does not call a model and returns the `comment` verdict, so the command exits
 with code `10`; that is a verdict exit code, not a crash. Exit codes are `0`
 approve, `10` comment, `20` request_changes, `1` runtime/policy/submission
-failure and `2` usage error.
+failure, `2` usage error, `130` aborted by `SIGINT` and `143` aborted by
+`SIGTERM`.
 
 Add workflow annotations, bounded metrics and a job summary:
 
@@ -154,8 +155,9 @@ without persisted credentials and cancels superseded runs per PR.
    ```
 
    The Action still treats verdict exit codes `10` and `20` as successful step
-   completion and surfaces the review/verdict through annotations; runtime and
-   usage errors fail the step. See [Action, permissions and access](action.md).
+   completion and surfaces the review/verdict through annotations; runtime
+   errors, usage errors and signal aborts fail the step. See
+   [Action, permissions and access](action.md).
 
 **Action availability:** the reference workflow references
 `atypica-uk/assay@v0`, which is the planned release tag tracked in #22. Until
