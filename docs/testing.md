@@ -8,7 +8,7 @@ are opt-in and skipped unless their explicit environment flag is set.
 
 | Layer | What it covers | Location |
 | --- | --- | --- |
-| Unit | Config, contracts, policy, contexts, anchors, criteria, profiles, reconciliation, suggestions, telemetry, prompt escaping and GitHub access/submission planning | `test/*.test.ts` |
+| Unit | Config, contracts, policy, contexts, anchors, criteria, profiles, reconciliation, suggestions, telemetry, prompt escaping, broker plugin policy/audit wiring, Foundry plugin passthrough and GitHub access/submission planning | `test/*.test.ts` |
 | Scripted workflow | Full find → verify → dedupe → suggestions → summarize review with a scripted Foundry runtime and stubbed model responses | `test/foundry.test.ts`, `test/golden.test.ts` |
 | Stubbed GitHub API | Host prefetch and submission through an injected `fetch` with fixed routes; covers pagination/limits, partial failures, rate limits, timeouts, redirects, idempotent submission and permission failures | `test/github.test.ts`, `test/security.test.ts`, `test/submit.test.ts`, `test/access.test.ts` |
 | CLI and Action | Flag validation, exit codes, signal aborts, annotations, output/metrics/job summary files, bounded process exit with lingering handles, access gate ordering, network-free Action metadata and reference workflow | `test/cli.test.ts`, `test/cli-exit.test.ts`, `test/action.test.ts` |

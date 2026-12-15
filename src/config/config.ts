@@ -211,6 +211,68 @@ const githubSchema = z.strictObject({
   prefetch: z.prefault(prefetchSchema, {}),
 });
 
+const brokeredRepositorySchema = z
+  .string()
+  .min(3)
+  .max(140)
+  .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, "must be owner/name")
+  .refine((value) => {
+    const [owner, repo] = value.split("/");
+    return (
+      owner !== undefined &&
+      repo !== undefined &&
+      owner !== "." &&
+      owner !== ".." &&
+      repo !== "." &&
+      repo !== ".."
+    );
+  }, "must be owner/name");
+
+const brokeredHostnameSchema = z
+  .string()
+  .min(1)
+  .max(253)
+  .regex(
+    /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/,
+    "must be a lowercase exact hostname without a scheme, port, path or wildcard",
+  )
+  .refine((value) => !value.includes(".."), "must not contain consecutive dots");
+
+const githubBrokeredStageSchema = z.strictObject({
+  repositories: z.array(brokeredRepositorySchema).max(50).default([]),
+});
+
+const githubBrokeredSchema = z.strictObject({
+  stages: z.prefault(
+    z.strictObject({
+      find: githubBrokeredStageSchema.optional(),
+      verify: githubBrokeredStageSchema.optional(),
+      suggest: githubBrokeredStageSchema.optional(),
+    }),
+    {},
+  ),
+});
+
+const httpGetBrokeredStageSchema = z.strictObject({
+  hosts: z.array(brokeredHostnameSchema).min(1).max(50),
+});
+
+const httpGetBrokeredSchema = z.strictObject({
+  stages: z.prefault(
+    z.strictObject({
+      find: httpGetBrokeredStageSchema.optional(),
+      verify: httpGetBrokeredStageSchema.optional(),
+      suggest: httpGetBrokeredStageSchema.optional(),
+    }),
+    {},
+  ),
+});
+
+const brokeredToolsSchema = z.strictObject({
+  github: z.prefault(githubBrokeredSchema, {}),
+  httpGet: z.prefault(httpGetBrokeredSchema, {}),
+});
+
 const submitSchema = z.strictObject({
   inlineComments: z.boolean().default(true),
   resolveThreads: z.boolean().default(true),
@@ -274,6 +336,7 @@ export const assayConfigSchema = z
     review: z.prefault(reviewSchema, {}),
     limits: z.prefault(limitsSchema, {}),
     github: z.prefault(githubSchema, {}),
+    brokeredTools: z.prefault(brokeredToolsSchema, {}),
     paths: z.prefault(pathsSchema, {}),
     access: z.prefault(accessSchema, {}),
     submit: z.prefault(submitSchema, {}),
@@ -291,6 +354,26 @@ export const assayConfigSchema = z
         code: "custom",
         path: ["runtime", "containerCommand"],
         message: "runtime.containerCommand requires runtime.mode to be isolated",
+      });
+    }
+    const githubStages = Object.values(config.brokeredTools.github.stages).filter(
+      (stage) => stage !== undefined,
+    );
+    const httpStages = Object.values(config.brokeredTools.httpGet.stages).filter(
+      (stage) => stage !== undefined,
+    );
+    if ((githubStages.length > 0 || httpStages.length > 0) && config.runtime.mode !== "isolated") {
+      context.addIssue({
+        code: "custom",
+        path: ["brokeredTools"],
+        message: "brokeredTools require runtime.mode to be isolated",
+      });
+    }
+    if (githubStages.length > 0 && config.github.apiUrl !== "https://api.github.com") {
+      context.addIssue({
+        code: "custom",
+        path: ["brokeredTools", "github"],
+        message: "brokeredTools.github requires github.apiUrl to be https://api.github.com",
       });
     }
   });

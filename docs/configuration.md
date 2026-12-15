@@ -26,6 +26,7 @@ resolved workspace and primary model.
 | `review` | no | defaults below | Review workflow, criteria, levels, policy and suggestion settings. |
 | `limits` | no | defaults below | Hard run limits and prompt/prefetch bounds. |
 | `github` | no | defaults below | GitHub API origin, token environment variable and prefetch toggles. |
+| `brokeredTools` | no | disabled | Optional isolated-mode `github_api` and `http_get` host-brokered tools with per-stage repository/host scopes. |
 | `paths` | no | defaults below | Workspace path resolution. |
 | `access` | no | defaults below | Who may trigger a review. |
 | `submit` | no | defaults below | Host-side submission and reconciliation behaviour. |
@@ -232,6 +233,62 @@ the next budget event. See [troubleshooting](troubleshooting.md) for
 Optional prefetch failures are recorded in `context.degraded`; required PR
 metadata, changed files and diff failures stop the run before model calls.
 
+## Brokered tool fields
+
+Brokered tools are optional, isolated-mode only, and loaded lazily from the
+first-party Foundry plugins. A stage is enabled by its presence under `stages`;
+omit a stage to keep it off. Enabling either plugin requires
+`runtime.mode: "isolated"`, and `brokeredTools.github` requires the plugin's
+fixed `https://api.github.com` origin.
+
+Example:
+
+```json
+{
+  "runtime": { "mode": "isolated" },
+  "github": { "tokenEnv": "GITHUB_TOKEN" },
+  "brokeredTools": {
+    "github": {
+      "stages": {
+        "find": { "repositories": ["acme/app"] },
+        "verify": { "repositories": ["acme/app"] },
+        "suggest": {}
+      }
+    },
+    "httpGet": {
+      "stages": {
+        "find": { "hosts": ["docs.example.com"] },
+        "verify": { "hosts": ["schema.org"] }
+      }
+    }
+  }
+}
+```
+
+| Field | Required | Default | Validation and behaviour |
+| --- | --- | --- | --- |
+| `brokeredTools.github.stages.find.repositories[]` | no | `[]` | When the `find` stage object is present, finders receive `github_api`. Empty `repositories` allows the plugin's fixed read path allowlist across the token's accessible repositories; a non-empty list of `owner/name` entries restricts non-repository paths and other repositories. Writes stay disabled. |
+| `brokeredTools.github.stages.verify.repositories[]` | no | `[]` | Same scope for verifiers (`verify` stage). |
+| `brokeredTools.github.stages.suggest.repositories[]` | no | `[]` | Same scope for suggestion author/vetter runs (`suggest` stage). |
+| `brokeredTools.httpGet.stages.find.hosts[]` | required when stage present | none | When the `find` stage object is present, finders receive `http_get`. Exact lowercase hostnames (no scheme, port, path or wildcard); the plugin enforces SSRF guards and bounds, and Assay refuses redirects (maxRedirects 0). |
+| `brokeredTools.httpGet.stages.verify.hosts[]` | required when stage present | none | Same exact host allowlist for verifiers (`verify` stage). |
+| `brokeredTools.httpGet.stages.suggest.hosts[]` | required when stage present | none | Same exact host allowlist for suggestion author/vetter runs (`suggest` stage). |
+
+The GitHub tool uses the host-side GitHub-shaped token from
+`github.tokenEnv`; a missing or non-GitHub token fails before Foundry starts.
+`http_get` redirects are refused (`maxRedirects: 0`). Tool calls are
+policy-checked per stage and recorded in the bounded `telemetry.toolAudits`
+snapshot (method, path/URL without query or fragment/host, status, duration,
+bytes, stage/run/call ids, policy decision and short error label; never tokens
+or request/response bodies). Summarizers never receive brokered tools. Embedded
+mode rejects `brokeredTools` configuration. `assay.json` is trusted repository
+configuration: untrusted PRs should not control its brokered-tool or token-env
+settings without branch/environment protections.
+
+The GitHub and HTTP plugins are separate Foundry packages; Assay also exposes
+them directly through [`docs/observability.md`](observability.md#adding-foundry-plugins)
+when a library caller wants to compose additional Foundry plugins.
+
 ## Paths and Access
 
 | Field | Required | Default | Validation and behaviour |
@@ -289,6 +346,7 @@ and review tooling (`<level>` is `quick`, `standard` or `deep`; `<stage>` is
 `find`, `verify` or `summarize`; `<provider>` is a provider id):
 
 - **access:** `access.allowedAssociations[]`, `access.authors[]`, `access.dependabot`, `access.forkPullRequests`, `access.organizations[]`, `access.privateRepositories`, `access.publicRepositories`, `access.teams[]`
+- **brokeredTools:** `brokeredTools.github.stages.find.repositories[]`, `brokeredTools.github.stages.suggest.repositories[]`, `brokeredTools.github.stages.verify.repositories[]`, `brokeredTools.httpGet.stages.find.hosts[]`, `brokeredTools.httpGet.stages.suggest.hosts[]`, `brokeredTools.httpGet.stages.verify.hosts[]`
 - **github:** `github.apiUrl`, `github.graphqlUrl`, `github.prefetch.linkedIssues`, `github.prefetch.priorThreads`, `github.prefetch.template`, `github.tokenEnv`
 - **limits:** `limits.maxCostUsd`, `limits.maxDiffBytes`, `limits.maxFiles`, `limits.maxTokens`, `limits.maxTurns`, `limits.timeoutMs`
 - **model:** `model.model`, `model.provider`, `model.variant`

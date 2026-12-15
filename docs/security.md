@@ -35,8 +35,12 @@ credential-shaped files (`.env`, `.git-credentials`, `.netrc`, Google
 credential JSON) before the agent starts. Every agent descriptor declares an
 explicit deny-all permission list plus read/glob/grep allows (or deny-all only
 for the summarizer), and isolated workflow steps carry per-stage capability
-sets (`tools`, workspace path root, `allowShell: false`). Brokered GitHub/HTTP
-tools are tracked in #48.
+sets (`tools`, workspace path root, `allowShell: false`). Optional isolated-only
+brokered tools use the first-party Foundry plugins: `github_api` keeps the
+GitHub token host-side and allows reads under per-stage repository scope (writes
+disabled), while `http_get` enforces an exact per-stage host allowlist,
+SSRF guards, redirect refusal and bounded text responses. Both are
+policy-checked per stage and audited in the telemetry snapshot.
 
 ## Trust boundaries
 
@@ -62,22 +66,26 @@ tools are tracked in #48.
    and finding markers are deterministic and sanitized from untrusted text;
    retries are idempotent. Missing write permission fails with
    `PERMISSION_DENIED`.
-5. **Repository and tools → host.** The current agent tool surface is:
+5. **Repository and tools → host.** The agent tool surface is:
 
    | Agent | Tools |
    | --- | --- |
    | finder, verifier, suggestion author/vetter | `read`, `glob`, `grep` |
+   | finder/verifier/suggester when enabled in `brokeredTools` | plus `github_api` and/or `http_get` (isolated mode only) |
    | summarizer | none |
 
-   There is no shell, write, edit, `git_*`, GitHub API or HTTP tool exposed to
-   the model in the current build. Assay does not execute pull-request code,
-   tests or commands. Embedded file tools are not OS-sandboxed (see the
+   There is no shell, write, edit, `git_*` or submission tool exposed to the
+   model; brokered `github_api` writes are disabled and both plugins run
+   host-side with explicit per-stage policy. Assay does not execute pull-request
+   code, tests or commands. Embedded file tools are not OS-sandboxed (see the
    limitation above).
 6. **Host network egress.** Host GitHub calls use the configured origin and
    refuse redirects. The embedded Foundry runtime contacts the selected model
-   provider with the host-side provider credential. No HTTP egress tool is
-   exposed to the agent yet. When brokered HTTP egress is added, allowlist
-   matching must cover normalized/decoded URLs and redirect refusal (#48).
+   provider with the host-side provider credential. Optional isolated-mode
+   `github_api` uses the host-held token and fixed `api.github.com` path
+   allowlist; `http_get` uses exact per-stage host allowlists, normalized URL
+   checks, redirect refusal and SSRF guards. Both are trusted first-party
+   plugins compiled into the host process.
 7. **Supply chain.** Node is pinned, npm dependencies are locked, third-party
    Actions are pinned by SHA, and deterministic CI needs no tokens, network or
    Docker. Releases publish the built npm package with OIDC provenance through
@@ -119,6 +127,12 @@ only with labels, `issues: write` for submission.
 - Restrict organization/team membership access with least privilege; a missing
   permission fails closed with `PERMISSION_DENIED`.
 - Never commit `.env` files or credential files into the workspace Assay reads.
+- Treat `assay.json` as trusted repository configuration: it controls access
+  policy, GitHub origin/token environment names, provider environment names
+  and brokered tool scopes. A pull request that can change it can change review
+  behavior and egress. For untrusted PRs, protect the config path with
+  CODEOWNERS/branch rules or review from a trusted base-branch config; Assay
+  does not load arbitrary plugin packages named in `assay.json`.
 
 ## Limitations not hidden in implementation details
 
@@ -128,8 +142,10 @@ only with labels, `issues: write` for submission.
   models degrade or fail closed as documented, not into approval.
 - Embedded mode has no OS sandbox, no network namespace isolation and no
   credential separation; treat it as a development surface. Isolated mode adds
-  the read-only workspace, host-side Vertex token boundary and the
-  credential-file preflight, while brokered tools remain tracked in #48.
+  the read-only workspace, host-side Vertex token boundary, credential-file
+  preflight, explicit per-stage guard policies and optional audited brokered
+  tools. Caller-supplied Foundry plugins execute trusted host code; review and
+  pin them like any host dependency.
 - A single in-flight model turn can overshoot a budget before the next event.
 - Model-provider availability, pricing and rate limits are outside Assay's
   control; usage/cost can be zero when a provider does not report it.

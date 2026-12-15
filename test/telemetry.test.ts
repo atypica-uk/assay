@@ -376,4 +376,72 @@ describe("review telemetry", () => {
       "p/m@default": 2,
     });
   });
+
+  it("records bounded brokered tool audit entries with attribution", () => {
+    const collector = new ReviewTelemetry();
+    collector.recordToolAudit({
+      tool: "github_api",
+      runID: "run-1",
+      sessionID: "ses-1",
+      agentID: "assay-finder",
+      callID: "call-1",
+      method: "GET",
+      path: "/repos/acme/app/pulls/1",
+      status: 200,
+      durationMs: 12.8,
+      requestBytes: 0,
+      responseBytes: 42,
+      policy: "allow",
+      error: undefined,
+      url: "x".repeat(5_000),
+    });
+    collector.recordToolAudit({
+      tool: "http_get",
+      runID: "run-1",
+      sessionID: "ses-1",
+      agentID: "assay-verifier",
+      callID: "call-2",
+      method: "GET",
+      host: "docs.example.com",
+      durationMs: 5,
+      authorized: false,
+      policy: "deny",
+      error: "policy denied",
+      redirects: 1,
+    });
+    collector.recordToolAudit({
+      tool: "",
+      runID: "run-1",
+      sessionID: "ses-1",
+      agentID: "agent",
+      callID: "call",
+      method: "GET",
+      durationMs: 1,
+    });
+    const audits = collector.snapshot(payload()).toolAudits;
+    expect(audits).toEqual([
+      expect.objectContaining({
+        tool: "github_api",
+        runID: "run-1",
+        agentID: "assay-finder",
+        callID: "call-1",
+        method: "GET",
+        path: "/repos/acme/app/pulls/1",
+        status: 200,
+        responseBytes: 42,
+        policy: "allow",
+      }),
+      expect.objectContaining({
+        tool: "http_get",
+        agentID: "assay-verifier",
+        host: "docs.example.com",
+        authorized: false,
+        policy: "deny",
+        error: "policy denied",
+        redirects: 1,
+      }),
+    ]);
+    expect(audits?.[0]?.url?.length).toBe(2_048);
+    expect(audits?.[1]).not.toHaveProperty("status");
+  });
 });

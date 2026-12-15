@@ -18,6 +18,45 @@ used for annotations, the job summary and submission.
 - **Final payload.** Findings, verification statuses, coverage, blocking set,
   suggestions and reconciliation duplicates are derived from the final
   policy-applied payload.
+- **Brokered tool audits.** Optional `github_api`/`http_get` plugin audit
+  entries are normalized into a bounded `toolAudits` snapshot list (up to 500
+  entries): tool name, run/session/agent/call ids, method, path or URL/host,
+  status, duration, byte counts, operation/policy decision and a short error
+  label. Tokens, request/response bodies and URL query/fragment values are
+  never included.
+
+## Adding Foundry plugins
+
+`createFoundryReviewEngine({ plugins: [...] })` accepts any `FoundryPlugin` and
+appends it to Assay's built-in telemetry and configured Vertex/plugin list.
+Plugin ids must be unique across all built-ins and caller plugins; collisions
+fail with `CONFIG_INVALID` before Foundry starts. This is the extension point for
+observability exporters and other host-side plugins, for example:
+
+```ts
+import { otel } from "@atypica/foundry-plugin-opentelemetry";
+import { createFoundryReviewEngine } from "@atypica/assay";
+
+const engine = createFoundryReviewEngine({
+  plugins: [otel({ endpoint: "http://collector:4318" })],
+});
+```
+
+Caller-supplied plugins execute trusted host code in every runtime mode; treat
+adding one as adding a dependency. Brokered-tool plugins remain isolated-only
+and are configured separately through `brokeredTools` (see
+[Configuration](configuration.md#brokered-tool-fields)).
+
+Assay intentionally does not resolve arbitrary plugin package names from
+`assay.json`. `assay.json` is trusted repository configuration for the declared
+schema fields (see [threat model T11](threat-model.md) and
+[Security](security.md)); because the GitHub Action checks out the PR head,
+protect that path with CODEOWNERS/branch rules or load config from a trusted
+base ref for untrusted PRs. Resolving arbitrary package names from config would
+additionally execute arbitrary host code; use `FoundryEngineOptions.plugins`
+from trusted host code or the typed first-party `brokeredTools` configuration.
+Declarative arbitrary package references are therefore not adopted for #57
+phase 2.
 
 ## Spans
 
