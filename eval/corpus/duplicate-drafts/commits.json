@@ -1,0 +1,14 @@
+[
+  {
+    "sha": "cccccccccccccccccccccccccccccccccccccccc",
+    "message": "Add bounded retry loop",
+    "author": "octocat",
+    "date": "2026-12-01T10:00:00.000Z"
+  },
+  {
+    "sha": "dddddddddddddddddddddddddddddddddddddddd",
+    "message": "Cover cancelled retries",
+    "author": "octocat",
+    "date": "2026-12-01T11:00:00.000Z"
+  }
+]

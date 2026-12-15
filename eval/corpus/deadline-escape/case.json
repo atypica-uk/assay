@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "title": "Retry loop ignores the overall deadline",
+  "tags": ["true-positive", "verdict", "blocking"],
+  "notes": "The finder reports a real correctness issue and the verifier confirms it; the review must request changes."
+}

@@ -47,6 +47,8 @@ GitHub review.
 - [Observability](docs/observability.md) and
   [testing strategy](docs/testing.md) — telemetry metrics/spans and test/live
   gates.
+- [Evaluation harness](docs/eval.md) — benchmark corpus, replay/live modes,
+  quality and cost metrics, regression thresholds and baselines.
 
 ## Principles
 
@@ -426,6 +428,7 @@ checks the expected payload, telemetry and normalized event trace:
 npm run test:unit
 npm run test:fixtures
 npm run fixtures:update   # regenerate expected fixture output after review
+npm run eval              # replay the benchmark corpus; gates on thresholds/baseline
 ```
 
 Live-model and real-GitHub checks are explicitly gated and documented in

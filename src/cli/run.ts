@@ -42,6 +42,8 @@ const HELP = `Assay — agentic pull-request review
 
 Usage:
   assay review --config <file> [--github [--repo <owner/name>] [--pr <number>] | --fixture <dir> | --event <file>] [--dry-run] [--engine foundry|noop] [--output <file>]
+  assay eval run [--corpus <dir>] [--mode replay|live] [--filter <ids>] [--thresholds <file>] [--baseline <file>]
+  assay eval compare [--corpus <dir>] [--config-a <file>] [--config-b <file>]
   assay validate-config [--config <file>]
   assay version
   assay help
@@ -62,6 +64,7 @@ Review options:
   --metrics <file>  Write bounded Prometheus metrics for this run
 
 Exit codes: 0 approve, 10 comment, 20 request_changes, 1 error, 2 usage.
+Eval exit codes: 0 pass, 1 threshold regression or failed cases, 2 usage.
 `;
 
 type EngineName = "foundry" | "noop";
@@ -439,6 +442,10 @@ export async function runCli(argv: readonly string[], io: CliIO = defaultIO()): 
     }
     if (command === "review") {
       return await review(args, io);
+    }
+    if (command === "eval") {
+      const { evalCommand } = await import("./eval.js");
+      return await evalCommand(args, io);
     }
     if (command === "validate-config") {
       validateConfig(args, io);

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "title": "Docs-only change must not produce findings",
+  "tags": ["false-positive", "clean"],
+  "notes": "Control case: a clean change must be approved with zero findings; any produced finding is a false positive."
+}

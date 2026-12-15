@@ -1,0 +1,15 @@
+{
+  "number": 44,
+  "title": "Add retry budget to fetch helper",
+  "body": "Adds a bounded retry loop to the fetch helper and covers cancellation.",
+  "author": "octocat",
+  "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "baseRef": "main",
+  "headRef": "retry-budget",
+  "draft": false,
+  "labels": [
+    "enhancement"
+  ],
+  "url": "https://github.com/example/example/pull/44"
+}

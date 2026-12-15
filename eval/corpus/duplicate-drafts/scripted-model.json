@@ -1,0 +1,75 @@
+{
+  "finder": [
+    {
+      "criterion": "correctness",
+      "severity": "major",
+      "title": "Retry loop ignores the overall deadline",
+      "body": "The loop computes a deadline but never checks it, so retries can run past the configured timeout.",
+      "confidence": 0.9,
+      "anchor": {
+        "path": "src/fetch.ts",
+        "startLine": 24,
+        "endLine": 27,
+        "side": "RIGHT"
+      },
+      "evidence": [
+        {
+          "kind": "diff",
+          "detail": "The retry loop has no deadline comparison.",
+          "path": "src/fetch.ts",
+          "line": 24
+        }
+      ]
+    },
+    {
+      "criterion": "correctness",
+      "severity": "major",
+      "title": "Retry loop ignores the overall deadline",
+      "body": "Duplicate draft: the deadline is computed but never compared, so the loop can outlive the timeout.",
+      "confidence": 0.85,
+      "anchor": {
+        "path": "src/fetch.ts",
+        "startLine": 24,
+        "endLine": 27,
+        "side": "RIGHT"
+      },
+      "evidence": [
+        {
+          "kind": "diff",
+          "detail": "No deadline comparison exists in the loop.",
+          "path": "src/fetch.ts",
+          "line": 25
+        }
+      ]
+    }
+  ],
+  "verifier": {
+    "verdict": "confirmed",
+    "reason": "The deadline is never compared against the current time.",
+    "confidence": 0.92,
+    "evidence": [
+      {
+        "kind": "code",
+        "detail": "Only the backoff delay reads the timeout value.",
+        "path": "src/fetch.ts",
+        "line": 24
+      }
+    ]
+  },
+  "summarizer": {
+    "overview": "One confirmed blocking issue after deduplication of duplicate drafts.",
+    "residualRisks": ["Eval replay case."]
+  },
+  "usage": {
+    "inputTokens": 120,
+    "outputTokens": 30,
+    "totalTokens": 150,
+    "cost": 0.0015,
+    "turns": 1,
+    "attempts": 1,
+    "durationMs": 60,
+    "model": { "providerID": "test", "modelID": "test-model" },
+    "tools": { "read": { "started": 1, "completed": 1, "failed": 0 } },
+    "reported": true
+  }
+}

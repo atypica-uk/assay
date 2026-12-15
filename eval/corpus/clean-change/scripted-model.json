@@ -1,0 +1,25 @@
+{
+  "finder": [],
+  "verifier": {
+    "verdict": "confirmed",
+    "reason": "Unused: the finder produced no drafts.",
+    "confidence": 1,
+    "evidence": []
+  },
+  "summarizer": {
+    "overview": "Documentation-only change; no findings.",
+    "residualRisks": []
+  },
+  "usage": {
+    "inputTokens": 80,
+    "outputTokens": 10,
+    "totalTokens": 90,
+    "cost": 0.0005,
+    "turns": 1,
+    "attempts": 1,
+    "durationMs": 40,
+    "model": { "providerID": "test", "modelID": "test-model" },
+    "tools": { "read": { "started": 1, "completed": 1, "failed": 0 } },
+    "reported": true
+  }
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "path": "src/fetch.ts",
+    "status": "modified",
+    "additions": 18,
+    "deletions": 4,
+    "changes": 22
+  },
+  {
+    "path": "src/fetch.test.ts",
+    "status": "added",
+    "additions": 31,
+    "deletions": 0,
+    "changes": 31
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "number": 43,
+  "title": "Document the retry helper options",
+  "body": "Docs-only change describing the fetch helper options.",
+  "author": "reviewer",
+  "baseSha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "headSha": "ffffffffffffffffffffffffffffffffffffffff",
+  "baseRef": "main",
+  "headRef": "docs-retry",
+  "draft": false,
+  "labels": ["documentation"],
+  "url": "https://github.com/example/example/pull/43"
+}

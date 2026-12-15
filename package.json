@@ -22,6 +22,7 @@
     "test:fixtures": "vitest run test/golden.test.ts",
     "fixtures:update": "UPDATE_FIXTURES=1 vitest run test/golden.test.ts",
     "test:watch": "vitest",
+    "eval": "npm run build && node dist/cli.js eval run",
     "docs-check": "node scripts/check-docs.mjs",
     "check": "npm run typecheck && npm test && npm run build && npm run docs-check"
   },
