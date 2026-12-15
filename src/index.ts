@@ -85,6 +85,7 @@ export { reconcileCompiled } from "./review/reconcile.js";
 export {
   ReviewTelemetry,
   TELEMETRY_SPAN_NAMES,
+  type BrokeredToolAudit,
   type ReviewMetrics,
   type TelemetryOptions,
   type TelemetrySnapshot,

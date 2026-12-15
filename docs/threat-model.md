@@ -21,12 +21,13 @@ user-facing summary and limitations, see [Security model and limitations](securi
 | T2 | Context → model prompts | T1 inputs plus prior model/tool output replayed into later prompts | Prompt delimiters have `<`/`>` escaped in JSON, context is bounded per field, prompts state that context and findings are untrusted data, and deterministic tests cover start/middle/end placement and replay. | Prompt injection cannot be eliminated. A successful injection can change review quality. Host invariants below limit it to review content, never actions. |
 | T3 | Model output → host | Findings, verification verdicts, summaries, suggestions | Strict Zod schemas reject unknown fields; findings without anchors are explicitly unanchored; verification must cover every finding; conflicts and missing verdicts stay `unknown`; the host computes the verdict and blocking set from confirmed findings; summary output may only set `overview` and `residualRisks`. | A manipulated verifier can still cause a false negative or false positive; review quality is not a security boundary against a compromised model. |
 | T4 | Host → GitHub writes | Review payloads and configured labels/reviewers | Only host code submits, dismisses, resolves threads, labels or requests reviewers. Access is gated by policy before any model run. Dry-run performs no writes. Reviews are idempotent by payload marker. Untrusted text is sanitized so it cannot spoof review/finding markers. Missing write permission fails with `PERMISSION_DENIED`. | A compromised host or workflow can still write with the token it was granted. Use minimum scopes. |
-| T5 | Credentials → agent | Provider/GitHub secrets | GitHub token is used only by host prefetch and submission clients; it is never placed in context, prompts, payloads or errors. Provider key is read from the environment by Foundry and not written into prompts or artifacts. | **Embedded mode is not a credential boundary.** The default engine runs in-process with the caller's workspace and environment. Isolated mode mints Vertex tokens host-side and keeps them out of the agent container; brokered tools remain tracked in #48. See "Current runtime limitation". |
-| T6 | Agent tools → repository | Model-chosen tool calls | Agent descriptors declare explicit deny-all permissions with allow rules for `read`, `glob` and `grep` on finders, verifiers and suggestion author/vetters, and deny-all with no tools for the summarizer. In isolated mode every workflow step carries a strict capability set (`tools` intersection, workspace path root, `allowShell: false`) enforced per turn; the live isolated test asserts the generated guard manifest/permissions, active container read-only mount, no network and dropped capabilities. The engine does not expose shell, write, edit, `git_*`, GitHub API, HTTP or submission tools. | Embedded tools are not OS-sandboxed; embedded mode relies on descriptor tool allowlists. Isolated mode provides a read-only workspace mount and explicit per-stage capabilities; brokered tools are tracked in #48. |
+| T5 | Credentials → agent | Provider/GitHub secrets | GitHub token is used only by host prefetch, submission and the optional host-side `github_api` broker; it is never placed in context, prompts, payloads, errors or the agent container. Provider key is read from the environment by Foundry and not written into prompts or artifacts. | **Embedded mode is not a credential boundary.** The default engine runs in-process with the caller's workspace and environment. Isolated mode mints Vertex tokens host-side and keeps them out of the agent container; the brokered GitHub token stays in the host broker. See "Current runtime limitation". |
+| T6 | Agent tools → repository | Model-chosen tool calls | Agent descriptors declare explicit deny-all permissions with allow rules for `read`, `glob` and `grep` on finders, verifiers and suggestion author/vetters, and deny-all with no tools for the summarizer. Optional isolated-only brokered tools add `github_api` (read-only, per-stage repository policy, fixed `api.github.com` path allowlist, host-held token) and/or `http_get` (per-stage exact host allowlist, SSRF/redirect refusal, bounded text) to enabled stages only. In isolated mode every workflow step carries a strict capability set (`tools` intersection, workspace path root, `allowShell: false`) enforced per turn; the live isolated test asserts the generated guard manifest/permissions, active container read-only mount, no network and dropped capabilities. The engine does not expose shell, write, edit, `git_*` or submission tools to the agent. | Embedded tools are not OS-sandboxed; embedded mode relies on descriptor tool allowlists and rejects brokered tools. Isolated mode provides a read-only workspace mount and explicit per-stage capabilities; brokered tool policy/audit hooks remain trusted host plugin code and upstream tool output is untrusted prompt input. |
 | T7 | Actions workflow → runner | Workflow inputs, checkout, concurrency, access | Reference workflow uses read permissions, checks out the PR head with `persist-credentials: false`, pins third-party actions by SHA, and cancels in-flight runs per PR. Access policy denies forks, Dependabot, disallowed visibility and unapproved associations by default; strict allowlists are supported. | Enabling forks/Dependabot assumes secrets are available and policy opted in. Workflow-level controls are the caller's responsibility, documented in `docs/action.md`. |
-| T8 | Supply chain → build | Dependencies, actions, prompts, images | Node version pinned, npm lockfile committed, third-party actions pinned to SHAs, prompt assets in versioned source. Deterministic CI requires no tokens, network or Docker. Releases build one npm tarball, smoke-test a clean install, publish with OIDC provenance and use a least-privilege release workflow; tagged Action runs install the exact package version with scripts disabled. | `npm audit` reports a transitive `glob` advisory via the OpenCode/Foundry tree with no fix (see `docs/followups.md`). The isolated executor image is Foundry's packaged default; Assay exposes no override. |
+| T8 | Supply chain → build | Dependencies, actions, prompts, images | Node version pinned, npm lockfile committed, third-party actions pinned to SHAs, prompt assets in versioned source. Deterministic CI requires no tokens, network or Docker. Releases build one npm tarball, smoke-test a clean install, publish with OIDC provenance and use a least-privilege release workflow; tagged Action runs install the exact package version with scripts disabled. Caller-supplied Foundry plugins (`FoundryEngineOptions.plugins`) execute trusted host code and are documented as equivalent to adding a dependency; plugin ids are validated before Foundry starts. | `npm audit` reports a transitive `glob` advisory via the OpenCode/Foundry tree with no fix (see `docs/followups.md`). The isolated executor image is Foundry's packaged default; Assay exposes no override. |
 | T9 | Review payload → consumers | Findings, suggestions, summary | Contract v1 caps lengths/counts, rejects unknown fields, validates anchors, requires verifications and keeps the verdict consistent with blocking findings. Marker spoofing from untrusted text is stripped in submitted bodies. | Review bodies are rendered as GitHub Markdown; code blocks/HTML from untrusted content are still visible to humans. |
 | T10 | Denial of service → host/model | Oversized PRs, files, diffs, comments, model loops | `limits.maxFiles`/`maxDiffBytes`, fixed caps for commits/issues/comments/threads/reviews, prompt clipping, request timeouts, payload limits, workflow budgets (turns, tokens, cost, wall-clock) and stage reservation. Iteration and abort are fail-closed. | A single in-flight model turn can overshoot before the next budget event. Provider-side availability is outside Assay's control. |
+| T11 | Repository config → host capabilities | `assay.json` from a repository or PR checkout | The config is trusted repository configuration; fields control access policy, provider/GitHub environment-variable names, GitHub origin and optional isolated brokered tool scopes. Arbitrary plugin packages are not loaded from config. Brokered GitHub tokens must be GitHub-shaped; http_get refuses redirects in Assay and is limited to explicit per-stage hosts. | A PR that can modify `assay.json` can change review behavior/egress and point env names at other host secrets. Protect the config path with CODEOWNERS/branch rules, load config from a trusted base ref, or restrict who can trigger/merge PRs. |
 
 ## Prompt injection and instruction hierarchy
 
@@ -49,8 +50,11 @@ CI gate. CI keeps the deterministic boundary tests.
 
 - The GitHub token comes from the environment variable named by
   `github.tokenEnv`. It is used only by host-side prefetch, access membership
-  checks and submission. It is not written to logs, errors, context, prompts,
-  review payloads or submission bodies.
+  checks, submission and the optional host-side `github_api` broker. It is not
+  written to logs, errors, context, prompts, review payloads, tool output,
+  submission bodies or the agent container. Brokered tool audit records contain
+  method/path/host/status/duration/bytes and attribution ids, never tokens or
+  request/response bodies.
 - The provider key comes from the environment variable named by
   `provider.apiKeyEnv` and is checked for presence before a Foundry run.
 - GitHub API errors include method, path and status only; response bodies are
@@ -69,17 +73,20 @@ plugin route) is available on Linux with Docker/Podman: it provides a read-only
 workspace mount, host-side Vertex token minting and a credential-file preflight
 that refuses a workspace containing credential files before the agent starts.
 Per-stage guard allowlists and per-turn capabilities are explicit; guard
-allowlists and container hardening are live-verified, while brokered tools with
-their own allowlists (#48) remain pending.
-See [Security](security.md).
+allowlists and container hardening are live-verified. Brokered `github_api` and
+`http_get` tools are optional isolated-mode plugins configured per stage with
+repository/host policies and audited in the telemetry snapshot. See
+[Security](security.md).
 
 ## Egress
 
 Host GitHub reads use a fixed configured origin, refuse redirects and bound
-response bytes and time. HTTP egress is not implemented yet; when it is added,
-allowlist matching must run on normalized, decoded URLs and cover
-percent-encoding, IDNA/Unicode-dot variants, protocol-relative references and
-redirects, with refusal tests.
+response bytes and time. Optional isolated-mode `http_get` uses exact lowercase
+host allowlists per stage, normalized URL checks, redirect refusal and SSRF
+guards from the first-party Foundry plugin; brokered GitHub reads use the
+fixed `api.github.com` origin, read-only path allowlist and per-stage repository
+policy. Brokered tool audit entries record attribution and metadata without
+tokens or bodies.
 
 ## Access, checkout and concurrency
 

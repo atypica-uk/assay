@@ -2,6 +2,8 @@ import {
   createFoundry,
   streamWorkflow,
   type Foundry,
+  type FoundryConfig,
+  type FoundryPlugin,
   type WorkflowDescriptor,
   type WorkflowEvent,
   type WorkflowInput,
@@ -33,6 +35,10 @@ import {
   type SuggestionStats,
 } from "./suggestions.js";
 import {
+  assertUniquePluginIds,
+  createConfiguredBrokeredPlugins,
+} from "./plugins.js";
+import {
   budgetFromLimits,
   buildFindWorkflow,
   buildFoundryConfig,
@@ -45,9 +51,11 @@ import {
 
 export interface FoundryEngineOptions {
   /** Injectable for tests; defaults to Foundry's `createFoundry`. */
-  create?: (config: ResolvedAssayConfig) => Promise<Foundry>;
+  create?: (config: ResolvedAssayConfig, foundryConfig: FoundryConfig) => Promise<Foundry>;
   /** Skip provider credential/route checks for scripted runtimes that make no model calls. */
   skipProviderChecks?: boolean;
+  /** Additional host-side Foundry plugins appended alongside the built-ins. */
+  plugins?: readonly FoundryPlugin[];
 }
 
 async function runToResult(
@@ -173,16 +181,24 @@ export function createFoundryReviewEngine(
 
       let foundry: Foundry | undefined;
       try {
-        foundry = await (options.create?.(effective) ??
-          createFoundry(
-            buildFoundryConfig(
-              effective,
-              engineOptions.telemetry === undefined
-                ? []
-                : [createTelemetryPlugin(engineOptions.telemetry)],
-              { workspace: engineOptions.workspace },
-            ),
-          ));
+        const configuredPlugins = await createConfiguredBrokeredPlugins(
+          effective,
+          env,
+          engineOptions.telemetry,
+        );
+        const plugins: FoundryPlugin[] = [
+          ...(engineOptions.telemetry === undefined
+            ? []
+            : [createTelemetryPlugin(engineOptions.telemetry)]),
+          ...(options.plugins ?? []),
+          ...configuredPlugins,
+        ];
+        const foundryConfig = buildFoundryConfig(effective, plugins, {
+          workspace: engineOptions.workspace,
+        });
+        assertUniquePluginIds(foundryConfig.plugins ?? []);
+        foundry = await (options.create?.(effective, foundryConfig) ??
+          createFoundry(foundryConfig));
         return await reviewWithFoundry(
           foundry,
           context,

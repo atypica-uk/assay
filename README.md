@@ -20,9 +20,10 @@ GitHub review.
 > mode is not an OS or credential sandbox. Isolated mode (`runtime.mode:
 > "isolated"`, with the Vertex provider plugin) can be enabled on a Linux host
 > with Docker/Podman; it refuses workspaces containing credential files before
-> the agent starts. Per-stage guard allowlists and per-turn capabilities are
-> explicit in configuration code; brokered tools are tracked in
-> [#48](https://github.com/atypica-uk/assay/issues/48).
+> the agent starts. Per-stage guard allowlists, per-turn capabilities and
+> optional plugin-based brokered `github_api`/`http_get` tools are configured
+> per stage; brokered tools require isolated mode. Caller-supplied Foundry
+> plugins are also accepted by the engine.
 > Run embedded mode only in a trusted development environment or a
 > least-privilege CI job. See [Security model and limitations](docs/security.md)
 > and the [threat model](docs/threat-model.md).
@@ -61,10 +62,10 @@ GitHub review.
 - **Evidence before verdicts.** Findings are independently verified or refuted
   before they reach the author; malformed or missing verdicts fail closed.
 - **Credentials stay on the host.** GitHub tokens are used only by host-side
-  prefetch/submission clients and never reach prompts or payloads. Provider
-  credentials are host-side configuration; isolated mode with the Vertex plugin
-  mints tokens on the host, while embedded mode shares the host environment
-  (see the limitation above).
+  prefetch, submission and the optional host-side `github_api` broker, never in
+  prompts, payloads or the agent container. Provider credentials are host-side
+  configuration; isolated mode with the Vertex plugin mints tokens on the host,
+  while embedded mode shares the host environment (see the limitation above).
 - **The harness owns side effects.** Gathering PR context, posting the review,
   dismissing stale reviews and resolving threads are deterministic host steps,
   not model choices.
@@ -90,9 +91,9 @@ structured artifacts, an isolated read-only executor, brokered GitHub/HTTP tools
 and a provider route for the selected model backend. By default the workflow
 runs in Foundry's embedded runtime with `read`/`glob`/`grep` tools. Isolated
 mode (`runtime.mode: "isolated"`) is available with a read-only workspace,
-explicit per-stage guard allowlists/capabilities and the Vertex plugin route;
-brokered tools are tracked in
-[#48](https://github.com/atypica-uk/assay/issues/48).
+explicit per-stage guard allowlists/capabilities and the Vertex plugin route.
+Optional isolated-only `brokeredTools` enable the first-party GitHub and HTTP
+plugins per stage with repository/host allowlists and audit records.
 
 ## Quickstart
 
@@ -197,9 +198,9 @@ coverage and self-authored non-approval; a policy error fails closed with
 The Foundry engine runs in **embedded mode** by default: it uses the caller's
 workspace and provider environment. Isolated mode can be configured with
 `runtime.mode: "isolated"` (Linux with Docker/Podman), including explicit
-per-stage guard allowlists/capabilities and the Vertex provider plugin;
-brokered tools are tracked in
-[#48](https://github.com/atypica-uk/assay/issues/48). Credentials are never
+per-stage guard allowlists/capabilities, the Vertex provider plugin and optional
+brokered GitHub/HTTP tool plugins. Callers can also pass any Foundry plugin
+through `createFoundryReviewEngine({ plugins })`. Credentials are never
 written to the payload or logs. See the
 [threat model](docs/threat-model.md) for all trust boundaries.
 
@@ -400,11 +401,13 @@ dependencies use the checkout directly. See
 
 The current embedded runtime is not a sandbox: it can read the configured
 workspace and shares the host process environment. GitHub tokens are used only
-by host prefetch, access-check and submission clients; dry runs write nothing
-and the agent has no shell, write, edit, `git_*`, HTTP or GitHub tool in the
-current build. Prompt injection cannot be eliminated and can affect review
-content, but host invariants keep verdicts, blocking findings and all writes
-outside model control.
+by host prefetch, access-check, submission and the optional isolated-mode
+`github_api` broker; dry runs write nothing and the agent has no shell, write,
+edit, `git_*` or submission tool. Optional isolated-mode brokered tools
+(`github_api`, `http_get`) are configured per stage with repository/host
+policies and bounded audits. Prompt injection cannot be eliminated and can
+affect review content, but host invariants keep verdicts, blocking findings and
+all writes outside model control.
 
 Read [docs/security.md](docs/security.md) for the user-facing boundaries and
 limitations, [docs/threat-model.md](docs/threat-model.md) for the detailed

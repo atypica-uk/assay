@@ -134,13 +134,13 @@ Isolated mode host requirements:
   sibling container and communicates over container-created Unix sockets;
 - read-only checkout mount and no provider/GitHub credentials inside the agent
   container;
-- brokered tools and host-side provider proxying;
+- optional brokered tools and host-side provider proxying;
 - credential-file preflight refuses a workspace containing credential-shaped
   files (`.env`, `.git-credentials`, `.netrc`, Google credential JSON) before
   the agent starts;
 - explicit per-stage guard allowlists and per-turn capabilities (tools
-  `read`/`glob`/`grep`, workspace path root, `allowShell: false`, none for the
-  summarizer); brokered GitHub/HTTP tools are tracked in #48.
+  `read`/`glob`/`grep` plus any configured `github_api`/`http_get`, workspace
+  path root, `allowShell: false`, none for the summarizer).
 
 Docker Desktop and Podman VMs on macOS/Windows do not provide the socket
 topology required by Foundry isolated mode. The documented fallback is embedded

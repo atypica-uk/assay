@@ -79,6 +79,10 @@ describe("config", () => {
       tokenEnv: "GITHUB_TOKEN",
       prefetch: { template: true, linkedIssues: true, priorThreads: true },
     });
+    expect(loaded.config.brokeredTools).toEqual({
+      github: { stages: {} },
+      httpGet: { stages: {} },
+    });
     expect(loaded.config.review.policyFiles).toEqual([]);
     expect(loaded.config.submit).toEqual({
       inlineComments: true,
@@ -230,6 +234,93 @@ describe("config", () => {
       mode: "isolated",
       vertex: { project: "test-project", location: "europe-west4" },
     });
+  });
+
+  it("defaults brokeredTools off and validates brokered tool configuration", () => {
+    const dir = temp();
+    const minimal = path.join(dir, "minimal.json");
+    write(minimal, JSON.stringify(MINIMAL));
+    const loaded = loadConfig(minimal, dir);
+    expect(loaded.config.brokeredTools).toEqual({
+      github: { stages: {} },
+      httpGet: { stages: {} },
+    });
+
+    const embedded = path.join(dir, "embedded-brokered.json");
+    write(
+      embedded,
+      JSON.stringify({
+        ...MINIMAL,
+        brokeredTools: { github: { stages: { find: { repositories: ["acme/app"] } } } },
+      }),
+    );
+    const embeddedError = expectCode(() => loadConfig(embedded, dir), "CONFIG_INVALID");
+    expect(embeddedError.message).toContain("runtime.mode to be isolated");
+
+    const enterprise = path.join(dir, "enterprise-brokered.json");
+    write(
+      enterprise,
+      JSON.stringify({
+        ...MINIMAL,
+        runtime: { mode: "isolated" },
+        github: { apiUrl: "https://github.example.test/api/v3" },
+        brokeredTools: { github: { stages: { find: {} } } },
+      }),
+    );
+    const enterpriseError = expectCode(() => loadConfig(enterprise, dir), "CONFIG_INVALID");
+    expect(enterpriseError.message).toContain("github.apiUrl");
+
+    const configured = path.join(dir, "configured-brokered.json");
+    write(
+      configured,
+      JSON.stringify({
+        ...MINIMAL,
+        runtime: { mode: "isolated" },
+        brokeredTools: {
+          github: {
+            stages: {
+              find: { repositories: ["acme/app"] },
+              verify: {},
+            },
+          },
+          httpGet: {
+            stages: {
+              find: { hosts: ["docs.example.com"] },
+              suggest: { hosts: ["example.org"] },
+            },
+          },
+        },
+      }),
+    );
+    const parsed = loadConfig(configured, dir).config.brokeredTools;
+    expect(parsed.github.stages).toEqual({
+      find: { repositories: ["acme/app"] },
+      verify: { repositories: [] },
+    });
+    expect(parsed.httpGet.stages).toEqual({
+      find: { hosts: ["docs.example.com"] },
+      suggest: { hosts: ["example.org"] },
+    });
+
+    for (const [name, brokeredTools] of [
+      ["bad-repo", { github: { stages: { find: { repositories: ["not a repo"] } } } }],
+      ["bad-host", { httpGet: { stages: { find: { hosts: ["https://docs.example.com"] } } } }],
+      ["empty-hosts", { httpGet: { stages: { find: { hosts: [] } } } }],
+      ["wildcard-host", { httpGet: { stages: { find: { hosts: ["*.example.com"] } } } }],
+      ["unknown-stage", { github: { stages: { summary: {} } } }],
+      ["unknown-tool", { gitlab: { stages: { find: {} } } }],
+    ] as Array<[string, unknown]>) {
+      const file = path.join(dir, `${name}.json`);
+      write(
+        file,
+        JSON.stringify({
+          ...MINIMAL,
+          runtime: { mode: "isolated" },
+          brokeredTools,
+        }),
+      );
+      expectCode(() => loadConfig(file, dir), "CONFIG_INVALID");
+    }
   });
 
   it("validates the Vertex key file path", () => {

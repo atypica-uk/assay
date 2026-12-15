@@ -56,9 +56,32 @@ export interface ReviewMetrics {
   failureCode?: string;
 }
 
+/** One bounded host-side brokered tool audit record; never token or bodies. */
+export interface BrokeredToolAudit {
+  tool: string;
+  runID: string;
+  sessionID: string;
+  agentID: string;
+  callID: string;
+  method: string;
+  path?: string;
+  url?: string;
+  host?: string;
+  status?: number;
+  durationMs: number;
+  requestBytes?: number;
+  responseBytes?: number;
+  redirects?: number;
+  operation?: string;
+  authorized?: boolean;
+  policy?: "allow" | "deny" | "error";
+  error?: string;
+}
+
 export interface TelemetrySnapshot {
   metrics: ReviewMetrics;
   spans: TelemetrySpan[];
+  toolAudits?: BrokeredToolAudit[];
 }
 
 export interface TelemetryOptions {
@@ -116,6 +139,7 @@ export class ReviewTelemetry {
   };
   #toolCalls = { started: 0, completed: 0, failed: 0 };
   #failureCode: string | undefined;
+  readonly #toolAudits: BrokeredToolAudit[] = [];
 
   constructor(options: TelemetryOptions = {}) {
     this.#allowedCriteria = new Set(options.allowedCriteria ?? []);
@@ -164,6 +188,70 @@ export class ReviewTelemetry {
   recordFailure(code: string): void {
     try {
       this.#failureCode = FAILURE_CODE_PATTERN.test(code) ? code : "other";
+    } catch {
+      // Telemetry must never affect the review.
+    }
+  }
+
+  /** Records a bounded host-side brokered tool audit entry. */
+  recordToolAudit(entry: BrokeredToolAudit): void {
+    try {
+      if (this.#toolAudits.length >= 500) return;
+      const required = [
+        entry.tool,
+        entry.runID,
+        entry.sessionID,
+        entry.agentID,
+        entry.callID,
+        entry.method,
+      ];
+      if (required.some((value) => typeof value !== "string" || value.trim() === "")) return;
+      const optionalText = (value: unknown, max: number): string | undefined =>
+        typeof value === "string" && value !== "" ? value.slice(0, max) : undefined;
+      const optionalNumber = (value: unknown): number | undefined =>
+        typeof value === "number" && Number.isFinite(value) && value >= 0
+          ? value
+          : undefined;
+      const optionalInteger = (value: unknown): number | undefined => {
+        const number = optionalNumber(value);
+        return number === undefined ? undefined : Math.floor(number);
+      };
+      const optionalBoolean = (value: unknown): boolean | undefined =>
+        typeof value === "boolean" ? value : undefined;
+      const policy =
+        entry.policy === "allow" || entry.policy === "deny" || entry.policy === "error"
+          ? entry.policy
+          : undefined;
+      const path = optionalText(entry.path, 2_048);
+      const url = optionalText(entry.url, 2_048);
+      const host = optionalText(entry.host, 253);
+      const status = optionalInteger(entry.status);
+      const requestBytes = optionalInteger(entry.requestBytes);
+      const responseBytes = optionalInteger(entry.responseBytes);
+      const redirects = optionalInteger(entry.redirects);
+      const operation = optionalText(entry.operation, 64);
+      const authorized = optionalBoolean(entry.authorized);
+      const error = optionalText(entry.error, 200);
+      this.#toolAudits.push({
+        tool: entry.tool.slice(0, 64),
+        runID: entry.runID.slice(0, 128),
+        sessionID: entry.sessionID.slice(0, 128),
+        agentID: entry.agentID.slice(0, 64),
+        callID: entry.callID.slice(0, 128),
+        method: entry.method.slice(0, 16),
+        durationMs: Math.max(0, optionalNumber(entry.durationMs) ?? 0),
+        ...(path === undefined ? {} : { path }),
+        ...(url === undefined ? {} : { url }),
+        ...(host === undefined ? {} : { host }),
+        ...(status === undefined ? {} : { status }),
+        ...(requestBytes === undefined ? {} : { requestBytes }),
+        ...(responseBytes === undefined ? {} : { responseBytes }),
+        ...(redirects === undefined ? {} : { redirects }),
+        ...(operation === undefined ? {} : { operation }),
+        ...(authorized === undefined ? {} : { authorized }),
+        ...(policy === undefined ? {} : { policy }),
+        ...(error === undefined ? {} : { error }),
+      });
     } catch {
       // Telemetry must never affect the review.
     }
@@ -422,6 +510,9 @@ export class ReviewTelemetry {
         ...(failureCode === undefined ? {} : { failureCode }),
       },
       spans,
+      ...(this.#toolAudits.length === 0
+        ? {}
+        : { toolAudits: this.#toolAudits.map((entry) => ({ ...entry })) }),
     };
   }
 }

@@ -39,11 +39,21 @@ import {
   verifierPrompt,
   type PromptContext,
 } from "./prompts.js";
+import {
+  FINDER_AGENT,
+  SUGGESTION_AGENT,
+  SUMMARIZER_AGENT,
+  VERIFIER_AGENT,
+  brokeredToolNamesForStage,
+  type BrokeredStage,
+} from "./stages.js";
 
-export const FINDER_AGENT = "assay-finder";
-export const VERIFIER_AGENT = "assay-verifier";
-export const SUMMARIZER_AGENT = "assay-summarizer";
-export const SUGGESTION_AGENT = "assay-suggester";
+export {
+  FINDER_AGENT,
+  SUGGESTION_AGENT,
+  SUMMARIZER_AGENT,
+  VERIFIER_AGENT,
+} from "./stages.js";
 
 const REVIEW_RETRY = { attempts: 2 } as const;
 const REVIEW_TOOLS = ["read", "glob", "grep"] as const;
@@ -68,6 +78,21 @@ export const STAGE_GUARDS = {
   suggester: { tools: REVIEW_TOOLS, permissions: READ_ONLY_PERMISSIONS },
   summarizer: { tools: [], permissions: NO_TOOL_PERMISSIONS },
 } as const satisfies Record<string, StageGuardPolicy>;
+
+function stageGuardFor(config: ResolvedAssayConfig, stage: BrokeredStage): StageGuardPolicy {
+  const key =
+    stage === "find" ? "finder" : stage === "verify" ? "verifier" : "suggester";
+  const base = STAGE_GUARDS[key];
+  const extra = brokeredToolNamesForStage(config, stage);
+  if (extra.length === 0) return base;
+  return {
+    tools: [...base.tools, ...extra],
+    permissions: [
+      ...base.permissions,
+      ...extra.map((action): PermissionRule => ({ action, resource: "*", effect: "allow" })),
+    ],
+  };
+}
 
 function stageCapabilities(
   config: ResolvedAssayConfig,
@@ -178,28 +203,28 @@ function agent(input: {
 }
 
 /** Builds the reviewer, verifier and summarizer agents for one run. */
-export function buildAgents(_config: ResolvedAssayConfig): AgentDescriptor[] {
+export function buildAgents(config: ResolvedAssayConfig): AgentDescriptor[] {
   return [
     agent({
       id: FINDER_AGENT,
       description: "Independent pull-request finder",
       system: FINDER_SYSTEM,
       model: { set: FIND_MODEL_SET },
-      guard: STAGE_GUARDS.finder,
+      guard: stageGuardFor(config, "find"),
     }),
     agent({
       id: VERIFIER_AGENT,
       description: "Independent finding verifier",
       system: VERIFIER_SYSTEM,
       model: { set: VERIFY_MODEL_SET },
-      guard: STAGE_GUARDS.verifier,
+      guard: stageGuardFor(config, "verify"),
     }),
     agent({
       id: SUGGESTION_AGENT,
       description: "Suggestion author and independent vetter",
       system: SUGGESTION_SYSTEM,
       model: { set: VERIFY_MODEL_SET },
-      guard: STAGE_GUARDS.suggester,
+      guard: stageGuardFor(config, "suggest"),
     }),
     agent({
       id: SUMMARIZER_AGENT,
@@ -376,7 +401,7 @@ export function buildFindWorkflow(
     ...(config.runtime.mode === "isolated"
       ? {
           capabilities: (ctx: Pick<WorkflowContext, "input">) =>
-            stageCapabilities(config, STAGE_GUARDS.finder.tools, ctx),
+            stageCapabilities(config, stageGuardFor(config, "find").tools, ctx),
         }
       : {}),
     retry: REVIEW_RETRY,
@@ -401,7 +426,7 @@ export function buildFindWorkflow(
 
   const verifierCapabilities = isolatedCapabilities(
     config,
-    STAGE_GUARDS.verifier.tools,
+    stageGuardFor(config, "verify").tools,
     workspace,
   );
 
@@ -425,6 +450,7 @@ export function buildFindWorkflow(
               verifierPrompt(
                 (ctx.item as VerificationItem).draft,
                 config.review.verifyMode,
+                config,
               ),
             ...(verifierCapabilities === undefined
               ? {}
@@ -464,12 +490,13 @@ export function buildSuggestionWorkflow(config: ResolvedAssayConfig): WorkflowDe
                 candidate: item.candidate,
                 diffExcerpt: item.diffExcerpt,
                 styleContext: item.styleContext,
+                config,
               });
             },
             ...(config.runtime.mode === "isolated"
               ? {
                   capabilities: (ctx: Pick<WorkflowContext, "input">) =>
-                    stageCapabilities(config, STAGE_GUARDS.suggester.tools, ctx),
+                    stageCapabilities(config, stageGuardFor(config, "suggest").tools, ctx),
                 }
               : {}),
             retry: REVIEW_RETRY,
