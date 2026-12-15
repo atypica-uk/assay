@@ -353,4 +353,27 @@ describe("review telemetry", () => {
       "google-vertex/claude-sonnet-5-5": 1,
     });
   });
+
+  it("prefers an explicit default variant over the single-variant heuristic", () => {
+    const collector = new ReviewTelemetry({
+      allowedModels: ["p/m@default", "p/m@high"],
+    });
+    collector.observeSinkEvent({
+      scope: "run",
+      event: {
+        type: "run.completed",
+        result: { usage: { model: { providerID: "p", modelID: "m", variant: "default" } } },
+      },
+    });
+    collector.observeSinkEvent({
+      scope: "run",
+      event: {
+        type: "run.completed",
+        result: { usage: { model: { providerID: "p", modelID: "m" } } },
+      },
+    });
+    expect(collector.snapshot(payload()).metrics.models).toEqual({
+      "p/m@default": 2,
+    });
+  });
 });

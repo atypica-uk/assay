@@ -345,6 +345,18 @@ describe("foundry engine", () => {
     });
   });
 
+  it("wraps runtime configuration failures as REVIEW_FAILED", async () => {
+    const engine = createFoundryReviewEngine({
+      create: async () => {
+        throw new Error("runtime boot failed");
+      },
+    });
+    await expect(review(engine, config(), { workspace: repoRoot, env: {} })).rejects.toMatchObject({
+      code: "REVIEW_FAILED",
+      message: expect.stringContaining("runtime boot failed"),
+    });
+  });
+
   it("fails closed when every finder fails", async () => {
     const { foundry } = fakeFoundry(() => new Error("model down"));
     const engine = createFoundryReviewEngine({ create: async () => foundry });

@@ -139,7 +139,7 @@ Isolated mode host requirements:
 Docker Desktop and Podman VMs on macOS/Windows do not provide the socket
 topology required by Foundry isolated mode. The documented fallback is embedded
 mode on a trusted host, with the
-[security limitations](security.md#current-limitation-embedded-runtime) made
+[security limitations](security.md#current-limitation-embedded-default-and-isolated-mode) made
 explicit. Do not treat embedded mode as equivalent to isolated mode.
 
 ## When reporting a problem

@@ -184,8 +184,7 @@ export class ReviewTelemetry {
     if (provider === undefined || id === undefined) return undefined;
     const variant = text(model.variant);
     const base = `${provider}/${id}`;
-    const label =
-      variant === undefined || variant === "default" ? base : `${base}@${variant}`;
+    const label = variant === undefined ? base : `${base}@${variant}`;
     if (this.#allowedModels.size === 0) {
       return normalizeLabel(label, undefined, MODEL_PATTERN);
     }
@@ -193,6 +192,13 @@ export class ReviewTelemetry {
       return normalizeLabel(label, this.#allowedModels, MODEL_PATTERN);
     }
     if (variant === undefined || variant === "default") {
+      if (this.#allowedModels.has(base)) {
+        return normalizeLabel(base, this.#allowedModels, MODEL_PATTERN);
+      }
+      const defaultLabel = `${base}@default`;
+      if (this.#allowedModels.has(defaultLabel)) {
+        return normalizeLabel(defaultLabel, this.#allowedModels, MODEL_PATTERN);
+      }
       const matches = [...this.#allowedModels].filter((allowed) =>
         allowed.startsWith(`${base}@`),
       );

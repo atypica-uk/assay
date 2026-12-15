@@ -97,9 +97,10 @@ The reference workflow checks out `github.event.pull_request.head.sha` with:
 
 `persist-credentials: false` keeps `GITHUB_TOKEN` out of `.git/config` and the
 credential helper, so the agent workspace contains no readable token or
-credential file. Do not pass repository secrets into the checkout step. Until
-the isolated runtime lands (#16), the Foundry engine runs embedded and can read
-the workspace; the checkout still must not contain credentials.
+credential file. Do not pass repository secrets into the checkout step. The
+default embedded engine can read the workspace; isolated mode (`runtime.mode:
+"isolated"`) mounts it read-only, while remaining #16 controls are still
+pending. The checkout still must not contain credentials.
 
 ## Concurrency
 

@@ -14,6 +14,7 @@ import {
 import { vertex } from "@atypica/foundry-plugin-vertex";
 import { z } from "zod";
 import type { AssayModel } from "../../config/config.js";
+import { AssayError } from "../../errors.js";
 import type { ResolvedAssayConfig } from "../profile.js";
 import {
   evidenceSchema,
@@ -168,11 +169,15 @@ function runtimeConfig(
   options: BuildFoundryConfigOptions,
 ): RuntimeOptions {
   if (config.runtime.mode !== "isolated") return { mode: "embedded" };
+  if (options.workspace === undefined || options.workspace.trim() === "") {
+    throw new AssayError({
+      code: "CONFIG_INVALID",
+      message: "Isolated runtime requires a workspace path",
+    });
+  }
   return {
     mode: "isolated",
-    ...(options.workspace === undefined
-      ? {}
-      : { workspace: { path: options.workspace, readOnly: true } }),
+    workspace: { path: options.workspace, readOnly: true },
   };
 }
 

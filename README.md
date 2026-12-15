@@ -56,8 +56,9 @@ GitHub review.
   before they reach the author; malformed or missing verdicts fail closed.
 - **Credentials stay on the host.** GitHub tokens are used only by host-side
   prefetch/submission clients and never reach prompts or payloads. Provider
-  credentials are host-side configuration; the isolated credential boundary is
-  the target runtime and is not yet implemented (see the limitation above).
+  credentials are host-side configuration; isolated mode with the Vertex plugin
+  mints tokens on the host, while embedded mode shares the host environment
+  (see the limitation above).
 - **The harness owns side effects.** Gathering PR context, posting the review,
   dismissing stale reviews and resolving threads are deterministic host steps,
   not model choices.
@@ -80,10 +81,11 @@ GitHub Action / local runner
 
 The target reviewer uses Foundry workflows, agents, model policy, budgets and
 structured artifacts, an isolated read-only executor, brokered GitHub/HTTP tools
-and a provider route for the selected model backend. In the current build the
-workflow runs in Foundry's embedded runtime with `read`/`glob`/`grep` tools; the
-isolated executor and brokered tools are tracked in
-[#16](https://github.com/atypica-uk/assay/issues/16).
+and a provider route for the selected model backend. By default the workflow
+runs in Foundry's embedded runtime with `read`/`glob`/`grep` tools. Isolated
+mode (`runtime.mode: "isolated"`) is available with a read-only workspace and
+the Vertex plugin route; brokered tools and the remaining controls are tracked
+in [#16](https://github.com/atypica-uk/assay/issues/16).
 
 ## Quickstart
 

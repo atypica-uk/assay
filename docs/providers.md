@@ -6,9 +6,11 @@ fields documented in [Configuration](configuration.md#model-references).
 
 ## Current support
 
-The current engine runs in **embedded mode**. It can use providers that
+By default the engine runs in **embedded mode** and can use providers that
 Foundry's embedded OpenCode runtime supports, configured with the provider's
-standard credential environment variable. Common examples:
+standard credential environment variable. Isolated mode (`runtime.mode:
+"isolated"`) supports the `runtime.vertex` plugin route described below.
+Common embedded examples:
 
 | Provider id | Typical environment variable | Notes |
 | --- | --- | --- |
@@ -137,14 +139,16 @@ isolated mode the dedicated route is provided by
 }
 ```
 
-The plugin registers a route whose provider id defaults to `vertex`, uses
-host-side ADC token minting and inherits `googleVertex` catalog metadata for
-model limits, pricing and capabilities. Foundry rejects provider-route plugins
-outside isolated mode, and Assay rejects `runtime.vertex` unless
-`runtime.mode` is `isolated`. Set `providerID: "google-vertex"` if you want the
-same model reference to work in both embedded and isolated runs. The isolated
-manifest/startup check, regional endpoints, Workload Identity Federation and
-the full isolation controls remain tracked in #14 and #16.
+The plugin registers a route whose provider id defaults to `vertex`, supports
+regional endpoints and ADC/Workload Identity Federation via
+`google-auth-library`, mints tokens host-side and inherits `googleVertex`
+catalog metadata for model limits, pricing and capabilities. Foundry rejects
+provider-route plugins outside isolated mode, and Assay rejects
+`runtime.vertex` unless `runtime.mode` is `isolated`. Set
+`providerID: "google-vertex"` if you want the same model reference to work in
+both embedded and isolated runs. Live isolated validation, the isolated
+manifest/startup check and the remaining #16 isolation controls are still
+tracked in #14 and #16.
 
 The embedded runtime shares the host environment, so ADC files and host
 OpenCode plugins are readable by the agent; the isolated credential boundary

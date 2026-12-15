@@ -8,7 +8,8 @@ extensions are accepted; other extensions also fail with `CONFIG_INVALID`.
 
 All paths in the configuration are repository-relative where noted. The
 workspace path is resolved against the configuration file directory. Credentials
-are never stored in the configuration: fields name environment variables instead.
+are never stored in the configuration: fields name environment variables or, for
+`runtime.vertex.keyFilename`, host paths outside the workspace.
 
 Run `assay validate-config --config assay.json` to validate a file and print the
 resolved workspace and primary model.
@@ -70,12 +71,13 @@ See [Provider setup](providers.md) for credentials and current provider limits.
 | `runtime.vertex.providerID` | no | `vertex` | Provider id used by model references; set `google-vertex` to match the embedded catalog id. |
 | `runtime.vertex.keyFilename` | no | application default credentials | Optional service-account key file resolved on the host. |
 | `runtime.vertex.canonical` | no | `googleVertex` | OpenCode catalog provider id inherited for model metadata, limits and pricing. |
+| `runtime.vertex.keyFilename` | no | application default credentials | Optional service-account key file. Must be an absolute host path outside the configured workspace; application default credentials are preferred. |
 
 ## Provider fields
 
 | Field | Required | Default | Validation and current behaviour |
 | --- | --- | --- | --- |
-| `provider.baseUrl` | no | omitted | Must be an `http://` or `https://` URL. Accepted by validation but rejected at run time in the current embedded engine with `REVIEW_FAILED` until the isolated runtime and OpenAI-compatible route land (#15, #16). |
+| `provider.baseUrl` | no | omitted | Must be an `http://` or `https://` URL. Accepted by validation but rejected at run time with `REVIEW_FAILED` until the OpenAI-compatible provider route lands (#15). |
 | `provider.apiKeyEnv` | no | omitted | Environment-variable name matching `^[A-Z][A-Z0-9_]*$`. If set, Assay checks that the variable is present and non-empty before starting Foundry; it never writes the value to config, prompts, payloads or logs. Use the provider's standard environment variable name for the embedded runtime. |
 | `provider.includeUsage` | no | omitted | Boolean. Accepted for forward-compatible provider route configuration; not yet applied by the embedded engine (#15). |
 

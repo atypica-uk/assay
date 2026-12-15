@@ -160,17 +160,18 @@ export function createFoundryReviewEngine(
         });
       }
 
-      const foundry = await (options.create?.(effective) ??
-        createFoundry(
-          buildFoundryConfig(
-            effective,
-            engineOptions.telemetry === undefined
-              ? []
-              : [createTelemetryPlugin(engineOptions.telemetry)],
-            { workspace: engineOptions.workspace },
-          ),
-        ));
+      let foundry: Foundry | undefined;
       try {
+        foundry = await (options.create?.(effective) ??
+          createFoundry(
+            buildFoundryConfig(
+              effective,
+              engineOptions.telemetry === undefined
+                ? []
+                : [createTelemetryPlugin(engineOptions.telemetry)],
+              { workspace: engineOptions.workspace },
+            ),
+          ));
         return await reviewWithFoundry(
           foundry,
           context,
@@ -191,7 +192,7 @@ export function createFoundryReviewEngine(
           cause: error,
         });
       } finally {
-        await foundry.close();
+        if (foundry !== undefined) await foundry.close();
       }
     },
   };

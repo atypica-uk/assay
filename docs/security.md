@@ -6,12 +6,12 @@ input. This page summarizes the user-facing security model; the control matrix
 and residual risks are in the [threat model](threat-model.md), and vulnerability
 reporting is in [`SECURITY.md`](../SECURITY.md).
 
-## Current limitation: embedded runtime
+## Current limitation: embedded default and isolated mode
 
-**The current Foundry engine runs in embedded mode.** It executes in the same
-process as the Assay CLI, uses the caller's workspace and process environment,
-and is **not** an operating-system sandbox or credential boundary.
-Specifically:
+**By default the Foundry engine runs in embedded mode.** It executes in the
+same process as the Assay CLI, uses the caller's workspace and process
+environment, and is **not** an operating-system sandbox or credential
+boundary. Specifically:
 
 - The agent can read files in the configured workspace through its allowed
   tools. Check out only the PR repository and never place credentials or
@@ -24,11 +24,14 @@ Specifically:
 - Use embedded mode only in a trusted local development environment or a
   least-privilege CI job. Do not run it on untrusted repository content in an
   environment with unrelated secrets.
-- The isolated runtime is tracked in #16: read-only workspace mount, no
-  write/edit/shell tools, `--network none` in the agent container, host-side
-  provider credentials, brokered GitHub/HTTP tools and a credential-file
-  preflight. Until it lands, this limitation is explicit rather than assumed
-  away.
+
+**Isolated mode** (`runtime.mode: "isolated"`) runs Foundry's isolated executor
+on Linux with Docker/Podman and mounts the workspace read-only. With
+`runtime.vertex`, the Vertex plugin mints provider tokens on the host and the
+agent container receives no provider credential. `runtime.vertex.keyFilename`
+is rejected if it points inside the configured workspace. Brokered
+GitHub/HTTP tools, credential-file preflight and the remaining #16 isolation
+controls are still tracked in #16.
 
 ## Trust boundaries
 
@@ -117,7 +120,9 @@ only with labels, `issues: write` for submission.
 - Review quality depends on the model and provider; malformed or unavailable
   models degrade or fail closed as documented, not into approval.
 - Embedded mode has no OS sandbox, no network namespace isolation and no
-  credential separation; treat it as a development surface until #16.
+  credential separation; treat it as a development surface. Isolated mode adds
+  the read-only workspace and host-side Vertex token boundary, while brokered
+  tools and credential-file preflight remain tracked in #16.
 - A single in-flight model turn can overshoot a budget before the next event.
 - Model-provider availability, pricing and rate limits are outside Assay's
   control; usage/cost can be zero when a provider does not report it.

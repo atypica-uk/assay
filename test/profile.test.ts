@@ -141,6 +141,27 @@ describe("review profile", () => {
     expect(buildFoundryConfig(resolveReviewProfile(config()).config).runtime).toEqual({
       mode: "embedded",
     });
+
+    const missingWorkspace = resolveReviewProfile(
+      config({ runtime: { mode: "isolated" } }),
+    );
+    expect(() => buildFoundryConfig(missingWorkspace.config)).toThrow(
+      "Isolated runtime requires a workspace path",
+    );
+  });
+
+  it("validates variants in level overrides that are not selected", () => {
+    const settings = config({
+      model: model("test", "base"),
+      modelMetadata: { test: [{ id: "other", variants: ["high"] }] },
+      review: {
+        level: "standard",
+        levels: {
+          deep: { models: { find: [model("test", "other", "bogus")] } },
+        },
+      },
+    });
+    expect(() => resolveReviewProfile(settings)).toThrow('Unknown variant "bogus"');
   });
 
   it("applies review level presets and narrow-only overrides", () => {

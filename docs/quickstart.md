@@ -5,8 +5,9 @@ GitHub Action dry run. Read the current security limitation before running
 against a repository:
 
 > **Current runtime limitation:** the Foundry engine runs in **embedded mode**
-> in the current build. Embedded mode uses the caller's workspace and process
-> environment and is not an OS or credential sandbox. The isolated runtime is
+> by default. Embedded mode uses the caller's workspace and process environment
+> and is not an OS or credential sandbox. Isolated mode (`runtime.mode:
+> "isolated"`) is available on Linux with Docker/Podman; remaining controls are
 > tracked in #16. Do not run the embedded engine with untrusted repository
 > content in an environment that holds unrelated secrets. See
 > [Security model and limitations](security.md).
@@ -20,8 +21,8 @@ against a repository:
 - For a real model review: a provider credential in the environment named by
   `provider.apiKeyEnv` (for example `ANTHROPIC_API_KEY` for Anthropic) and
   network access to that provider.
-- No Docker daemon is required for the current embedded runtime. The isolated
-  runtime will require Linux Docker/Podman when #16 lands; see
+- No Docker daemon is required for the default embedded runtime. Isolated mode
+  (`runtime.mode: "isolated"`) requires Linux Docker/Podman; see
   [Troubleshooting](troubleshooting.md#docker-and-isolated-mode).
 
 ## Local run from a clean checkout
