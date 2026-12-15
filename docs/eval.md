@@ -124,11 +124,12 @@ correctness, verified count, coverage, usage and wall time. The aggregate
 (`<dir>/<case-id>.json`): the raw review payload for scored cases, or the
 bounded failure record (`{code, message}`) for cases that could not run. Raw
 artifacts are for debugging corpus and pipeline changes; the pipeline keeps
-credentials host-side by construction and replay mode runs with an empty
-environment, so credential values never enter the artifacts. Raw payloads still
-contain review data from the case (findings, evidence snippets and summary
-prose), so treat them as private corpus output and keep them out of version
-control — the repository ignores `eval/runs/`.
+credentials host-side by construction, replay mode runs with an empty
+environment, and failure messages are redacted for common token patterns and
+credential-named environment values before writing. Raw payloads still contain
+review data from the case (findings, evidence snippets and summary prose), so
+treat them as private corpus output and keep them out of version control — the
+repository ignores `eval/runs/`.
 
 ## Thresholds and baselines
 
@@ -141,12 +142,15 @@ control — the repository ignores `eval/runs/`.
 }
 ```
 
-Every rule needs a `min` or a `max` on one of the metric names above, and
-`min` cannot exceed `max`; invalid rules fail validation. `eval run` applies
-`eval/thresholds.json` automatically when it exists (override with
-`--thresholds`), exits 1 on any violation and prints each breach on stderr.
-The seeded thresholds gate failed cases, precision/recall floors, verdict,
-blocking and verification accuracies, duplicates and false positives.
+The thresholds file must contain at least one rule. Every rule needs a `min` or
+a `max` on one of the metric names above, and `min` cannot exceed `max`; invalid
+rules fail validation. A metric that is not applicable (`null`, for example
+accuracy when no case declares that expectation) fails its rule closed rather
+than being skipped. `eval run` applies `eval/thresholds.json` automatically
+when it exists (override with `--thresholds`), exits 1 on any violation and
+prints each breach on stderr. The seeded thresholds gate failed cases,
+precision/recall floors, verdict, blocking and verification accuracies,
+duplicates and false positives.
 
 A baseline is a recorded `EvalSummary` (`eval/baseline.json` by default):
 
@@ -170,8 +174,12 @@ Filtered runs (`--filter`) skip the automatic baseline comparison because a
 subset aggregates differently from the full corpus, and an automatic baseline
 only applies when its recorded mode and corpus match the current run. An
 explicit `--baseline` from another mode or corpus fails with `EVAL_INVALID`.
-The seeded baseline is committed and deterministic in replay mode, so the CI
-gate is stable.
+A metric that was applicable in the baseline but becomes `null` in the current
+run (for example removing all expected verdicts) counts as a regression. Failed
+cases still contribute their captured usage to cost/token totals. The seeded
+baseline is committed and deterministic in replay mode, so the CI gate is
+stable; CI and `npm run eval` pass explicit `--thresholds` and `--baseline`
+paths so deleting either file fails the gate instead of disabling it.
 
 ## Comparing two configurations
 
@@ -214,11 +222,12 @@ verification and verdict policy are each pinned by a dedicated case.
 
 ## CI
 
-The CI `check` job runs the replay gate after the build:
+The CI `check` job runs the replay gate after the build with explicit gate
+files so a missing file fails closed:
 
 ```yaml
 - name: Eval replay gate
-  run: node dist/cli.js eval run
+  run: node dist/cli.js eval run --thresholds eval/thresholds.json --baseline eval/baseline.json
 ```
 
 Replay needs no credentials, so the gate runs on every pull request with no

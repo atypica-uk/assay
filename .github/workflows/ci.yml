@@ -28,7 +28,7 @@ jobs:
       - name: Build
         run: npm run build
       - name: Eval replay gate
-        run: node dist/cli.js eval run
+        run: node dist/cli.js eval run --thresholds eval/thresholds.json --baseline eval/baseline.json
       - name: Docs links and examples
         run: npm run docs-check
       - name: Fixture dry run

@@ -3,6 +3,8 @@ import path from "node:path";
 import { AssayError } from "../errors.js";
 import type { LoadedConfig } from "../config/config.js";
 import { readConfigDocument } from "../config/config.js";
+import type { TelemetryUsage } from "../telemetry/collector.js";
+import { createTelemetryForConfig } from "../telemetry/config.js";
 import type { ReviewEngine } from "../review/engine.js";
 import { createFoundryReviewEngine } from "../review/foundry/engine.js";
 import { resolveReviewProfile } from "../review/profile.js";
@@ -39,12 +41,32 @@ export interface EvalCorpusRun {
   summary: EvalSummary;
 }
 
-function failureOf(error: unknown): { code: string; message: string } {
+const SECRET_ENV_NAME = /(token|key|secret|password|passwd|credential|auth)/i;
+const TOKEN_PATTERN =
+  /(ya29\.[A-Za-z0-9._-]+|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{10,}|Bearer\s+[A-Za-z0-9._~+/=-]+)/gi;
+
+function redactMessage(message: string, env: NodeJS.ProcessEnv): string {
+  let redacted = message.replace(TOKEN_PATTERN, "[redacted]");
+  const secretValues = new Set<string>();
+  for (const [name, value] of Object.entries(env)) {
+    if (value === undefined || value.length < 4) continue;
+    if (SECRET_ENV_NAME.test(name)) secretValues.add(value);
+  }
+  for (const value of [...secretValues].sort((left, right) => right.length - left.length)) {
+    redacted = redacted.split(value).join("[redacted]");
+  }
+  return redacted.slice(0, 2_000);
+}
+
+function failureOf(
+  error: unknown,
+  env: NodeJS.ProcessEnv,
+): { code: string; message: string } {
   if (error instanceof AssayError) {
-    return { code: error.code, message: error.message.slice(0, 2_000) };
+    return { code: error.code, message: redactMessage(error.message, env) };
   }
   const message = error instanceof Error ? error.message : String(error);
-  return { code: "REVIEW_FAILED", message: message.slice(0, 2_000) };
+  return { code: "REVIEW_FAILED", message: redactMessage(message, env) };
 }
 
 /** Writes one case's raw payload artifact; credentials never enter payloads. */
@@ -99,7 +121,15 @@ function selectCases(corpusDir: string, filter: readonly string[] | undefined): 
   }
   const byId = new Map(cases.map((corpusCase) => [corpusCase.id, corpusCase] as const));
   const selected: CorpusCase[] = [];
+  const seen = new Set<string>();
   for (const id of filter) {
+    if (seen.has(id)) {
+      throw new AssayError({
+        code: "EVAL_INVALID",
+        message: `Eval filter repeats case: ${id}`,
+      });
+    }
+    seen.add(id);
     const corpusCase = byId.get(id);
     if (corpusCase === undefined) {
       throw new AssayError({
@@ -122,22 +152,31 @@ export async function runEvalCorpus(options: EvalCorpusRunOptions): Promise<Eval
   for (const corpusCase of cases) {
     const started = Date.now();
     let payload;
-    let telemetry;
+    let telemetry: { metrics: { usage: TelemetryUsage } } | undefined;
     let failure;
+    let collector: ReturnType<typeof createTelemetryForConfig> | undefined;
     try {
       const loaded = configFor(corpusCase, options.configOverride, options.cwd);
       const engine = engineFor(corpusCase, options.mode, loaded);
+      collector = createTelemetryForConfig(loaded.config);
       const run = await runReview({
         config: loaded,
         fixture: corpusCase.directory,
         cwd: options.cwd,
         env: options.mode === "replay" ? {} : (options.env ?? process.env),
         engine,
+        telemetry: collector,
       });
       payload = run.payload;
       telemetry = run.telemetry;
     } catch (error) {
-      failure = failureOf(error);
+      failure = failureOf(
+        error,
+        options.mode === "live" ? (options.env ?? process.env) : {},
+      );
+      if (collector !== undefined) {
+        telemetry = { metrics: { usage: collector.usageSnapshot() } };
+      }
     }
     if (options.rawDir !== undefined) {
       writeRawArtifact(options.rawDir, corpusCase, {

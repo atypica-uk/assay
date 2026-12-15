@@ -336,11 +336,23 @@ export async function evalRun(args: readonly string[], io: CliIO): Promise<numbe
     parsed.thresholds ??
     (existsSync(path.resolve(io.cwd, "eval/thresholds.json")) ? "eval/thresholds.json" : undefined);
   if (thresholdFile !== undefined) {
-    const thresholds = parseThresholds(readFileSync(path.resolve(io.cwd, thresholdFile), "utf8"));
+    const resolvedThresholds = path.resolve(io.cwd, thresholdFile);
+    let thresholds;
+    try {
+      thresholds = parseThresholds(readFileSync(resolvedThresholds, "utf8"));
+    } catch (error) {
+      if (error instanceof AssayError) throw error;
+      throw new AssayError({
+        code: "EVAL_INVALID",
+        message: `Thresholds file could not be read: ${resolvedThresholds}`,
+        cause: error,
+      });
+    }
     const violations = evaluateThresholds(recorded, thresholds);
     for (const violation of violations) {
+      const value = violation.value === null ? "n/a" : formatNumber(violation.value);
       io.stderr(
-        `assay eval: threshold breached: ${violation.metric} = ${formatNumber(violation.value)} violates ${violation.direction} ${formatNumber(violation.bound)}\n`,
+        `assay eval: threshold breached: ${violation.metric} = ${value} violates ${violation.direction} ${formatNumber(violation.bound)}\n`,
       );
     }
     if (violations.length > 0) failed = true;

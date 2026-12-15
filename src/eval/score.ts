@@ -108,7 +108,13 @@ const EMPTY_USAGE: TelemetryUsage = {
 };
 
 function failedCase(
-  input: { id: string; title: string; expectedCount: number; wallMs: number },
+  input: {
+    id: string;
+    title: string;
+    expectedCount: number;
+    wallMs: number;
+    telemetry?: { metrics: { usage: TelemetryUsage } };
+  },
   failure: { code: string; message: string },
 ): CaseScore {
   return {
@@ -126,7 +132,10 @@ function failedCase(
     matches: [],
     verified: 0,
     coverage: { filesReviewed: 0, changedFiles: 0 },
-    usage: { ...EMPTY_USAGE },
+    usage:
+      input.telemetry === undefined
+        ? { ...EMPTY_USAGE }
+        : { ...input.telemetry.metrics.usage },
     wallMs: input.wallMs,
   };
 }
@@ -145,7 +154,13 @@ export function scoreCase(input: {
   if (input.failure !== undefined || payload === undefined) {
     const failure = input.failure ?? { code: "REVIEW_FAILED", message: "No payload produced" };
     return failedCase(
-      { id: input.id, title: input.title, expectedCount: groundTruth.findings.length, wallMs: input.wallMs },
+      {
+        id: input.id,
+        title: input.title,
+        expectedCount: groundTruth.findings.length,
+        wallMs: input.wallMs,
+        ...(input.telemetry === undefined ? {} : { telemetry: input.telemetry }),
+      },
       failure,
     );
   }
@@ -300,6 +315,15 @@ export function summarize(input: {
   let changedFiles = 0;
   const usage: TelemetryUsage = { ...EMPTY_USAGE };
   const walls: number[] = [];
+  for (const score of input.scores) {
+    usage.inputTokens += score.usage.inputTokens;
+    usage.outputTokens += score.usage.outputTokens;
+    usage.totalTokens += score.usage.totalTokens;
+    usage.costUsd += score.usage.costUsd;
+    usage.turns += score.usage.turns;
+    usage.attempts += score.usage.attempts;
+    walls.push(score.wallMs);
+  }
   for (const score of scored) {
     produced += score.produced;
     detected += score.detected;
@@ -311,13 +335,6 @@ export function summarize(input: {
     verified += score.verified;
     filesReviewed += score.coverage.filesReviewed;
     changedFiles += score.coverage.changedFiles;
-    usage.inputTokens += score.usage.inputTokens;
-    usage.outputTokens += score.usage.outputTokens;
-    usage.totalTokens += score.usage.totalTokens;
-    usage.costUsd += score.usage.costUsd;
-    usage.turns += score.usage.turns;
-    usage.attempts += score.usage.attempts;
-    walls.push(score.wallMs);
     if (score.verdict !== undefined) {
       verdictScored += 1;
       if (score.verdict.correct) verdictCorrect += 1;

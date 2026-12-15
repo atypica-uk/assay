@@ -13,6 +13,16 @@ import type { ScriptedModel } from "./scripted.js";
 
 const caseIdPattern = /^[a-z0-9][a-z0-9-]*$/;
 
+const relativePosixPath = z
+  .string()
+  .min(1)
+  .max(1024)
+  .refine((value) => !value.startsWith("/"), "must be a repository-relative path")
+  .refine(
+    (value) => !value.split("/").includes("..") && !value.includes("\\"),
+    "must not contain traversal or backslashes",
+  );
+
 export const caseMetaSchema = z.strictObject({
   version: z.literal(1),
   title: z.string().min(1).max(200),
@@ -36,10 +46,14 @@ export const groundTruthFindingSchema = z.strictObject({
   severity: z.enum(["blocker", "major", "minor", "nit"]).optional(),
   anchor: z
     .strictObject({
-      path: z.string().min(1).max(1024),
+      path: relativePosixPath,
       startLine: z.number().int().positive(),
       endLine: z.number().int().positive().optional(),
     })
+    .refine(
+      (anchor) => anchor.endLine === undefined || anchor.endLine >= anchor.startLine,
+      { message: "endLine must be greater than or equal to startLine", path: ["endLine"] },
+    )
     .optional(),
   titlePattern: z.string().min(1).max(200).optional(),
   lineTolerance: z.number().int().min(0).max(100).default(0),

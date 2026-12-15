@@ -217,6 +217,30 @@ describe("eval corpus loading", () => {
     });
     expectEvalCode(() => loadCorpus(corpus));
   });
+
+  it("fails closed on invalid ground-truth anchors", () => {
+    const corpus = path.join(tempRoot(), "corpus");
+    const caseDir = path.join(corpus, "case-one");
+    writeJson(path.join(caseDir, "pr.json"), {
+      number: 1,
+      title: "t",
+      body: "b",
+      author: "a",
+      baseSha: "a".repeat(40),
+      headSha: "b".repeat(40),
+    });
+    const truth = (anchor: unknown) => ({
+      version: 1,
+      findings: [{ key: "x", criterion: "correctness", anchor }],
+    });
+    const groundTruth = path.join(caseDir, "expected", "ground-truth.json");
+    writeJson(groundTruth, truth({ path: "src/x.ts", startLine: 10, endLine: 5 }));
+    expectEvalCode(() => loadCorpus(corpus));
+    writeJson(groundTruth, truth({ path: "../outside.ts", startLine: 1 }));
+    expectEvalCode(() => loadCorpus(corpus));
+    writeJson(groundTruth, truth({ path: "/outside.ts", startLine: 1 }));
+    expectEvalCode(() => loadCorpus(corpus));
+  });
 });
 
 describe("ground-truth matching", () => {
@@ -380,18 +404,28 @@ describe("scoring", () => {
     expect(score.blocking?.satisfied).toBe(0);
   });
 
-  it("records failures without leaking payload data", () => {
+  it("records failures without leaking payload data and keeps spent usage", () => {
     const score = scoreCase({
       id: "case",
       title: "t",
       groundTruth,
       failure: { code: "REVIEW_FAILED", message: "engine exploded" },
+      telemetry: telemetry({ totalTokens: 50, costUsd: 0.2 }),
       wallMs: 1,
     });
     expect(score.status).toBe("failed");
     expect(score.failure).toEqual({ code: "REVIEW_FAILED", message: "engine exploded" });
     expect(score.produced).toBe(0);
     expect(score.expected).toBe(1);
+    expect(score.usage.totalTokens).toBe(50);
+    const summary = summarize({
+      mode: "replay",
+      corpus: "eval/corpus",
+      totalCases: 1,
+      scores: [score],
+    });
+    expect(summary.usage.totalTokens).toBe(50);
+    expect(summary.usage.costUsd).toBe(0.2);
   });
 
   it("aggregates summaries with the documented quality formulas", () => {
@@ -443,7 +477,7 @@ describe("thresholds", () => {
     expectEvalCode(() => parseThresholds("{not json"));
   });
 
-  it("accepts the seeded thresholds and never fires on a degenerate summary", () => {
+  it("fails closed on null metrics and rejects an empty threshold file", () => {
     const thresholds = parseThresholds(readFileSync(path.join(repoRoot, "eval", "thresholds.json"), "utf8"));
     expect(thresholds.rules.length).toBeGreaterThan(0);
 
@@ -453,9 +487,16 @@ describe("thresholds", () => {
       totalCases: 0,
       scores: [],
     });
-    // A degenerate empty summary must not trip the seeded gates, so CI failures
-    // always point at real quality regressions rather than empty aggregates.
-    expect(evaluateThresholds(summary, thresholds)).toEqual([]);
+    const violations = evaluateThresholds(summary, thresholds);
+    expect(violations.map((violation) => violation.metric)).toEqual([
+      "quality.verdictAccuracy",
+      "quality.blockingAccuracy",
+      "quality.verificationAccuracy",
+    ]);
+    expect(violations.every((violation) => violation.value === null)).toBe(true);
+
+    expectEvalCode(() => parseThresholds(JSON.stringify({ version: 1, rules: [] })));
+    expectEvalCode(() => parseThresholds(JSON.stringify({ version: 1 })));
   });
 
   it("flags min and max breaches on real values", () => {
@@ -541,6 +582,26 @@ describe("baseline comparison", () => {
     expect(
       compareSummaries(baseline, above, 1).find((row) => row.metric === "findings.duplicates")!.status,
     ).toBe("regressed");
+  });
+
+  it("treats loss of a previously applicable metric as a regression", () => {
+    const baseline = summary();
+    baseline.quality.verdictAccuracy = 1;
+    baseline.quality.blockingAccuracy = 1;
+    const current = summary();
+    current.quality.verdictAccuracy = null;
+    current.quality.blockingAccuracy = null;
+    const rows = compareSummaries(baseline, current, 0);
+    expect(rows.find((row) => row.metric === "quality.verdictAccuracy")!.status).toBe("regressed");
+    expect(rows.find((row) => row.metric === "quality.blockingAccuracy")!.status).toBe("regressed");
+
+    const regained = summary();
+    regained.quality.verdictAccuracy = 1;
+    expect(
+      compareSummaries(current, regained, 0).find(
+        (row) => row.metric === "quality.verdictAccuracy",
+      )!.status,
+    ).toBe("improved");
   });
 
   it("rejects a negative tolerance", () => {
@@ -631,6 +692,38 @@ describe("replay end to end", () => {
     }
   });
 
+  it("redacts token-like values from retained failure messages", async () => {
+    root = mkdtempSync(path.join(tmpdir(), "sk-secret123456-"));
+    const corpus = path.join(root, "corpus");
+    const caseDir = path.join(corpus, "case-one");
+    writeJson(path.join(caseDir, "pr.json"), {
+      number: 1,
+      title: "t",
+      body: "b",
+      author: "a",
+      baseSha: "a".repeat(40),
+      headSha: "b".repeat(40),
+    });
+    writeJson(path.join(caseDir, "expected", "ground-truth.json"), {
+      version: 1,
+      findings: [],
+    });
+    writeJson(path.join(caseDir, "scripted-model.json"), { finder: [] });
+    writeFileSync(path.join(caseDir, "assay.json"), "{not json", "utf8");
+    const raw = path.join(root, "raw");
+    const { summary } = await runEvalCorpus({
+      corpusDir: corpus,
+      mode: "replay",
+      cwd: repoRoot,
+      env: {},
+      rawDir: raw,
+    });
+    expect(summary.cases.failed).toBe(1);
+    const artifactText = readFileSync(path.join(raw, "case-one.json"), "utf8");
+    expect(artifactText).toContain("[redacted]");
+    expect(artifactText).not.toContain("sk-secret123456");
+  });
+
   it("records a failure artifact for a case that cannot run", async () => {
     const corpus = path.join(tempRoot(), "corpus");
     // A case whose pr.json fails schema validation fails at run time, not at
@@ -691,10 +784,16 @@ describe("eval cli", () => {
     }
   });
 
-  it("rejects an empty filter list and a missing compare config", async () => {
+  it("rejects an empty filter list, duplicate filters and a missing compare config", async () => {
     const run = capture();
     expect(await runCli(["eval", "run", "--filter", ""], run.io)).toBe(2);
     expect(run.stderr()).toContain("--filter requires at least one case id");
+
+    const duplicate = capture();
+    expect(
+      await runCli(["eval", "run", "--filter", "clean-change,clean-change"], duplicate.io),
+    ).toBe(1);
+    expect(duplicate.stderr()).toContain("repeats case: clean-change");
 
     const compare = capture();
     expect(

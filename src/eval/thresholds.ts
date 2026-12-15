@@ -52,7 +52,7 @@ export type ThresholdRule = z.infer<typeof thresholdRuleSchema>;
 export const thresholdsSchema = z
   .strictObject({
     version: z.literal(1),
-    rules: z.array(thresholdRuleSchema).max(200).default([]),
+    rules: z.array(thresholdRuleSchema).min(1).max(200),
   })
   .superRefine((value, ctx) => {
     value.rules.forEach((rule, index) => {
@@ -76,7 +76,7 @@ export type Thresholds = z.infer<typeof thresholdsSchema>;
 
 export interface ThresholdViolation {
   metric: KnownMetric;
-  value: number;
+  value: number | null;
   bound: number;
   direction: "min" | "max";
 }
@@ -100,7 +100,7 @@ export function parseThresholds(text: string): Thresholds {
   return parsed.data;
 }
 
-/** Checks one summary against the threshold rules; null metrics never violate. */
+/** Checks one summary against the threshold rules; missing metrics fail closed. */
 export function evaluateThresholds(
   summary: EvalSummary,
   thresholds: Thresholds,
@@ -108,7 +108,12 @@ export function evaluateThresholds(
   const violations: ThresholdViolation[] = [];
   for (const rule of thresholds.rules) {
     const value = summaryMetric(summary, rule.metric);
-    if (value === null) continue;
+    if (value === null) {
+      const direction = rule.min !== undefined ? "min" : "max";
+      const bound = rule.min !== undefined ? rule.min : rule.max!;
+      violations.push({ metric: rule.metric, value: null, bound, direction });
+      continue;
+    }
     if (rule.max !== undefined && value > rule.max) {
       violations.push({ metric: rule.metric, value, bound: rule.max, direction: "max" });
     }
@@ -152,13 +157,21 @@ export function compareSummaries(
     const after = summaryMetric(current, metric);
     const direction = METRIC_DIRECTIONS[metric];
     if (before === null || after === null) {
+      const status =
+        before === after
+          ? "unchanged"
+          : direction !== "neutral" && before !== null && after === null
+            ? "regressed"
+            : direction !== "neutral" && before === null && after !== null
+              ? "improved"
+              : "not-comparable";
       rows.push({
         metric,
         direction,
         baseline: before,
         current: after,
         delta: null,
-        status: before === after ? "unchanged" : "not-comparable",
+        status,
       });
       continue;
     }
