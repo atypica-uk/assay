@@ -76,10 +76,6 @@ describe.skipIf(!supported)("live isolated review", () => {
       const workspace = path.join(repoRoot, "fixtures/pr-basic");
       const isolated = {
         ...loaded.config,
-        // Override the example config's model: claude-sonnet-4-5 was retired on
-        // 2026-11-30. The override keeps this live check independent of the
-        // example model id while still exercising the isolated executor.
-        model: { ...loaded.config.model, model: "claude-sonnet-5-5" },
         runtime: { ...loaded.config.runtime, mode: "isolated" as const },
       };
       const context = loadContext({

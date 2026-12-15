@@ -38,7 +38,7 @@ resolved workspace and primary model.
 | Field | Required | Type and bounds | Description |
 | --- | --- | --- | --- |
 | `provider` | yes | string, 1–64 chars, `^[a-z0-9][a-z0-9._-]*$` | Provider id understood by the runtime, for example `anthropic` or `openrouter`. |
-| `model` | yes | string, 1–200 chars | Provider model id, for example `claude-sonnet-4-5`. |
+| `model` | yes | string, 1–200 chars | Provider model id, for example `claude-sonnet-5-5`. |
 | `variant` | no | string, 1–100 chars | Effort/reasoning variant. Requires a matching declaration in `modelMetadata`. |
 
 Model resolution:
@@ -93,9 +93,9 @@ Example:
 
 ```json
 {
-  "model": { "provider": "anthropic", "model": "claude-sonnet-4-5", "variant": "high" },
+  "model": { "provider": "anthropic", "model": "claude-sonnet-5-5", "variant": "high" },
   "modelMetadata": {
-    "anthropic": [{ "id": "claude-sonnet-4-5", "variants": ["high", "low"] }]
+    "anthropic": [{ "id": "claude-sonnet-5-5", "variants": ["high", "low"] }]
   },
   "provider": { "apiKeyEnv": "ANTHROPIC_API_KEY" }
 }
@@ -278,7 +278,7 @@ the defaulted shape. A minimal configuration only needs:
 ```json
 {
   "version": 1,
-  "model": { "provider": "anthropic", "model": "claude-sonnet-4-5" }
+  "model": { "provider": "anthropic", "model": "claude-sonnet-5-5" }
 }
 ```
 

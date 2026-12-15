@@ -258,9 +258,9 @@ host. The model never chooses the review event, comments or labels:
 ```json
 {
   "version": 1,
-  "model": { "provider": "anthropic", "model": "claude-sonnet-4-5" },
+  "model": { "provider": "anthropic", "model": "claude-sonnet-5-5" },
   "modelMetadata": {
-    "anthropic": [{ "id": "claude-sonnet-4-5", "variants": ["high"] }]
+    "anthropic": [{ "id": "claude-sonnet-5-5", "variants": ["high"] }]
   },
   "provider": { "apiKeyEnv": "ANTHROPIC_API_KEY" },
   "review": {
@@ -270,8 +270,8 @@ host. The model never chooses the review event, comments or labels:
     "verifyMode": "verify",
     "lowConfidenceThreshold": 0.5,
     "modelChains": {
-      "find": [{ "provider": "anthropic", "model": "claude-sonnet-4-5" }],
-      "verify": [{ "provider": "anthropic", "model": "claude-sonnet-4-5" }]
+      "find": [{ "provider": "anthropic", "model": "claude-sonnet-5-5" }],
+      "verify": [{ "provider": "anthropic", "model": "claude-sonnet-5-5" }]
     },
     "policyFiles": [".github/assay.md"],
     "policyFile": ".github/assay-policy.json",
