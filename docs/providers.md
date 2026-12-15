@@ -154,18 +154,17 @@ Gemini (`gemini-3.8-flash`) and a regional endpoint (`us-east5` with
 `claude-sonnet-4-6@default`) pass through the proxy with the workspace mounted
 read-only and no credentials in the agent container. GitHub Actions WIF token
 exchanges, long-run token refresh before expiry and credential isolation under
-WIF were also validated. The remaining isolation controls are tracked in
-#47 (guard allowlists and per-turn capabilities) and #48 (brokered
-`github_api`/`http_get` tools); other Vertex families (MaaS/embeddings/tuned endpoints) are tracked in
+WIF were also validated. Explicit per-stage guard allowlists and per-turn
+capabilities are applied; brokered `github_api`/`http_get` tools are tracked in
+#48. Other Vertex families (MaaS/embeddings/tuned endpoints) are tracked in
 Foundry FUP-26, and wire-level effort logging and token-accounting differences
 are tracked in Foundry #216 and #217.
 
 The embedded runtime shares the host environment, so ADC files and host
 OpenCode plugins are readable by the agent; the isolated mode credential
-boundary ships with isolated mode, and the remaining guard and broker controls
-are tracked in #47 and #48. See [Troubleshooting](troubleshooting.md#model-errors) for
-`REVIEW_FAILED` diagnostics and [Security](security.md) for the credential
-boundary.
+boundary ships with isolated mode, and brokered tools remain tracked in #48.
+See [Troubleshooting](troubleshooting.md#model-errors) for `REVIEW_FAILED`
+diagnostics and [Security](security.md) for the credential boundary.
 
 ## Credential checklist
 

@@ -32,8 +32,11 @@ agent container receives no provider credential. `runtime.vertex.keyFilename`
 is rejected if it points inside the configured workspace. Isolated mode also
 runs a credential-file preflight that refuses a workspace containing
 credential-shaped files (`.env`, `.git-credentials`, `.netrc`, Google
-credential JSON) before the agent starts. Brokered GitHub/HTTP tools are
-tracked in #48; guard allowlists and per-turn capabilities in #47.
+credential JSON) before the agent starts. Every agent descriptor declares an
+explicit deny-all permission list plus read/glob/grep allows (or deny-all only
+for the summarizer), and isolated workflow steps carry per-stage capability
+sets (`tools`, workspace path root, `allowShell: false`). Brokered GitHub/HTTP
+tools are tracked in #48.
 
 ## Trust boundaries
 

@@ -20,9 +20,9 @@ GitHub review.
 > mode is not an OS or credential sandbox. Isolated mode (`runtime.mode:
 > "isolated"`, with the Vertex provider plugin) can be enabled on a Linux host
 > with Docker/Podman; it refuses workspaces containing credential files before
-> the agent starts. Brokered tools are tracked in
-> [#48](https://github.com/atypica-uk/assay/issues/48); guard allowlists and
-> per-turn capabilities in [#47](https://github.com/atypica-uk/assay/issues/47).
+> the agent starts. Per-stage guard allowlists and per-turn capabilities are
+> explicit in configuration code; brokered tools are tracked in
+> [#48](https://github.com/atypica-uk/assay/issues/48).
 > Run embedded mode only in a trusted development environment or a
 > least-privilege CI job. See [Security model and limitations](docs/security.md)
 > and the [threat model](docs/threat-model.md).
@@ -87,10 +87,10 @@ The target reviewer uses Foundry workflows, agents, model policy, budgets and
 structured artifacts, an isolated read-only executor, brokered GitHub/HTTP tools
 and a provider route for the selected model backend. By default the workflow
 runs in Foundry's embedded runtime with `read`/`glob`/`grep` tools. Isolated
-mode (`runtime.mode: "isolated"`) is available with a read-only workspace and
-the Vertex plugin route; brokered tools and guard allowlists are tracked in
-[#48](https://github.com/atypica-uk/assay/issues/48) and
-[#47](https://github.com/atypica-uk/assay/issues/47).
+mode (`runtime.mode: "isolated"`) is available with a read-only workspace,
+explicit per-stage guard allowlists/capabilities and the Vertex plugin route;
+brokered tools are tracked in
+[#48](https://github.com/atypica-uk/assay/issues/48).
 
 ## Quickstart
 
@@ -194,10 +194,10 @@ coverage and self-authored non-approval; a policy error fails closed with
 
 The Foundry engine runs in **embedded mode** by default: it uses the caller's
 workspace and provider environment. Isolated mode can be configured with
-`runtime.mode: "isolated"` (Linux with Docker/Podman), including the Vertex
-provider plugin; brokered tools and guard allowlists are tracked in
-[#48](https://github.com/atypica-uk/assay/issues/48) and
-[#47](https://github.com/atypica-uk/assay/issues/47). Credentials are never
+`runtime.mode: "isolated"` (Linux with Docker/Podman), including explicit
+per-stage guard allowlists/capabilities and the Vertex provider plugin;
+brokered tools are tracked in
+[#48](https://github.com/atypica-uk/assay/issues/48). Credentials are never
 written to the payload or logs. See the
 [threat model](docs/threat-model.md) for all trust boundaries.
 
