@@ -145,12 +145,15 @@ regional endpoints and ADC/Workload Identity Federation via
 catalog metadata for model limits, pricing and capabilities. Foundry rejects
 provider-route plugins outside isolated mode, and Assay rejects
 `runtime.vertex` unless `runtime.mode` is `isolated`. Live isolated runs on
-Anthropic-on-Vertex (`claude-sonnet-5-5@default` with the `high` variant) and
-Gemini (`gemini-3.8-flash`) pass through the proxy with the workspace mounted
-read-only and no credentials in the agent container. Regional quota,
-Workload Identity Federation, long-run token refresh and the remaining #16
-isolation controls remain tracked in #14 and #16; other Vertex families
-(MaaS/embeddings/tuned endpoints) are tracked in Foundry FUP-26.
+Anthropic-on-Vertex (`claude-sonnet-5-5@default` with the `high` variant),
+Gemini (`gemini-3.8-flash`) and a regional endpoint (`us-east5` with
+`claude-sonnet-4-6@default`) pass through the proxy with the workspace mounted
+read-only and no credentials in the agent container. GitHub Actions WIF token
+exchanges, long-run token refresh before expiry and credential isolation under
+WIF were also validated. The remaining #16 isolation controls are tracked in
+#16; other Vertex families (MaaS/embeddings/tuned endpoints) are tracked in
+Foundry FUP-26, and wire-level effort logging and token-accounting differences
+are tracked in Foundry #216 and #217.
 
 The embedded runtime shares the host environment, so ADC files and host
 OpenCode plugins are readable by the agent; the isolated credential boundary
