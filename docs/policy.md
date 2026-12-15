@@ -115,6 +115,11 @@ host-side submission has started does not cancel the write sequence: the CLI
 lets the submission complete so no partial review is written, then returns the
 verdict exit code.
 
+After writing the payload, metrics and job summary, the CLI flushes stdout and
+stderr and exits explicitly. This ensures a completed run cannot hang on any
+lingering runtime handle left by the embedded Foundry/OpenCode host after it
+closes.
+
 `--annotations` prints GitHub workflow annotations for the verdict and anchored
 findings ahead of the payload on stdout. The Action passes `--annotations` and
 treats verdict codes `10`/`20` as successful step completion, surfacing the
