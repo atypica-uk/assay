@@ -32,8 +32,8 @@ agent container receives no provider credential. `runtime.vertex.keyFilename`
 is rejected if it points inside the configured workspace. Isolated mode also
 runs a credential-file preflight that refuses a workspace containing
 credential-shaped files (`.env`, `.git-credentials`, `.netrc`, Google
-credential JSON) before the agent starts. Brokered GitHub/HTTP tools and the
-remaining #16 isolation controls are still tracked in #16.
+credential JSON) before the agent starts. Brokered GitHub/HTTP tools are
+tracked in #48; guard allowlists and per-turn capabilities in #47.
 
 ## Trust boundaries
 
@@ -74,7 +74,7 @@ remaining #16 isolation controls are still tracked in #16.
    refuse redirects. The embedded Foundry runtime contacts the selected model
    provider with the host-side provider credential. No HTTP egress tool is
    exposed to the agent yet. When brokered HTTP egress is added, allowlist
-   matching must cover normalized/decoded URLs and redirect refusal (#16).
+   matching must cover normalized/decoded URLs and redirect refusal (#48).
 7. **Supply chain.** Node is pinned, npm dependencies are locked, third-party
    Actions are pinned by SHA, and deterministic CI needs no tokens, network or
    Docker. The transitive `glob` audit advisory is tracked in
@@ -124,7 +124,7 @@ only with labels, `issues: write` for submission.
 - Embedded mode has no OS sandbox, no network namespace isolation and no
   credential separation; treat it as a development surface. Isolated mode adds
   the read-only workspace, host-side Vertex token boundary and the
-  credential-file preflight, while brokered tools remain tracked in #16.
+  credential-file preflight, while brokered tools remain tracked in #48.
 - A single in-flight model turn can overshoot a budget before the next event.
 - Model-provider availability, pricing and rate limits are outside Assay's
   control; usage/cost can be zero when a provider does not report it.

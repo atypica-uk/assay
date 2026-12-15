@@ -20,8 +20,9 @@ GitHub review.
 > mode is not an OS or credential sandbox. Isolated mode (`runtime.mode:
 > "isolated"`, with the Vertex provider plugin) can be enabled on a Linux host
 > with Docker/Podman; it refuses workspaces containing credential files before
-> the agent starts. Brokered tools and the remaining isolation controls are
-> tracked in [#16](https://github.com/atypica-uk/assay/issues/16).
+> the agent starts. Brokered tools are tracked in
+> [#48](https://github.com/atypica-uk/assay/issues/48); guard allowlists and
+> per-turn capabilities in [#47](https://github.com/atypica-uk/assay/issues/47).
 > Run embedded mode only in a trusted development environment or a
 > least-privilege CI job. See [Security model and limitations](docs/security.md)
 > and the [threat model](docs/threat-model.md).
@@ -87,8 +88,9 @@ structured artifacts, an isolated read-only executor, brokered GitHub/HTTP tools
 and a provider route for the selected model backend. By default the workflow
 runs in Foundry's embedded runtime with `read`/`glob`/`grep` tools. Isolated
 mode (`runtime.mode: "isolated"`) is available with a read-only workspace and
-the Vertex plugin route; brokered tools and the remaining controls are tracked
-in [#16](https://github.com/atypica-uk/assay/issues/16).
+the Vertex plugin route; brokered tools and guard allowlists are tracked in
+[#48](https://github.com/atypica-uk/assay/issues/48) and
+[#47](https://github.com/atypica-uk/assay/issues/47).
 
 ## Quickstart
 
@@ -193,8 +195,9 @@ coverage and self-authored non-approval; a policy error fails closed with
 The Foundry engine runs in **embedded mode** by default: it uses the caller's
 workspace and provider environment. Isolated mode can be configured with
 `runtime.mode: "isolated"` (Linux with Docker/Podman), including the Vertex
-provider plugin; the remaining isolation controls are tracked in
-[#16](https://github.com/atypica-uk/assay/issues/16). Credentials are never
+provider plugin; brokered tools and guard allowlists are tracked in
+[#48](https://github.com/atypica-uk/assay/issues/48) and
+[#47](https://github.com/atypica-uk/assay/issues/47). Credentials are never
 written to the payload or logs. See the
 [threat model](docs/threat-model.md) for all trust boundaries.
 
