@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
@@ -33,6 +35,47 @@ describe("action metadata", () => {
     expect(run).toContain("--engine");
     expect(run).toContain("--github");
     expect(run).toContain("--annotations");
+    expect(run).toContain('case "$code" in');
+    expect(run).toContain("0|10|20) exit 0");
+  });
+
+  it("fails the step for aborts and runtime errors but not verdict codes", () => {
+    const action = parse(readFileSync(path.join(repoRoot, "action.yml"), "utf8")) as {
+      runs: { steps: Array<{ run?: string }> };
+    };
+    const script = action.runs.steps.find((step) => step.run?.includes("dist/cli.js"))?.run;
+    expect(script).toBeDefined();
+    const executable = script!.replaceAll("${{ github.action_path }}", repoRoot);
+    for (const [cliCode, expected] of [
+      [0, 0],
+      [10, 0],
+      [20, 0],
+      [1, 1],
+      [2, 2],
+      [130, 130],
+      [143, 143],
+    ] as const) {
+      const bin = mkdtempSync(path.join(tmpdir(), "assay-action-"));
+      try {
+        const fakeNode = path.join(bin, "node");
+        writeFileSync(fakeNode, `#!/usr/bin/env bash\nexit ${cliCode}\n`);
+        chmodSync(fakeNode, 0o755);
+        const result = spawnSync("bash", ["-c", executable], {
+          cwd: repoRoot,
+          env: {
+            PATH: `${bin}:${process.env.PATH ?? ""}`,
+            ASSAY_CONFIG: "assay.json",
+            ASSAY_DRY_RUN: "true",
+            ASSAY_ENGINE: "noop",
+            ASSAY_OUTPUT: "",
+          },
+          encoding: "utf8",
+        });
+        expect(result.status, `exit code ${cliCode}`).toBe(expected);
+      } finally {
+        rmSync(bin, { recursive: true, force: true });
+      }
+    }
   });
 
   it("ships a least-privilege, credential-free, concurrent reference workflow", () => {

@@ -1,8 +1,9 @@
 # Troubleshooting
 
 The CLI prints `<code>` labels such as `[REVIEW_FAILED]` on stderr and maps
-runtime/policy/submission errors to exit code `1`, usage errors to `2`, and
-normal verdicts to `0` approve, `10` comment or `20` request_changes.
+runtime/policy/submission errors to exit code `1`, usage errors to `2`, normal
+verdicts to `0` approve, `10` comment or `20` request_changes, and signal
+aborts to `130` (`SIGINT`) or `143` (`SIGTERM`).
 
 ## Configuration and validation
 
@@ -66,7 +67,8 @@ normal verdicts to `0` approve, `10` comment or `20` request_changes.
   expose secrets to untrusted PRs.
 - **Verdict codes in logs** — `10`/`20` are review verdicts, not failures. The
   Action converts verdict codes to success while runtime/usage codes `1`/`2`
-  fail the step. Use `--annotations` for visible verdict lines.
+  and signal aborts `130`/`143` fail the step. Use `--annotations` for visible
+  verdict lines.
 
 ## Model errors
 

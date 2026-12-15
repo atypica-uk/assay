@@ -104,12 +104,23 @@ CLI review exit codes reflect the final (post-policy) verdict:
 | `20` | `request_changes` |
 | `1` | runtime, policy or submission failure |
 | `2` | CLI usage error |
+| `130` | review aborted by `SIGINT` (128 + 2); aborts before submission starts |
+| `143` | review aborted by `SIGTERM` (128 + 15); aborts before submission starts |
+
+`SIGINT` and `SIGTERM` cancel GitHub prefetch and an in-flight review through
+the engine abort path. The CLI waits for the engine to close its runtime
+resources before exiting, so isolated executor containers, networks and IPC
+directories are cleaned up rather than orphaned. A signal received after
+host-side submission has started does not cancel the write sequence: the CLI
+lets the submission complete so no partial review is written, then returns the
+verdict exit code.
 
 `--annotations` prints GitHub workflow annotations for the verdict and anchored
 findings ahead of the payload on stdout. The Action passes `--annotations` and
 treats verdict codes `10`/`20` as successful step completion, surfacing the
-verdict through annotations and the submitted review; runtime/usage errors still
-fail the step. Local runs without `--annotations` print pure JSON.
+verdict through annotations and the submitted review; runtime/usage errors and
+signal aborts still fail the step. Local runs without `--annotations` print
+pure JSON.
 
 ## Base-branch rule
 

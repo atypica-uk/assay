@@ -22,8 +22,9 @@ annotations and job summary.
 The composite Action sets up the action's pinned Node version and invokes
 `dist/cli.js review ... --github --annotations` against
 `GITHUB_EVENT_PATH`. It forwards verdict exit codes `0`, `10` and `20` as
-successful completion and fails the step on runtime/usage exit codes `1` or
-`2`; see [Exit codes and annotations](policy.md#exit-codes-and-annotations).
+successful completion and fails the step on every other code, including
+runtime/usage errors `1`/`2` and signal aborts `130`/`143`; see
+[Exit codes and annotations](policy.md#exit-codes-and-annotations).
 This checkout includes the Action definition for development; release
 packaging and a pinned tag are tracked in #22. Run `npm run build` before
 testing the Action from a local checkout.

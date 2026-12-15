@@ -378,6 +378,64 @@ describe("github prefetch", () => {
     );
   });
 
+  it("aborts an in-flight prefetch with REVIEW_ABORTED", async () => {
+    const controller = new AbortController();
+    const hanging: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        if (init?.signal?.aborted) {
+          reject(init.signal.reason);
+          return;
+        }
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      });
+    const pending = prefetchGitHubContext({
+      config: config(),
+      repository: "o/r",
+      number: 7,
+      env: { GH_TOKEN: token },
+      fetch: hanging,
+      signal: controller.signal,
+    });
+    controller.abort("SIGINT");
+    await expect(pending).rejects.toMatchObject({ code: "REVIEW_ABORTED" });
+  });
+
+  it("does not swallow aborts during optional prefetch reads", async () => {
+    const optionalPaths = [
+      "/repos/o/r/pulls/7/commits",
+      "/repos/o/r/contents/.github/pull_request_template.md",
+    ];
+    for (const optionalPath of optionalPaths) {
+      const controller = new AbortController();
+      const base = makeFetch(routes());
+      const hangingOptional: typeof fetch = (input, init) => {
+        const url = new URL(String(input));
+        if (url.pathname === optionalPath) {
+          controller.abort("SIGINT");
+          return new Promise((_resolve, reject) => {
+            const signal = init?.signal;
+            if (signal?.aborted) {
+              reject(signal.reason);
+              return;
+            }
+            signal?.addEventListener("abort", () => reject(signal?.reason));
+          });
+        }
+        return base.fetch(input, init);
+      };
+      await expect(
+        prefetchGitHubContext({
+          config: config(),
+          repository: "o/r",
+          number: 7,
+          env: { GH_TOKEN: token },
+          fetch: hangingOptional,
+          signal: controller.signal,
+        }),
+      ).rejects.toMatchObject({ code: "REVIEW_ABORTED" });
+    }
+  });
+
   it("reads the configured policy file from the base ref only", async () => {
     const policyPath = "/repos/o/r/contents/.github/assay-policy.json";
     const basePolicy = JSON.stringify({ version: 1, gate: { comment: { always: true } } });
