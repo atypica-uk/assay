@@ -80,9 +80,11 @@ tools are tracked in #48.
    matching must cover normalized/decoded URLs and redirect refusal (#48).
 7. **Supply chain.** Node is pinned, npm dependencies are locked, third-party
    Actions are pinned by SHA, and deterministic CI needs no tokens, network or
-   Docker. The transitive `glob` audit advisory is tracked in
-   [follow-ups](followups.md). Action release pinning and packaging are tracked
-   in #22.
+   Docker. Releases publish the built npm package with OIDC provenance through
+   a least-privilege release workflow; tagged Action runs install the exact
+   matching package version with lifecycle scripts disabled. See
+   [Release and distribution](release.md). The transitive `glob` advisory is
+   tracked in [follow-ups](followups.md).
 
 ## Host-owned side effects
 

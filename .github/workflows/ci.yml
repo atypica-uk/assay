@@ -41,3 +41,5 @@ jobs:
             exit "$code"
           fi
       - run: node dist/cli.js validate-config --config assay.example.json
+      - name: Pack clean-install smoke test
+        run: npm run smoke:pack

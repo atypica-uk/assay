@@ -28,6 +28,12 @@ runs:
       with:
         node-version-file: ${{ github.action_path }}/.node-version
 
+    - name: Install Assay
+      shell: bash
+      run: |
+        bin="$(bash "${{ github.action_path }}/scripts/action-install.sh" "${{ github.action_path }}")"
+        echo "ASSAY_BIN=$bin" >> "$GITHUB_ENV"
+
     - name: Run Assay
       shell: bash
       env:
@@ -47,7 +53,7 @@ runs:
           args+=(--output "$ASSAY_OUTPUT")
         fi
         set +e
-        node "${{ github.action_path }}/dist/cli.js" "${args[@]}"
+        node "$ASSAY_BIN" "${args[@]}"
         code=$?
         set -e
         # Verdict codes (10 comment, 20 request_changes) are reported through

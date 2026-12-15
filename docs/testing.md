@@ -135,7 +135,10 @@ The `check` CI job runs on the repository's pinned Node version and executes:
    baseline regressions — deterministic and credential-free, so it runs on
    every pull request;
 8. a built CLI fixture dry run accepting only verdict exit codes
-   (`0`, `10`, `20`), followed by `validate-config`.
+   (`0`, `10`, `20`), followed by `validate-config`;
+9. `npm run smoke:pack`, which packs the npm tarball and installs it into a
+   clean project with scripts disabled to exercise the CLI and library exports
+   (using the npm cache populated by `npm ci` when available).
 
 The job has no repository secrets, no external service dependencies and no
 Docker requirement. `npm test` runs both unit and fixture suites locally.

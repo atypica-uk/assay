@@ -28,7 +28,7 @@ describe("action metadata", () => {
 
   it("runs the packaged CLI entrypoint with the same review command", () => {
     expect(action.runs.using).toBe("composite");
-    const run = action.runs.steps.find((step) => step.run?.includes("dist/cli.js"))?.run;
+    const run = action.runs.steps.find((step) => step.run?.includes("review --config"))?.run;
     expect(run).toBeDefined();
     expect(run).toContain("review --config");
     expect(run).toContain("--dry-run");
@@ -43,7 +43,7 @@ describe("action metadata", () => {
     const action = parse(readFileSync(path.join(repoRoot, "action.yml"), "utf8")) as {
       runs: { steps: Array<{ run?: string }> };
     };
-    const script = action.runs.steps.find((step) => step.run?.includes("dist/cli.js"))?.run;
+    const script = action.runs.steps.find((step) => step.run?.includes("review --config"))?.run;
     expect(script).toBeDefined();
     const executable = script!.replaceAll("${{ github.action_path }}", repoRoot);
     for (const [cliCode, expected] of [
