@@ -63,6 +63,13 @@ export const thresholdsSchema = z
           message: `rule for "${rule.metric}" needs a min or a max`,
         });
       }
+      if (rule.min !== undefined && rule.max !== undefined && rule.min > rule.max) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["rules", index],
+          message: `rule for "${rule.metric}" has min greater than max`,
+        });
+      }
     });
   });
 export type Thresholds = z.infer<typeof thresholdsSchema>;

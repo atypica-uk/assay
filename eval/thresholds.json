@@ -2,8 +2,11 @@
   "version": 1,
   "rules": [
     { "metric": "cases.failed", "max": 0 },
+    { "metric": "quality.precision", "min": 0.6 },
     { "metric": "quality.recall", "min": 1 },
     { "metric": "quality.verdictAccuracy", "min": 1 },
+    { "metric": "quality.blockingAccuracy", "min": 1 },
+    { "metric": "quality.verificationAccuracy", "min": 1 },
     { "metric": "findings.duplicates", "max": 0 },
     { "metric": "findings.falsePositives", "max": 1 }
   ]

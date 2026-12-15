@@ -42,8 +42,8 @@ const HELP = `Assay — agentic pull-request review
 
 Usage:
   assay review --config <file> [--github [--repo <owner/name>] [--pr <number>] | --fixture <dir> | --event <file>] [--dry-run] [--engine foundry|noop] [--output <file>]
-  assay eval run [--corpus <dir>] [--mode replay|live] [--filter <ids>] [--thresholds <file>] [--baseline <file>]
-  assay eval compare [--corpus <dir>] [--config-a <file>] [--config-b <file>]
+  assay eval run [--corpus <dir>] [--mode replay|live] [--filter <ids>] [--config <file>] [--thresholds <file>] [--baseline <file>]
+  assay eval compare [--corpus <dir>] [--mode replay|live] [--config-a <file>] [--config-b <file>]
   assay validate-config [--config <file>]
   assay version
   assay help
@@ -427,7 +427,10 @@ function validateConfig(args: readonly string[], io: CliIO): void {
 /** Runs one CLI invocation and returns its process exit code. */
 export async function runCli(argv: readonly string[], io: CliIO = defaultIO()): Promise<number> {
   try {
-    if (argv.includes("--help") || argv.includes("-h")) {
+    if (
+      (argv[0] === "--help" || argv[0] === "-h") ||
+      (argv[0] !== "eval" && (argv.includes("--help") || argv.includes("-h")))
+    ) {
       io.stdout(HELP);
       return 0;
     }

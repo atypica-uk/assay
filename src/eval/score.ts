@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Finding, ReviewPayload, ReviewVerdict } from "../contracts/review.js";
 import type { TelemetryUsage } from "../telemetry/collector.js";
 import type { GroundTruthFinding } from "./corpus.js";
@@ -358,6 +359,54 @@ export function summarize(input: {
     perCase: [...input.scores],
   };
 }
+
+const nonnegative = z.number().finite().nonnegative();
+const accuracy = nonnegative.max(1).nullable();
+const count = z.number().int().nonnegative();
+
+/** Validation schema for a recorded evaluation summary (baseline/artifact). */
+export const evalSummarySchema = z.looseObject({
+  version: z.literal(1),
+  mode: z.enum(["replay", "live"]),
+  corpus: z.string().min(1),
+  recordedAt: z.string().min(1).optional(),
+  cases: z.strictObject({ total: count, scored: count, failed: count }),
+  findings: z.strictObject({
+    produced: count,
+    detected: count,
+    missed: count,
+    falsePositives: count,
+    duplicates: count,
+  }),
+  quality: z.strictObject({
+    precision: nonnegative.max(1),
+    recall: nonnegative.max(1),
+    falsePositiveRate: nonnegative.max(1),
+    duplicateRate: nonnegative.max(1),
+    verdictAccuracy: accuracy,
+    blockingAccuracy: accuracy,
+    verificationAccuracy: accuracy,
+  }),
+  coverage: z.strictObject({
+    filesReviewed: count,
+    changedFiles: count,
+    ratio: nonnegative,
+  }),
+  usage: z.strictObject({
+    inputTokens: nonnegative,
+    outputTokens: nonnegative,
+    totalTokens: nonnegative,
+    costUsd: nonnegative,
+    turns: nonnegative,
+    attempts: nonnegative,
+  }),
+  latency: z.strictObject({
+    totalMs: nonnegative,
+    p50Ms: nonnegative,
+    p95Ms: nonnegative,
+  }),
+  perCase: z.array(z.unknown()),
+});
 
 /** Flat metric names addressable by thresholds and baselines. */
 export const KNOWN_METRICS = [

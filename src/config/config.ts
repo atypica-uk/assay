@@ -323,8 +323,18 @@ function parseConfigFile(file: string, text: string): unknown {
   invalid(`Configuration must be a .json, .yaml or .yml file: ${file}`);
 }
 
-/** Loads, parses and validates an Assay configuration file. */
-export function loadConfig(file: string, cwd: string = process.cwd()): LoadedConfig {
+/** A parsed configuration file before schema defaults and workspace resolution. */
+export interface ConfigDocument {
+  path: string;
+  directory: string;
+  raw: unknown;
+}
+
+/** Reads and parses a configuration file without applying schema defaults. */
+export function readConfigDocument(
+  file: string,
+  cwd: string = process.cwd(),
+): ConfigDocument {
   const configPath = path.resolve(cwd, file);
   let text: string;
   try {
@@ -339,8 +349,20 @@ export function loadConfig(file: string, cwd: string = process.cwd()): LoadedCon
     }
     invalid(`Configuration file could not be read: ${configPath}`, undefined, error);
   }
+  return {
+    path: configPath,
+    directory: path.dirname(configPath),
+    raw: parseConfigFile(configPath, text),
+  };
+}
 
-  const parsed = assayConfigSchema.safeParse(parseConfigFile(configPath, text));
+/** Validates a parsed configuration object and resolves its workspace. */
+export function resolveConfig(
+  raw: unknown,
+  configPath: string,
+  directory: string = path.dirname(configPath),
+): LoadedConfig {
+  const parsed = assayConfigSchema.safeParse(raw);
   if (!parsed.success) {
     throw new AssayError({
       code: "CONFIG_INVALID",
@@ -351,7 +373,6 @@ export function loadConfig(file: string, cwd: string = process.cwd()): LoadedCon
     });
   }
 
-  const directory = path.dirname(configPath);
   const workspace = path.resolve(directory, parsed.data.paths.workspace);
   let stats;
   try {
@@ -371,4 +392,10 @@ export function loadConfig(file: string, cwd: string = process.cwd()): LoadedCon
   }
 
   return { path: configPath, directory, workspace, config: parsed.data };
+}
+
+/** Loads, parses and validates an Assay configuration file. */
+export function loadConfig(file: string, cwd: string = process.cwd()): LoadedConfig {
+  const document = readConfigDocument(file, cwd);
+  return resolveConfig(document.raw, document.path, document.directory);
 }

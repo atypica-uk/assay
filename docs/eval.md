@@ -21,9 +21,11 @@ node dist/cli.js eval compare --help
 | `live` | Real Foundry engine with the case's configured provider | Requires `ASSAY_LIVE=1` and the provider credentials | Periodic quality/cost measurement of real models |
 
 Live mode is gated: `--mode live` without `ASSAY_LIVE=1` exits with a usage
-error (code 2). No live eval runs in CI. Replay mode is fully deterministic —
-the scripted runtime returns fixed responses and fixed usage — so its quality
-and usage metrics are stable across machines and comparable against a recorded
+error (code 2). No live eval runs in CI. Seeded cases carry a test model and
+scripted responses, so live mode needs a `--config <file>` override with the
+real model/provider settings; replay mode is fully deterministic — the
+scripted runtime returns fixed responses and fixed usage — so its quality and
+usage metrics are stable across machines and comparable against a recorded
 baseline.
 
 ## Corpus format
@@ -123,7 +125,9 @@ correctness, verified count, coverage, usage and wall time. The aggregate
 bounded failure record (`{code, message}`) for cases that could not run. Raw
 artifacts are for debugging corpus and pipeline changes; the pipeline keeps
 credentials host-side by construction and replay mode runs with an empty
-environment, so these files never carry secrets. Keep them out of version
+environment, so credential values never enter the artifacts. Raw payloads still
+contain review data from the case (findings, evidence snippets and summary
+prose), so treat them as private corpus output and keep them out of version
 control — the repository ignores `eval/runs/`.
 
 ## Thresholds and baselines
@@ -137,10 +141,12 @@ control — the repository ignores `eval/runs/`.
 }
 ```
 
-Every rule needs a `min` or a `max` on one of the metric names above; a rule
-with neither fails validation. `eval run` applies `eval/thresholds.json`
-automatically when it exists (override with `--thresholds`), exits 1 on any
-violation and prints each breach on stderr.
+Every rule needs a `min` or a `max` on one of the metric names above, and
+`min` cannot exceed `max`; invalid rules fail validation. `eval run` applies
+`eval/thresholds.json` automatically when it exists (override with
+`--thresholds`), exits 1 on any violation and prints each breach on stderr.
+The seeded thresholds gate failed cases, precision/recall floors, verdict,
+blocking and verification accuracies, duplicates and false positives.
 
 A baseline is a recorded `EvalSummary` (`eval/baseline.json` by default):
 
@@ -150,22 +156,26 @@ node dist/cli.js eval run                          # compare against it (auto-de
 node dist/cli.js eval run --baseline-tolerance 0.05 # allow a 5% band
 ```
 
-`eval run` compares the recorded run against `eval/baseline.json` when it
-exists (override with `--baseline`) and exits 1 when any directional metric
-regressed. Comparison respects each metric's direction: quality metrics improve
-when higher, cost and error metrics improve when lower, and structural counts
-(`cases.total`, `findings.produced`, `coverage.ratio`) plus latency are neutral
-because they depend on the corpus shape and machine timing, not on review
-quality. `--baseline-tolerance` widens the regression band relatively; a
-baseline of zero makes any movement a change. Filtered runs (`--filter`) skip
-the automatic baseline comparison because a subset aggregates differently from
-the full corpus; pass `--baseline` explicitly to compare anyway. The seeded
-baseline is committed and deterministic in replay mode, so the CI gate is
-stable.
+`--record-baseline` writes the baseline only after a passing run (no failed
+cases and no threshold breaches) and skips the comparison pass; a failing run
+does not overwrite the baseline. Otherwise `eval run` compares the recorded run
+against `eval/baseline.json` when it exists (override with `--baseline`) and
+exits 1 when any directional metric regressed. Comparison respects each
+metric's direction: quality metrics improve when higher, cost and error metrics
+improve when lower, and structural counts (`cases.total`, `findings.produced`,
+`coverage.ratio`) plus latency are neutral because they depend on the corpus
+shape and machine timing, not on review quality. `--baseline-tolerance` widens
+the regression band relatively; a baseline of zero makes any movement a change.
+Filtered runs (`--filter`) skip the automatic baseline comparison because a
+subset aggregates differently from the full corpus, and an automatic baseline
+only applies when its recorded mode and corpus match the current run. An
+explicit `--baseline` from another mode or corpus fails with `EVAL_INVALID`.
+The seeded baseline is committed and deterministic in replay mode, so the CI
+gate is stable.
 
 ## Comparing two configurations
 
-`eval compare` runs the corpus twice under two fallback configurations and
+`eval compare` runs the corpus twice under two configuration overrides and
 diffs the aggregate metrics in one command:
 
 ```sh
@@ -174,11 +184,17 @@ node dist/cli.js eval compare \
   --config-b configs/candidate.json
 ```
 
-`--config-a`/`--config-b` apply to cases that do not ship their own
-`assay.json`; cases with their own config always use it. `--out-a`/`--out-b`
-write each pass as a machine-readable summary. The comparison prints one row
-per metric that moved (directional rows always; neutral rows when the value
-moved, e.g. latency) and exits 0 — it is a measurement tool, not a gate.
+`--config-a`/`--config-b` merge their fields over each case's `assay.json`:
+override fields win, nested objects merge and arrays replace, so a small
+model/provider/`review.modelChains` override compares configurations while
+preserving each case's criteria and finder setup. `eval run --config <file>`
+uses the same merge for all cases. Cases without `assay.json` use the override
+alone; without either, neutral eval defaults apply. Use `--config <file>` with
+`eval run --mode live` to supply the real model/provider over the seeded cases.
+`--out-a`/`--out-b` write each pass as a machine-readable summary. The
+comparison prints one row per metric that moved (directional rows always;
+neutral rows when the value moved, e.g. latency) and exits 0 — it is a
+measurement tool, not a gate.
 
 ## Adding a case
 

@@ -428,9 +428,18 @@ describe("scoring", () => {
 });
 
 describe("thresholds", () => {
-  it("rejects rules without a bound and unknown metrics", () => {
+  it("rejects rules without a bound, inverted bounds and unknown metrics", () => {
     expectEvalCode(() => parseThresholds(JSON.stringify({ version: 1, rules: [{ metric: "quality.recall" }] })));
     expectEvalCode(() => parseThresholds(JSON.stringify({ version: 1, rules: [{ metric: "nope", min: 1 }] })));
+    expectEvalCode(
+      () =>
+        parseThresholds(
+          JSON.stringify({
+            version: 1,
+            rules: [{ metric: "quality.recall", min: 2, max: 1 }],
+          }),
+        ),
+    );
     expectEvalCode(() => parseThresholds("{not json"));
   });
 
@@ -565,6 +574,20 @@ describe("replay end to end", () => {
     expect(perCase.get("duplicate-drafts")!.duplicates).toBe(0);
   });
 
+  it("keeps replay credential-free when an override names a provider key", async () => {
+    const dir = tempRoot();
+    const override = path.join(dir, "override.json");
+    writeJson(override, { provider: { apiKeyEnv: "ASSAY_EVAL_MISSING_KEY" } });
+    const { summary } = await runEvalCorpus({
+      corpusDir,
+      mode: "replay",
+      cwd: repoRoot,
+      env: {},
+      configOverride: override,
+    });
+    expect(summary.cases).toEqual({ total: 4, scored: 4, failed: 0 });
+  });
+
   it("runs a filtered subset and rejects unknown filters", async () => {
     const { summary } = await runEvalCorpus({
       corpusDir,
@@ -659,12 +682,25 @@ describe("eval cli", () => {
   });
 
   it("prints help for the eval command", async () => {
-    for (const args of [["eval"], ["eval", "help"], ["eval", "--help"]]) {
+    for (const args of [["eval"], ["eval", "help"], ["eval", "--help"], ["eval", "run", "--help"], ["eval", "compare", "--help"]]) {
       const run = capture();
       expect(await runCli(args, run.io)).toBe(0);
       expect(run.stdout()).toContain("assay eval");
       expect(run.stdout()).toContain("assay eval compare");
+      expect(run.stdout()).toContain("Run options:");
     }
+  });
+
+  it("rejects an empty filter list and a missing compare config", async () => {
+    const run = capture();
+    expect(await runCli(["eval", "run", "--filter", ""], run.io)).toBe(2);
+    expect(run.stderr()).toContain("--filter requires at least one case id");
+
+    const compare = capture();
+    expect(
+      await runCli(["eval", "compare", "--config-a", "missing-config.json"], compare.io),
+    ).toBe(1);
+    expect(compare.stderr()).toContain("[CONFIG_MISSING]");
   });
 
   it("rejects unknown subcommands and options with a usage error", async () => {
@@ -736,17 +772,102 @@ describe("eval cli", () => {
     expect(compared.stderr()).toBe("");
   });
 
-  it("compares two configs in one command", async () => {
+  it("rejects malformed and mismatched baselines", async () => {
+    const dir = tempRoot();
+    const malformed = path.join(dir, "malformed.json");
+    writeJson(malformed, { version: 1 });
+    const bad = capture();
+    expect(await runCli(["eval", "run", "--baseline", malformed], bad.io)).toBe(1);
+    expect(bad.stderr()).toContain("[EVAL_INVALID]");
+    expect(bad.stderr()).toContain("not a valid evaluation summary");
+
+    const live = summarize({
+      mode: "live",
+      corpus: "eval/corpus",
+      totalCases: 4,
+      scores: [],
+    });
+    const mismatched = path.join(dir, "live.json");
+    writeJson(mismatched, live);
+    const mismatch = capture();
+    expect(await runCli(["eval", "run", "--baseline", mismatched], mismatch.io)).toBe(1);
+    expect(mismatch.stderr()).toContain("[EVAL_INVALID]");
+    expect(mismatch.stderr()).toContain("recorded in live mode");
+  });
+
+  it("does not record a baseline for a failing run", async () => {
+    const dir = tempRoot();
+    const baseline = path.join(dir, "baseline.json");
+    const thresholds = path.join(dir, "thresholds.json");
+    writeJson(thresholds, {
+      version: 1,
+      rules: [{ metric: "quality.recall", min: 2 }],
+    });
     const run = capture();
-    const code = await runCli(
-      [
-        "eval", "compare",
-        "--config-a", "eval/corpus/deadline-escape/assay.json",
-        "--config-b", "eval/corpus/refuted-noise/assay.json",
-      ],
-      run.io,
+    expect(
+      await runCli(
+        [
+          "eval",
+          "run",
+          "--record-baseline",
+          "--baseline",
+          baseline,
+          "--thresholds",
+          thresholds,
+        ],
+        run.io,
+      ),
+    ).toBe(1);
+    expect(run.stderr()).toContain("baseline was not recorded");
+    expect(() => readFileSync(baseline)).toThrow();
+  });
+
+  it("merges config overrides over case configs for run and compare", async () => {
+    const dir = tempRoot();
+    const configA = path.join(dir, "config-a.json");
+    const configB = path.join(dir, "config-b.json");
+    writeJson(configA, {
+      version: 1,
+      model: { provider: "test", model: "config-a" },
+      review: { finders: 1 },
+    });
+    writeJson(configB, {
+      version: 1,
+      model: { provider: "test", model: "config-b" },
+      review: { finders: 2 },
+    });
+
+    const compared = capture();
+    const compareCode = await runCli(
+      ["eval", "compare", "--config-a", configA, "--config-b", configB],
+      compared.io,
     );
-    expect(code).toBe(0);
-    expect(run.stdout()).toContain("metric changes");
+    expect(compareCode).toBe(0);
+    expect(compared.stdout()).toMatch(/[1-9]\d* metric\(s\) changed/);
+    expect(compared.stdout()).toContain("usage.totalTokens");
+
+    const out = path.join(dir, "override.json");
+    const overridden = capture();
+    expect(
+      await runCli(
+        [
+          "eval",
+          "run",
+          "--config",
+          configB,
+          "--filter",
+          "clean-change,deadline-escape,duplicate-drafts,refuted-noise",
+          "--out",
+          out,
+        ],
+        overridden.io,
+      ),
+    ).toBe(0);
+    const summary = JSON.parse(readFileSync(out, "utf8")) as EvalSummary;
+    const baseline = JSON.parse(
+      readFileSync(path.join(repoRoot, "eval", "baseline.json"), "utf8"),
+    ) as EvalSummary;
+    expect(summary.usage.turns).toBeGreaterThan(baseline.usage.turns);
+    expect(summary.cases).toEqual({ total: 4, scored: 4, failed: 0 });
   });
 });

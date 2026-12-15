@@ -9,7 +9,7 @@ import {
   parseThresholds,
   type ComparisonRow,
 } from "../eval/thresholds.js";
-import type { EvalSummary } from "../eval/score.js";
+import { evalSummarySchema, type EvalSummary } from "../eval/score.js";
 import type { CliIO } from "./run.js";
 
 const EVAL_HELP = `Assay eval — evaluation harness for review quality
@@ -23,17 +23,17 @@ Run options:
   --corpus <dir>            Corpus root (default: eval/corpus)
   --mode <mode>             replay (scripted models, no credentials) or live (real engines; requires ASSAY_LIVE=1)
   --filter <ids>            Comma-separated case ids to run; defaults to every case
-  --config <file>           Fallback config for cases without their own assay.json
+  --config <file>           Config fields merged over each case's assay.json (alone when absent)
   --out <file>              Write the machine-readable run summary JSON here
   --raw <dir>               Write each case's raw payload artifact here
   --thresholds <file>       Fail when metrics breach these bounds (default: eval/thresholds.json when present)
   --baseline <file>         Compare against a recorded baseline (default: eval/baseline.json when present)
-  --record-baseline          Write the run summary to the baseline file, replacing it
+  --record-baseline          Write the run summary to the baseline file after a passing run
   --baseline-tolerance <n>  Relative band around baseline metrics; 0 flags any regression
 
 Compare options:
-  --config-a <file>         Fallback config for pass A (cases without their own assay.json)
-  --config-b <file>         Fallback config for pass B
+  --config-a <file>         Config fields merged over each case's assay.json for pass A
+  --config-b <file>         Config fields merged over each case's assay.json for pass B
 
 Exit codes: 0 pass, 1 regressions or failed cases, 2 usage.
 `;
@@ -114,10 +114,12 @@ function parseRunArgs(args: readonly string[], env: NodeJS.ProcessEnv): RunArgs 
       }
       case "--filter": {
         const [value, next] = takeValue(args, index, name);
-        parsed.filter = value
+        const ids = value
           .split(",")
           .map((entry) => entry.trim())
           .filter((entry) => entry !== "");
+        if (ids.length === 0) usage("--filter requires at least one case id");
+        parsed.filter = ids;
         index = next;
         break;
       }
@@ -286,8 +288,9 @@ function readBaseline(io: CliIO, file: string): EvalSummary {
       message: `Baseline file does not exist: ${resolved}; record one with --record-baseline`,
     });
   }
+  let input: unknown;
   try {
-    return JSON.parse(readFileSync(resolved, "utf8")) as EvalSummary;
+    input = JSON.parse(readFileSync(resolved, "utf8")) as unknown;
   } catch (error) {
     throw new AssayError({
       code: "EVAL_INVALID",
@@ -295,6 +298,18 @@ function readBaseline(io: CliIO, file: string): EvalSummary {
       cause: error,
     });
   }
+  const parsed = evalSummarySchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AssayError({
+      code: "EVAL_INVALID",
+      message: `Baseline file is not a valid evaluation summary: ${resolved}`,
+      details: parsed.error.issues.map((issue) => ({
+        path: issue.path.join("."),
+        message: issue.message,
+      })),
+    });
+  }
+  return parsed.data as EvalSummary;
 }
 
 /** `assay eval run` — execute the corpus, gate on thresholds/baseline. */
@@ -307,16 +322,16 @@ export async function evalRun(args: readonly string[], io: CliIO): Promise<numbe
     cwd: io.cwd,
     env: io.env,
     ...(parsed.filter === undefined ? {} : { filter: parsed.filter }),
-    ...(parsed.fallbackConfig === undefined ? {} : { fallbackConfig: parsed.fallbackConfig }),
+    ...(parsed.fallbackConfig === undefined
+      ? {}
+      : { configOverride: parsed.fallbackConfig }),
     ...(parsed.rawDir === undefined ? {} : { rawDir: path.resolve(io.cwd, parsed.rawDir) }),
   });
   const recorded = { ...summary, recordedAt: new Date().toISOString() };
   renderSummary(io, recorded);
-
-  let failed = false;
   if (parsed.out !== undefined) writeArtifact(io, parsed.out, recorded);
-  if (parsed.recordBaseline) writeArtifact(io, parsed.baseline ?? "eval/baseline.json", recorded);
 
+  let failed = recorded.cases.failed > 0;
   const thresholdFile =
     parsed.thresholds ??
     (existsSync(path.resolve(io.cwd, "eval/thresholds.json")) ? "eval/thresholds.json" : undefined);
@@ -331,9 +346,20 @@ export async function evalRun(args: readonly string[], io: CliIO): Promise<numbe
     if (violations.length > 0) failed = true;
   }
 
-  // Auto-compare against the recorded baseline only for full-corpus runs: a
-  // filtered subset aggregates differently, so comparing it to the baseline
-  // would flag meaningless "regressions". An explicit --baseline still wins.
+  if (parsed.recordBaseline) {
+    if (failed) {
+      io.stderr(
+        "assay eval: baseline was not recorded because the run failed thresholds or cases\n",
+      );
+      return 1;
+    }
+    writeArtifact(io, parsed.baseline ?? "eval/baseline.json", recorded);
+    return 0;
+  }
+
+  // Auto-compare against the recorded baseline only for full-corpus runs of the
+  // same mode and corpus: a filtered subset or another mode aggregates
+  // differently, so comparing it would flag meaningless "regressions".
   const baselineFile =
     parsed.baseline ??
     (parsed.filter === undefined && existsSync(path.resolve(io.cwd, "eval", "baseline.json"))
@@ -341,12 +367,22 @@ export async function evalRun(args: readonly string[], io: CliIO): Promise<numbe
       : undefined);
   if (baselineFile !== undefined) {
     const baseline = readBaseline(io, baselineFile);
-    const rows = compareSummaries(baseline, recorded, parsed.baselineTolerance);
-    renderComparison(io, rows);
-    if (rows.some((row) => row.status === "regressed")) failed = true;
+    const comparable =
+      baseline.mode === recorded.mode && baseline.corpus === recorded.corpus;
+    if (!comparable) {
+      if (parsed.baseline !== undefined) {
+        throw new AssayError({
+          code: "EVAL_INVALID",
+          message: `Baseline ${baselineFile} was recorded in ${baseline.mode} mode for corpus ${baseline.corpus}; this run is ${recorded.mode} mode for corpus ${recorded.corpus}`,
+        });
+      }
+    } else {
+      const rows = compareSummaries(baseline, recorded, parsed.baselineTolerance);
+      renderComparison(io, rows);
+      if (rows.some((row) => row.status === "regressed")) failed = true;
+    }
   }
 
-  if (recorded.cases.failed > 0) failed = true;
   return failed ? 1 : 0;
 }
 
@@ -360,14 +396,14 @@ export async function evalCompare(args: readonly string[], io: CliIO): Promise<n
     mode: parsed.mode,
     cwd: io.cwd,
     env: io.env,
-    ...(parsed.configA === undefined ? {} : { fallbackConfig: parsed.configA }),
+    ...(parsed.configA === undefined ? {} : { configOverride: parsed.configA }),
   });
   const passB = await runEvalCorpus({
     corpusDir,
     mode: parsed.mode,
     cwd: io.cwd,
     env: io.env,
-    ...(parsed.configB === undefined ? {} : { fallbackConfig: parsed.configB }),
+    ...(parsed.configB === undefined ? {} : { configOverride: parsed.configB }),
   });
   if (parsed.outA !== undefined) writeArtifact(io, parsed.outA, passA.summary);
   if (parsed.outB !== undefined) writeArtifact(io, parsed.outB, passB.summary);
@@ -389,7 +425,13 @@ export function evalHelp(io: CliIO): number {
 /** Dispatches `assay eval <subcommand>`. */
 export async function evalCommand(args: readonly string[], io: CliIO): Promise<number> {
   const [subcommand, ...rest] = args;
-  if (subcommand === undefined || subcommand === "help" || subcommand === "--help" || subcommand === "-h") {
+  if (
+    args.includes("--help") ||
+    args.includes("-h") ||
+    subcommand === undefined ||
+    subcommand === "help" ||
+    subcommand === "--help"
+  ) {
     return evalHelp(io);
   }
   if (subcommand === "run") return await evalRun(rest, io);

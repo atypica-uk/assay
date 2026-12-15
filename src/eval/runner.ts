@@ -2,15 +2,19 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { AssayError } from "../errors.js";
 import type { LoadedConfig } from "../config/config.js";
-import { loadConfig } from "../config/config.js";
+import { readConfigDocument } from "../config/config.js";
 import type { ReviewEngine } from "../review/engine.js";
 import { createFoundryReviewEngine } from "../review/foundry/engine.js";
 import { resolveReviewProfile } from "../review/profile.js";
 import { buildAgents } from "../review/foundry/workflow.js";
 import { runReview } from "../review/run.js";
-import { loadCorpus, loadScriptedModel, type CorpusCase } from "./corpus.js";
+import {
+  loadCaseConfig,
+  loadCorpus,
+  loadScriptedModel,
+  type CorpusCase,
+} from "./corpus.js";
 import { createScriptedFoundry } from "./scripted.js";
-import { defaultEvalConfig } from "./corpus.js";
 import { scoreCase, summarize, type CaseScore, type EvalSummary } from "./score.js";
 
 export type EvalMode = "replay" | "live";
@@ -25,8 +29,8 @@ export interface EvalCorpusRunOptions {
   env?: NodeJS.ProcessEnv;
   /** Case ids to run; defaults to every case in the corpus. */
   filter?: readonly string[];
-  /** Config applied to cases that do not ship their own assay.json. */
-  fallbackConfig?: string;
+  /** Config fields merged over each case's assay.json (or used alone when absent). */
+  configOverride?: string;
   /** Directory for per-case raw payload artifacts; omitted to retain none. */
   rawDir?: string;
 }
@@ -43,7 +47,7 @@ function failureOf(error: unknown): { code: string; message: string } {
   return { code: "REVIEW_FAILED", message: message.slice(0, 2_000) };
 }
 
-/** Writes one case's raw payload artifact; raw output never carries secrets. */
+/** Writes one case's raw payload artifact; credentials never enter payloads. */
 function writeRawArtifact(
   rawDir: string,
   corpusCase: CorpusCase,
@@ -70,28 +74,29 @@ function engineFor(corpusCase: CorpusCase, mode: EvalMode, loaded: LoadedConfig)
     buildAgents(profile.config).map((agent) => [agent.id, agent] as const),
   );
   const scripted = createScriptedFoundry(loadScriptedModel(corpusCase, mode), agents);
-  return createFoundryReviewEngine({ create: async () => scripted });
+  return createFoundryReviewEngine({
+    create: async () => scripted,
+    skipProviderChecks: true,
+  });
 }
 
-/** Loads the effective config for one case: case config, fallback, or defaults. */
-function configFor(corpusCase: CorpusCase, fallbackConfig: string | undefined, cwd: string): LoadedConfig {
-  if (corpusCase.configPath !== undefined) {
-    return loadConfig(corpusCase.configPath, cwd);
-  }
-  if (fallbackConfig !== undefined) {
-    return loadConfig(fallbackConfig, cwd);
-  }
-  return {
-    path: "(eval defaults)",
-    directory: cwd,
-    workspace: cwd,
-    config: defaultEvalConfig(),
-  };
+function configFor(
+  corpusCase: CorpusCase,
+  configOverride: string | undefined,
+  cwd: string,
+): LoadedConfig {
+  return loadCaseConfig(corpusCase, configOverride, cwd);
 }
 
 function selectCases(corpusDir: string, filter: readonly string[] | undefined): CorpusCase[] {
   const cases = loadCorpus(corpusDir);
   if (filter === undefined) return cases;
+  if (filter.length === 0) {
+    throw new AssayError({
+      code: "EVAL_INVALID",
+      message: "Eval filter must name at least one case",
+    });
+  }
   const byId = new Map(cases.map((corpusCase) => [corpusCase.id, corpusCase] as const));
   const selected: CorpusCase[] = [];
   for (const id of filter) {
@@ -110,6 +115,9 @@ function selectCases(corpusDir: string, filter: readonly string[] | undefined): 
 /** Runs every selected corpus case against its ground truth and aggregates. */
 export async function runEvalCorpus(options: EvalCorpusRunOptions): Promise<EvalCorpusRun> {
   const cases = selectCases(options.corpusDir, options.filter);
+  if (options.configOverride !== undefined) {
+    readConfigDocument(options.configOverride, options.cwd);
+  }
   const scores: CaseScore[] = [];
   for (const corpusCase of cases) {
     const started = Date.now();
@@ -117,7 +125,7 @@ export async function runEvalCorpus(options: EvalCorpusRunOptions): Promise<Eval
     let telemetry;
     let failure;
     try {
-      const loaded = configFor(corpusCase, options.fallbackConfig, options.cwd);
+      const loaded = configFor(corpusCase, options.configOverride, options.cwd);
       const engine = engineFor(corpusCase, options.mode, loaded);
       const run = await runReview({
         config: loaded,

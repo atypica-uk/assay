@@ -1,8 +1,12 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import type { AssayConfig } from "../config/config.js";
-import { assayConfigSchema, loadConfig } from "../config/config.js";
+import type { AssayConfig, LoadedConfig } from "../config/config.js";
+import {
+  assayConfigSchema,
+  readConfigDocument,
+  resolveConfig,
+} from "../config/config.js";
 import { reviewVerdicts } from "../contracts/review.js";
 import { AssayError } from "../errors.js";
 import type { ScriptedModel } from "./scripted.js";
@@ -196,8 +200,76 @@ export function loadScriptedModel(corpusCase: CorpusCase, mode: "replay" | "live
   ) as ScriptedModel;
 }
 
-/** Loads the case configuration, synthesizing neutral defaults when absent. */
-export function loadCaseConfig(corpusCase: CorpusCase): AssayConfig {
-  if (corpusCase.configPath === undefined) return defaultEvalConfig();
-  return loadConfig(corpusCase.configPath).config;
+function isConfigRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function mergeConfigRaw(base: unknown, override: unknown): unknown {
+  if (!isConfigRecord(base) || !isConfigRecord(override)) return override;
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(override)) {
+    const existing = base[key];
+    const mergedValue =
+      isConfigRecord(existing) && isConfigRecord(value)
+        ? mergeConfigRaw(existing, value)
+        : value;
+    Object.defineProperty(merged, key, {
+      value: mergedValue,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return merged;
+}
+
+/**
+ * Loads a case configuration with an optional override config merged over it.
+ * Override fields win; arrays are replaced. Without either file the neutral
+ * eval defaults apply to the working directory.
+ */
+export function loadCaseConfig(
+  corpusCase: CorpusCase,
+  overrideFile?: string,
+  cwd: string = process.cwd(),
+): LoadedConfig {
+  const caseDocument =
+    corpusCase.configPath === undefined
+      ? undefined
+      : readConfigDocument(corpusCase.configPath, cwd);
+  const overrideDocument =
+    overrideFile === undefined ? undefined : readConfigDocument(overrideFile, cwd);
+  if (caseDocument !== undefined && overrideDocument !== undefined) {
+    const raw = mergeConfigRaw(caseDocument.raw, overrideDocument.raw);
+    const overridePaths = isConfigRecord(overrideDocument.raw)
+      ? overrideDocument.raw.paths
+      : undefined;
+    const overrideWorkspace =
+      isConfigRecord(overridePaths) &&
+      Object.hasOwn(overridePaths, "workspace");
+    const directory = overrideWorkspace
+      ? overrideDocument.directory
+      : caseDocument.directory;
+    return resolveConfig(
+      raw,
+      `${caseDocument.path} + ${overrideDocument.path}`,
+      directory,
+    );
+  }
+  if (caseDocument !== undefined) {
+    return resolveConfig(caseDocument.raw, caseDocument.path, caseDocument.directory);
+  }
+  if (overrideDocument !== undefined) {
+    return resolveConfig(
+      overrideDocument.raw,
+      overrideDocument.path,
+      overrideDocument.directory,
+    );
+  }
+  return {
+    path: "(eval defaults)",
+    directory: cwd,
+    workspace: cwd,
+    config: defaultEvalConfig(),
+  };
 }
