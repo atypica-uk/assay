@@ -152,10 +152,11 @@ The Google auth action writes a credential file into the workspace by default
 mode hides name-matched `gha-creds-*.json` files and any workspace file pointed
 to by those environment variables, whatever its filename, from the filtered
 agent view. Hidden paths are listed in the warning and in agent prompts without
-their contents. The file stays in the host checkout, so Assay's host-side Vertex
-plugin can still mint tokens; do not move or delete it for Assay. If your
-Google login uses Workload Identity Federation, grant the workflow
-`id-token: write` in addition to Assay's read scopes.
+their contents. The file stays in the host checkout during the review so
+Assay's host-side Vertex plugin can still mint tokens; do not move or delete it
+before Assay runs. `google-github-actions/auth` may remove the file in its post
+step after the job ends. If your Google login uses Workload Identity Federation,
+grant the workflow `id-token: write` in addition to Assay's read scopes.
 
 ## Concurrency
 

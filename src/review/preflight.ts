@@ -166,11 +166,26 @@ export function findCredentialFiles(workspace: string): CredentialFinding[] {
   return findings;
 }
 
+function normalizeRepositoryPath(value: string): string {
+  const normalized = path.posix.normalize(value);
+  return normalized.startsWith("./") ? normalized.slice(2) : normalized;
+}
+
+function normalizeHiddenPaths(paths: readonly string[] = []): Set<string> {
+  return new Set(paths.map(normalizeRepositoryPath));
+}
+
 /** Returns credential-shaped findings for a collection of paths, deduped by path. */
-export function findCredentialPaths(paths: readonly string[]): CredentialFinding[] {
+export function findCredentialPaths(
+  paths: readonly string[],
+  knownHidden: readonly string[] = [],
+): CredentialFinding[] {
+  const hidden = normalizeHiddenPaths(knownHidden);
   const found = new Map<string, CredentialFinding>();
   for (const filePath of paths) {
-    const reason = credentialReasonForPath(filePath);
+    const reason = hidden.has(normalizeRepositoryPath(filePath))
+      ? "hidden workspace credential file"
+      : credentialReasonForPath(filePath);
     if (reason !== undefined && !found.has(filePath)) {
       found.set(filePath, { path: filePath, reason });
     }
@@ -201,12 +216,64 @@ function workspaceRelativePath(
   return undefined;
 }
 
+interface EnvironmentCredentialScan {
+  findings: CredentialFinding[];
+  inodeReasons: Map<string, string>;
+}
+
 function findEnvironmentCredentialFiles(
   root: string,
   rootReal: string,
   env: NodeJS.ProcessEnv,
-): CredentialFinding[] {
+): EnvironmentCredentialScan {
   const found = new Map<string, CredentialFinding>();
+  const inodeReasons = new Map<string, string>();
+  const addFinding = (relative: string, reason: string): void => {
+    if (relative !== "" && !found.has(relative)) {
+      found.set(relative, { path: relative, reason });
+    }
+  };
+  const inspectCandidate = (candidate: string, variable: string): void => {
+    const reason = `credential file referenced by ${variable}`;
+    const relative = workspaceRelativePath(root, rootReal, candidate);
+    if (relative !== undefined) {
+      const sourcePath = path.join(root, relative);
+      let stats;
+      try {
+        stats = lstatSync(sourcePath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+        throw preflightError(
+          `Isolated workspace scan could not inspect credential path referenced by ${variable}`,
+          error,
+        );
+      }
+      if (stats.isDirectory()) return;
+      if (!stats.isFile() && !stats.isSymbolicLink()) return;
+      addFinding(relative, reason);
+    }
+    let real: string;
+    try {
+      real = realpathSync(candidate);
+    } catch {
+      return;
+    }
+    let targetStats;
+    try {
+      targetStats = statSync(real, { bigint: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw preflightError(
+        `Isolated workspace scan could not inspect credential path referenced by ${variable}`,
+        error,
+      );
+    }
+    if (!targetStats.isFile()) return;
+    const inode = `${targetStats.dev}:${targetStats.ino}`;
+    if (!inodeReasons.has(inode)) inodeReasons.set(inode, reason);
+    const realRelative = workspaceRelativePath(root, rootReal, real);
+    if (realRelative !== undefined) addFinding(realRelative, reason);
+  };
   for (const variable of CREDENTIAL_ENV_VARS) {
     const raw = env[variable];
     if (raw === undefined || raw.trim() === "") continue;
@@ -214,37 +281,65 @@ function findEnvironmentCredentialFiles(
     const candidates = path.isAbsolute(value)
       ? [path.resolve(value)]
       : [...new Set([path.resolve(root, value), path.resolve(value)])];
-    for (const candidate of candidates) {
-      const relative = workspaceRelativePath(root, rootReal, candidate);
-      if (relative === undefined) continue;
-      const sourcePath = path.join(root, relative);
+    for (const candidate of candidates) inspectCandidate(candidate, variable);
+  }
+  return {
+    findings: [...found.values()].sort((left, right) => left.path.localeCompare(right.path)),
+    inodeReasons,
+  };
+}
+
+function findInodeMatches(
+  workspace: string,
+  inodeReasons: ReadonlyMap<string, string>,
+): CredentialFinding[] {
+  if (inodeReasons.size === 0) return [];
+  const findings: CredentialFinding[] = [];
+  let scanned = 0;
+  const stack: string[] = [workspace];
+  while (stack.length > 0) {
+    const directory = stack.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(directory, { withFileTypes: true });
+    } catch (error) {
+      throw preflightError(
+        `Credential preflight could not read the workspace directory: ${directory}`,
+        error,
+      );
+    }
+    for (const entry of entries) {
+      scanned += 1;
+      if (scanned > MAX_SCAN_ENTRIES) {
+        throw preflightError(
+          `Credential preflight scanned more than ${MAX_SCAN_ENTRIES} workspace entries without completing; the workspace is too large or contains a cycle`,
+        );
+      }
+      if (entry.isSymbolicLink()) continue;
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIPPED_DIRECTORIES.has(entry.name)) stack.push(full);
+        continue;
+      }
       let stats;
       try {
-        stats = lstatSync(sourcePath);
+        stats = lstatSync(full, { bigint: true });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
         throw preflightError(
-          `Isolated workspace scan could not inspect credential path referenced by ${variable}`,
+          `Isolated workspace scan could not inspect a workspace file`,
           error,
         );
       }
-      if (stats.isDirectory()) continue;
-      if (!stats.isFile() && !stats.isSymbolicLink()) continue;
-      const reason = `credential file referenced by ${variable}`;
-      if (!found.has(relative)) found.set(relative, { path: relative, reason });
-      try {
-        const real = realpathSync(sourcePath);
-        if (isInside(rootReal, real)) {
-          const realRelative = path.relative(rootReal, real);
-          if (realRelative !== "" && !found.has(realRelative)) {
-            found.set(realRelative, { path: realRelative, reason });
-          }
-        }
-      } catch {
+      if (!stats.isFile()) continue;
+      const reason = inodeReasons.get(`${stats.dev}:${stats.ino}`);
+      if (reason !== undefined) {
+        findings.push({ path: path.relative(workspace, full), reason });
       }
     }
   }
-  return [...found.values()].sort((left, right) => left.path.localeCompare(right.path));
+  findings.sort((left, right) => left.path.localeCompare(right.path));
+  return findings;
 }
 
 function unquoteGitPath(raw: string): string {
@@ -366,6 +461,7 @@ function diffGitPaths(line: string): string[] {
 function scanCredentialDiff(
   diff: string,
   onHiddenPath?: (path: string, reason: string) => void,
+  knownHidden: ReadonlySet<string> = new Set(),
 ): string {
   if (diff === "") return diff;
   const kept: string[] = [];
@@ -380,7 +476,9 @@ function scanCredentialDiff(
   };
   const note = (candidate: string | undefined): boolean => {
     if (candidate === undefined) return false;
-    const reason = credentialReasonForPath(candidate);
+    const reason = knownHidden.has(normalizeRepositoryPath(candidate))
+      ? "hidden workspace credential file"
+      : credentialReasonForPath(candidate);
     if (reason === undefined) return false;
     onHiddenPath?.(candidate, reason);
     return true;
@@ -414,17 +512,27 @@ function scanCredentialDiff(
   return kept.join("\n");
 }
 
-/** Removes unified-diff blocks for credential-shaped file paths. */
-export function filterCredentialDiff(diff: string): string {
-  return scanCredentialDiff(diff);
+/** Removes unified-diff blocks for credential-shaped or known hidden file paths. */
+export function filterCredentialDiff(
+  diff: string,
+  knownHidden: readonly string[] = [],
+): string {
+  return scanCredentialDiff(diff, undefined, normalizeHiddenPaths(knownHidden));
 }
 
-/** Returns credential-shaped paths referenced by a unified diff. */
-export function findCredentialPathsInDiff(diff: string): CredentialFinding[] {
+/** Returns credential-shaped or known hidden paths referenced by a unified diff. */
+export function findCredentialPathsInDiff(
+  diff: string,
+  knownHidden: readonly string[] = [],
+): CredentialFinding[] {
   const found = new Map<string, CredentialFinding>();
-  scanCredentialDiff(diff, (filePath, reason) => {
-    if (!found.has(filePath)) found.set(filePath, { path: filePath, reason });
-  });
+  scanCredentialDiff(
+    diff,
+    (filePath, reason) => {
+      if (!found.has(filePath)) found.set(filePath, { path: filePath, reason });
+    },
+    normalizeHiddenPaths(knownHidden),
+  );
   return [...found.values()].sort((left, right) => left.path.localeCompare(right.path));
 }
 
@@ -473,7 +581,11 @@ export function prepareIsolatedWorkspace(
     hiddenMap.set(finding.path, finding.reason);
   }
   const env = options.env ?? process.env;
-  for (const finding of findEnvironmentCredentialFiles(root, rootReal, env)) {
+  const envScan = findEnvironmentCredentialFiles(root, rootReal, env);
+  for (const finding of envScan.findings) {
+    if (!hiddenMap.has(finding.path)) hiddenMap.set(finding.path, finding.reason);
+  }
+  for (const finding of findInodeMatches(root, envScan.inodeReasons)) {
     if (!hiddenMap.has(finding.path)) hiddenMap.set(finding.path, finding.reason);
   }
   for (const relative of hiddenMap.keys()) {

@@ -44,6 +44,7 @@ import {
   assertIsolatedHost,
   filterCredentialDiff,
   findCredentialFiles,
+  findCredentialPaths,
   findCredentialPathsInDiff,
   hiddenCredentialsWarning,
   prepareIsolatedWorkspace,
@@ -409,6 +410,105 @@ describe("isolated workspace masking", () => {
     }
   });
 
+  it("handles relative, symlink, hardlink and external env credential targets", () => {
+    const base = temp();
+    const dir = path.join(base, "workspace");
+    const outside = path.join(base, "outside");
+    mkdirSync(dir);
+    mkdirSync(outside);
+    write(path.join(dir, "real-creds.json"), "REAL_SECRET=real-secret-value");
+    write(path.join(dir, "hard-target.json"), "HARD_SECRET=hard-secret-value");
+    write(path.join(dir, "confdir", "note.txt"), "ordinary");
+    write(path.join(dir, "node_modules", "pkg", "creds.json"), "SKIP_SECRET=skip-secret-value");
+    write(path.join(dir, "src", "index.ts"), "export const ok = true;\n");
+    const hostBefore = snapshot(dir);
+    const alias = path.join(base, "workspace-link");
+    symlinkSync(dir, alias, "dir");
+
+    const checkHidden = (
+      workspace: string,
+      env: NodeJS.ProcessEnv,
+      expected: string,
+      absent = true,
+    ): void => {
+      const view = prepareIsolatedWorkspace(workspace, { env });
+      try {
+        const hidden = new Set(view.hidden.map((entry) => entry.path));
+        expect(hidden.has(expected)).toBe(true);
+        expect(existsSync(path.join(view.workspace, expected))).toBe(
+          absent ? false : true,
+        );
+        expect(snapshot(dir)).toEqual(hostBefore);
+      } finally {
+        view.cleanup();
+      }
+    };
+
+    checkHidden(
+      dir,
+      { GOOGLE_APPLICATION_CREDENTIALS: "real-creds.json" },
+      "real-creds.json",
+    );
+    checkHidden(
+      alias,
+      { GOOGLE_APPLICATION_CREDENTIALS: path.join(dir, "real-creds.json") },
+      "real-creds.json",
+    );
+    checkHidden(
+      dir,
+      { GOOGLE_GHA_CREDS_PATH: path.join(alias, "real-creds.json") },
+      "real-creds.json",
+    );
+
+    const missing = prepareIsolatedWorkspace(dir, {
+      env: { GOOGLE_APPLICATION_CREDENTIALS: path.join(dir, "missing.json") },
+    });
+    expect(existsSync(path.join(missing.workspace, "real-creds.json"))).toBe(true);
+    missing.cleanup();
+
+    const outsideTarget = path.join(outside, "outside-creds.json");
+    write(outsideTarget, "OUTSIDE_SECRET=outside-secret-value");
+    const outsideView = prepareIsolatedWorkspace(dir, {
+      env: { GOOGLE_APPLICATION_CREDENTIALS: outsideTarget },
+    });
+    expect(outsideView.hidden.some((entry) => entry.path.includes("outside-creds"))).toBe(
+      false,
+    );
+    expect(existsSync(path.join(outsideView.workspace, "real-creds.json"))).toBe(true);
+    outsideView.cleanup();
+
+    const dirView = prepareIsolatedWorkspace(dir, {
+      env: { CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: path.join(dir, "confdir") },
+    });
+    expect(dirView.hidden.some((entry) => entry.path === "confdir")).toBe(false);
+    expect(readFileSync(path.join(dirView.workspace, "confdir", "note.txt"), "utf8")).toBe(
+      "ordinary",
+    );
+    dirView.cleanup();
+
+    const externalLink = path.join(outside, "external-link.json");
+    symlinkSync(path.join(dir, "real-creds.json"), externalLink);
+    checkHidden(
+      dir,
+      { GOOGLE_APPLICATION_CREDENTIALS: externalLink },
+      "real-creds.json",
+    );
+
+    const externalHardlink = path.join(outside, "external-hardlink.json");
+    linkSync(path.join(dir, "hard-target.json"), externalHardlink);
+    checkHidden(
+      dir,
+      { GOOGLE_APPLICATION_CREDENTIALS: externalHardlink },
+      "hard-target.json",
+    );
+
+    checkHidden(
+      dir,
+      { GOOGLE_GHA_CREDS_PATH: path.join(dir, "node_modules", "pkg", "creds.json") },
+      path.join("node_modules", "pkg", "creds.json"),
+    );
+  });
+
   it("fails closed when the scan cannot complete", () => {
     if (typeof process.getuid === "function" && process.getuid() === 0) return;
     const dir = temp();
@@ -554,6 +654,34 @@ describe("isolated workspace masking", () => {
   });
 });
 
+describe("known hidden diff paths", () => {
+  it("filters ordinary-named paths from changed files and diffs", () => {
+    const diff = [
+      "diff --git a/src/app.ts b/src/app.ts",
+      "--- a/src/app.ts",
+      "+++ b/src/app.ts",
+      "@@ -1 +1 @@",
+      "-old",
+      "+new",
+      "diff --git a/vertex-creds.json b/vertex-creds.json",
+      "--- /dev/null",
+      "+++ b/vertex-creds.json",
+      "@@ -0,0 +1 @@",
+      "+VERTEX_SECRET=must-not-leak",
+    ].join("\n");
+    const filtered = filterCredentialDiff(diff, ["vertex-creds.json"]);
+    expect(filtered).toContain("src/app.ts");
+    expect(filtered).not.toContain("vertex-creds.json");
+    expect(filtered).not.toContain("must-not-leak");
+    expect(findCredentialPathsInDiff(diff, ["vertex-creds.json"]).map((entry) => entry.path)).toEqual([
+      "vertex-creds.json",
+    ]);
+    expect(
+      findCredentialPaths(["vertex-creds.json"], ["vertex-creds.json"])[0]?.reason,
+    ).toContain("hidden workspace credential file");
+  });
+});
+
 describe("isolated host requirement", () => {
   it("rejects non-Linux hosts with the documented fallback", () => {
     for (const platform of ["darwin", "win32", "freebsd"] as NodeJS.Platform[]) {
@@ -588,11 +716,23 @@ describe("engine integration", () => {
       "+++ b/.env.development",
       "@@ -0,0 +1 @@",
       "+ASSAY_SECRET=must-not-reach-model",
+      "diff --git a/vertex-creds.json b/vertex-creds.json",
+      "--- /dev/null",
+      "+++ b/vertex-creds.json",
+      "@@ -0,0 +1 @@",
+      "+VERTEX_SECRET=vertex-secret-value",
     ].join("\n");
     const context = engineContext(diff, [
       { path: "src/app.ts", status: "added", additions: 1, deletions: 0, binary: false },
       {
         path: ".env.development",
+        status: "added",
+        additions: 1,
+        deletions: 0,
+        binary: false,
+      },
+      {
+        path: "vertex-creds.json",
         status: "added",
         additions: 1,
         deletions: 0,
@@ -675,6 +815,7 @@ describe("engine integration", () => {
       expect(prompt).toContain("intentionally hidden");
       expect(prompt).not.toContain("must-not-reach-model");
       expect(prompt).not.toContain("vertex-secret-value");
+      expect(prompt).not.toContain("VERTEX_SECRET");
       expect(prompt).not.toContain("ASSAY_SECRET");
     }
     expect(prompts["assay-finder"]?.[0]).toContain("src/app.ts");
