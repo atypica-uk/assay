@@ -266,8 +266,6 @@ export interface SummaryInput {
     filesReviewed: number;
     filesSkipped: number;
     confirmed: number;
-    refuted: number;
-    unknown: number;
     blocking: number;
   };
   findings: Array<{

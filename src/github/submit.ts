@@ -173,10 +173,31 @@ function verificationOf(
   return verifications.get(finding.id);
 }
 
+function confirmedFindings(payload: ReviewPayload): Array<{
+  finding: Finding;
+  verification: Verification;
+}> {
+  const verifications = new Map(
+    payload.verifications.map((entry) => [entry.findingId, entry]),
+  );
+  const confirmed: Array<{ finding: Finding; verification: Verification }> = [];
+  for (const finding of payload.findings) {
+    const verification = verificationOf(finding, verifications);
+    if (verification?.status === "confirmed") confirmed.push({ finding, verification });
+  }
+  return confirmed;
+}
+
 function reviewBody(payload: ReviewPayload, marker: string): string {
   const verifications = new Map(
     payload.verifications.map((entry) => [entry.findingId, entry]),
   );
+  const confirmed = confirmedFindings(payload);
+  let unknownCandidates = 0;
+  for (const finding of payload.findings) {
+    const status = verificationOf(finding, verifications)?.status ?? "unknown";
+    if (status === "unknown") unknownCandidates += 1;
+  }
   const lines: string[] = [
     sanitizeUntrusted(payload.summary.overview),
     "",
@@ -185,17 +206,15 @@ function reviewBody(payload: ReviewPayload, marker: string): string {
     "### Findings",
     "",
   ];
-  if (payload.findings.length === 0) {
-    lines.push("No findings.");
+  if (confirmed.length === 0) {
+    lines.push("No confirmed findings.");
   } else {
-    for (const finding of payload.findings) {
-      const verification = verificationOf(finding, verifications);
-      const status = verification?.status ?? "unknown";
+    for (const { finding } of confirmed) {
       const blocking = payload.summary.blockingFindingIds.includes(finding.id)
         ? " · blocking"
         : "";
       lines.push(
-        `- **${finding.severity}** · ${sanitizeUntrusted(finding.title)} — ${sanitizeUntrusted(findingLocation(finding))} · ${status}${blocking}`,
+        `- **${finding.severity}** · ${sanitizeUntrusted(finding.title)} — ${sanitizeUntrusted(findingLocation(finding))} · confirmed${blocking}`,
       );
       if (finding.anchor === null) {
         lines.push("  - Unanchored; not posted as an inline comment.");
@@ -204,6 +223,14 @@ function reviewBody(payload: ReviewPayload, marker: string): string {
         );
       }
     }
+  }
+  if (unknownCandidates > 0) {
+    const noun = unknownCandidates === 1 ? "candidate finding" : "candidate findings";
+    const verb = unknownCandidates === 1 ? "was" : "were";
+    lines.push(
+      "",
+      `${unknownCandidates} ${noun} could not be verified and ${verb} not published.`,
+    );
   }
   if (payload.summary.blockingFindingIds.length > 0) {
     lines.push(

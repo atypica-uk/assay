@@ -222,7 +222,8 @@ evidence. Malformed, empty, failed or conflicting verdicts become `unknown`;
 a single verifier failure does not corrupt other findings. Findings whose
 effective confidence is below `review.lowConfidenceThreshold` are treated as
 unverified and cannot block. Unverified findings force a `comment` verdict
-instead of `approve`.
+instead of `approve` and are not published; the review body includes one
+disclosure line with the count of candidates that could not be verified.
 
 Budgets are reserved per stage: finders share half of the find/verify budget,
 verification gets the remainder, and the separate summary workflow has its own
@@ -279,8 +280,10 @@ host. The model never chooses the review event, comments or labels:
 
 - Payload verdicts map to `APPROVE`, `REQUEST_CHANGES` or `COMMENT`.
 - Confirmed anchored findings become inline comments with evidence and
-  suggestions; unanchored or unverified findings are listed in the summary
-  body, never silently dropped.
+  suggestions; confirmed unanchored findings are listed in the summary body.
+  Refuted and unverified findings stay in the payload for debugging and
+  evaluation but are not published; unverified candidates are counted in one
+  disclosure line.
 - Reviews carry a deterministic marker derived from the payload. Retries look
   up that marker first, so a lost response or repeated run does not create a
   second review or duplicate comments.

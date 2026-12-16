@@ -10,6 +10,7 @@ import {
 } from "../src/contracts/review.js";
 import { loadContext, type ReviewContext } from "../src/context/context.js";
 import { AssayError } from "../src/errors.js";
+import { planSubmission } from "../src/github/submit.js";
 import { runReview } from "../src/review/run.js";
 import {
   applyPolicy,
@@ -407,6 +408,9 @@ describe("policy safety clamps", () => {
     expect(result.payload.verifications.some((entry) => entry.findingId === finding?.id)).toBe(
       true,
     );
+    const plan = planSubmission(result.payload, config(null));
+    expect(plan.body).toContain("Policy gate: request_changes");
+    expect(plan.body).toContain("repository policy gate selected request_changes");
   });
 });
 
@@ -478,5 +482,12 @@ describe("annotations and exit codes", () => {
     expect(comment[0]).toMatch(/^::warning title=Assay review \(comment\)::/);
     const approve = formatAnnotations(payload("approve"));
     expect(approve[0]).toMatch(/^::notice title=Assay review \(approve\)::/);
+
+    const mixed = payload("request_changes");
+    const refuted = mixed.findings[1]!;
+    refuted.anchor = { path: "src/fetch.ts", startLine: 40, side: "RIGHT" };
+    const filtered = formatAnnotations(mixed);
+    expect(filtered[0]).toContain("(1 confirmed finding(s))");
+    expect(filtered.some((line) => line.includes(refuted.title))).toBe(false);
   });
 });

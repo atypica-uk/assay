@@ -13,9 +13,12 @@ import { parseReviewPayload, type ReviewPayload } from "../src/contracts/review.
 import { loadContext } from "../src/context/context.js";
 import { AssayError } from "../src/errors.js";
 import {
+  buildPayload,
   compileFindings,
+  summaryInput,
   type CompiledReview,
 } from "../src/review/foundry/compile.js";
+import { summarizerPrompt } from "../src/review/foundry/prompts.js";
 import { noopReviewEngine } from "../src/review/engine.js";
 import { createFoundryReviewEngine } from "../src/review/foundry/engine.js";
 import { runReview } from "../src/review/run.js";
@@ -196,7 +199,54 @@ describe("foundry compile", () => {
       { id: "finder-1", drafts: [finding] },
     ]);
     expect(unverified.verifications[0]!.status).toBe("unknown");
-    expect(unverified.residualRisks).toContain("Some findings could not be verified.");
+    expect(unverified.residualRisks).not.toContain("Some findings could not be verified.");
+  });
+
+  it("sends only confirmed findings to the summarizer", () => {
+    const confirmed = draft({ title: "Confirmed issue", anchor: { path: "src/fetch.ts", startLine: 24 } });
+    const refuted = draft({ title: "Refuted issue", anchor: { path: "src/fetch.ts", startLine: 30 } });
+    const unverified = draft({ title: "Unverified issue", anchor: { path: "src/fetch.ts", startLine: 40 } });
+    const compiled = compileFindings(
+      context,
+      config(),
+      [{ id: "finder-1", drafts: [confirmed, refuted, unverified] }],
+      {
+        verifications: new Map([
+          ["finder-1:0", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+          ["finder-1:1", { status: "refuted", reason: "not reproducible", evidence: [], confidence: 0.9 }],
+          ["finder-1:2", { status: "unknown", reason: "verifier failed", evidence: [], confidence: 0.9 }],
+        ]),
+      },
+    );
+    const input = summaryInput(context, compiled);
+    expect(input.findings).toHaveLength(1);
+    expect(input.findings[0]!.finding.title).toBe("Confirmed issue");
+    expect(input.counts).toEqual({
+      finders: 1,
+      filesReviewed: 3,
+      filesSkipped: 0,
+      confirmed: 1,
+      blocking: 1,
+    });
+    const prompt = summarizerPrompt(input);
+    expect(prompt).toContain("Confirmed issue");
+    expect(prompt).not.toContain("Refuted issue");
+    expect(prompt).not.toContain("Unverified issue");
+  });
+
+  it("keeps the fallback overview focused on confirmed findings", () => {
+    const compiled = compileFindings(
+      context,
+      config(),
+      [{ id: "finder-1", drafts: [draft({ title: "Refuted issue" })] }],
+      { verifications: confirmedMap([{ id: "finder-1", count: 1 }], "refuted") },
+    );
+    const payload = parseReviewPayload(buildPayload(context, compiled, undefined));
+    expect(payload.verifications[0]!.status).toBe("refuted");
+    expect(payload.findings).toHaveLength(1);
+    expect(payload.summary.overview).toContain("No confirmed findings.");
+    expect(payload.summary.overview).not.toContain("refuted");
+    expect(payload.summary.overview).not.toContain("unverified");
   });
 
   it("never approves around a blocker and honors maxFindings", () => {
@@ -586,7 +636,9 @@ describe("foundry engine", () => {
       expect(goodVerdict.confidence).toBe(0.93);
       expect(goodVerdict.evidence).toHaveLength(1);
       expect(payload.summary.coverage.notes.some((note) => note.startsWith("verification failed:"))).toBe(true);
-      expect(payload.summary.residualRisks).toContain("One or more findings could not be verified.");
+      expect(payload.summary.residualRisks).not.toContain(
+        "One or more findings could not be verified.",
+      );
     }
   });
 
@@ -643,7 +695,7 @@ describe("foundry engine", () => {
     expect(payload.summary.verdict).toBe("comment");
     expect(payload.summary.blockingFindingIds).toEqual([]);
     expect(payload.summary.coverage.notes).toContain("low-confidence findings: 1");
-    expect(payload.summary.residualRisks).toContain(
+    expect(payload.summary.residualRisks).not.toContain(
       "Low-confidence findings were treated as unverified.",
     );
   });
@@ -709,7 +761,7 @@ describe("foundry engine", () => {
         note.startsWith("verification failed:"),
       ),
     ).toBe(true);
-    expect(payload.summary.residualRisks).toContain(
+    expect(payload.summary.residualRisks).not.toContain(
       "One or more findings could not be verified.",
     );
   });
@@ -724,6 +776,9 @@ describe("foundry engine", () => {
 
     const payload = await review(engine);
     expect(payload.summary.overview).toContain("Reviewed 3 file(s)");
+    expect(payload.summary.overview).toContain("1 confirmed finding(s).");
+    expect(payload.summary.overview).not.toContain("refuted");
+    expect(payload.summary.overview).not.toContain("unverified");
     expect(payload.summary.coverage.notes).toContain(
       "summary step failed; used deterministic overview",
     );

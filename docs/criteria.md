@@ -41,7 +41,9 @@ with a `kind`, detail and optional path/line. The host treats a finding as
 unverified (`unknown`) when any verifier fails or returns malformed/empty JSON,
 when verifiers disagree, or when the effective confidence is below
 `review.lowConfidenceThreshold` (default `0.5`). Unverified findings never
-block and force a `comment` verdict instead of `approve`.
+block, force a `comment` verdict instead of `approve` and are not published;
+they remain in the JSON payload and are counted in one disclosure line in the
+review body. Refuted findings likewise remain only in the payload and telemetry.
 
 ## Selecting and overriding criteria
 
