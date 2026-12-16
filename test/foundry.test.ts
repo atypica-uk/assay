@@ -246,6 +246,40 @@ describe("foundry compile", () => {
       },
     );
     expect(separate.findings).toHaveLength(2);
+
+    const timeoutOnRequests = draft({ title: "Retry loop ignores timeout on requests" });
+    timeoutOnRequests.body = "Requests can run indefinitely because the timeout option is dropped.";
+    const abortOnRequests = draft({ title: "Retry loop ignores abort on requests" });
+    abortOnRequests.body = "Cancellation requests are dropped and the loop keeps running after abort.";
+    const sameTemplate = compileFindings(
+      context,
+      config(),
+      [{ id: "finder-1", drafts: [timeoutOnRequests, abortOnRequests] }],
+      {
+        verifications: new Map([
+          ["finder-1:0", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+          ["finder-1:1", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+        ]),
+      },
+    );
+    expect(sameTemplate.findings).toHaveLength(2);
+
+    const timerLeak = draft({ title: "Retry leaks timers" });
+    timerLeak.body = "Each retry schedules a timer whose handle is never cleared when the attempt settles.";
+    const timerNotCleaned = draft({ title: "Retry timer not cleaned" });
+    timerNotCleaned.body = "Each retry schedules a timer whose handle is never cleared after the attempt settles.";
+    const timerDuplicate = compileFindings(
+      context,
+      config(),
+      [{ id: "finder-1", drafts: [timerLeak, timerNotCleaned] }],
+      {
+        verifications: new Map([
+          ["finder-1:0", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+          ["finder-1:1", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+        ]),
+      },
+    );
+    expect(timerDuplicate.findings).toHaveLength(1);
   });
 
   it("does not merge an unanchored or cross-criterion duplicate fuzzily", () => {

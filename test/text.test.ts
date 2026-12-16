@@ -35,6 +35,18 @@ describe("review text bounding", () => {
     expect(bounded).toBe(overview);
   });
 
+  it("still splits sentences ending in single-letter words and no.", () => {
+    expect(boundOverview("Set x. Set y. Set z. Run tests.")).toBe(
+      "Set x. Set y. Set z.",
+    );
+    expect(boundOverview("There is no. Next sentence.")).toBe(
+      "There is no. Next sentence.",
+    );
+    expect(boundOverview("Use plan B. Then run tests.")).toBe(
+      "Use plan B. Then run tests.",
+    );
+  });
+
   it("normalizes duplicate wording and recognizes repetitive evidence", () => {
     const left = contentTokens("Retry loop ignores the overall deadline");
     const right = contentTokens("Overall deadline is ignored by the retry loop");

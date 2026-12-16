@@ -117,20 +117,19 @@ function duplicateScore(left: FindingDraft, right: FindingDraft): number {
   if (titleScore >= EXACT_TITLE_SIMILARITY && titleShared >= 2 && titleSubset) {
     return titleScore;
   }
-  if (
-    titleScore >= 0.5 &&
-    titleShared >= 1 &&
-    titleShared <= 2 &&
-    !titleSubset &&
-    leftTitle.size > 0 &&
-    rightTitle.size > 0
-  ) {
-    return 0;
-  }
   const leftAll = new Set([...leftTitle, ...contentTokens(left.body)]);
   const rightAll = new Set([...rightTitle, ...contentTokens(right.body)]);
+  const combinedShared = shared(leftAll, rightAll);
   const combinedScore = tokenSimilarity(leftAll, rightAll);
-  if (combinedScore >= COMBINED_SIMILARITY && shared(leftAll, rightAll) >= 3) {
+  const contrastingTitles =
+    titleScore >= 0.5 &&
+    titleShared >= 1 &&
+    !titleSubset &&
+    leftTitle.size > 0 &&
+    rightTitle.size > 0;
+  const strongBodyMatch = combinedScore >= 0.55 && combinedShared >= 4;
+  if (contrastingTitles && !strongBodyMatch) return 0;
+  if (combinedScore >= COMBINED_SIMILARITY && combinedShared >= 3) {
     return combinedScore;
   }
   return 0;

@@ -217,8 +217,8 @@ export const OVERVIEW_MAX_CHARS = 500;
 /** Maximum published review overview length in sentences. */
 export const OVERVIEW_MAX_SENTENCES = 3;
 
-const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|mr|mrs|ms|dr|prof|fig|no|approx|st|jr|sr)\.$/i;
-const INITIAL = /(?:^|\s)[A-Za-z]\.$/;
+const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|mr|mrs|ms|dr|prof|fig|approx|st|jr|sr)\.$/i;
+const INITIAL = /(?:^|[.!?]\s+)[A-Z]\.$/;
 
 function isSentenceBoundary(text: string, index: number): boolean {
   const next = text[index + 1];
@@ -227,6 +227,10 @@ function isSentenceBoundary(text: string, index: number): boolean {
   if (character !== ".") return true;
   const before = text.slice(0, index + 1);
   if (ABBREVIATION.test(before) || INITIAL.test(before)) return false;
+  if (/(?:^|\s)[A-Z]\.$/.test(before)) {
+    const rest = text.slice(index + 1).trimStart();
+    if (/^[A-Z]\./.test(rest)) return false;
+  }
   if (text.slice(index, index + 3) === "...") return false;
   return true;
 }
