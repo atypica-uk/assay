@@ -1,0 +1,21 @@
+{
+  "key": "5c60c131c445a7207c466a54",
+  "marker": "<!-- assay-review:5c60c131c445a7207c466a54 -->",
+  "event": "REQUEST_CHANGES",
+  "body": "Adds bounded retry handling; one confirmed blocking issue.\n\n**Verdict:** request changes\n\n<!-- assay-review:5c60c131c445a7207c466a54 -->",
+  "comments": [
+    {
+      "path": "src/fetch.ts",
+      "line": 27,
+      "side": "RIGHT",
+      "startLine": 24,
+      "startSide": "RIGHT",
+      "body": "**major** · Retry deadline is not enforced\n\nThe loop checks the per-attempt timeout but never enforces the overall deadline, so slow responses can exceed `timeoutMs`.\n\n**Evidence**\n\n- The added loop never compares against the deadline. (src/fetch.ts:24)\n\n**Suggested change**\n\n```\nfor (let attempt = 0; attempt < retries; attempt += 1) {\n  if (Date.now() >= deadline) break;\n  // fetch attempt\n}\n```\n\n<!-- assay-finding:F-111111111111 -->",
+      "findingId": "F-111111111111"
+    }
+  ],
+  "replies": [],
+  "labels": [],
+  "reviewers": [],
+  "teams": []
+}

@@ -62,13 +62,18 @@ the required scopes before any model call. Denied writes fail with
 The host owns all writes:
 
 - Payload verdicts map to `APPROVE`, `REQUEST_CHANGES` or `COMMENT`.
-- Confirmed anchored findings become inline comments; confirmed unanchored
-  findings are listed in the summary body. Refuted, unverified and
-  low-confidence confirmation candidates stay in the payload/telemetry but are
-  not published. If any candidate could not be verified, one line reports the
-  count and the verdict cannot approve; low-confidence confirmations are
-  disclosed in a separate line and likewise cannot approve or publish.
-  Annotations list only confirmed findings.
+- The posted review body is concise: a host-bounded overview (at most 3
+  sentences / 500 characters), the verdict and only confirmed findings that
+  could not be posted inline. Coverage appears only when reduced; residual
+  risks stay in the payload/job summary.
+- Confirmed anchored findings become concise inline comments (severity, title,
+  explanation and suggestion, without verifier reasoning or repetitive
+  evidence); confirmed unanchored findings are listed in the body. Refuted,
+  unverified and low-confidence confirmation candidates stay in the
+  payload/telemetry but are not published. If any candidate could not be
+  verified, one line reports the count and the verdict cannot approve;
+  low-confidence confirmations are disclosed in a separate line and likewise
+  cannot approve or publish. Annotations list only confirmed findings.
 - Reviews contain a deterministic payload marker. Retries check existing
   reviews by marker, so a lost response or repeated run does not duplicate the
   review or comments.

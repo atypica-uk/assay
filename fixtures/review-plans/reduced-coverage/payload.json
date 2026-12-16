@@ -1,0 +1,72 @@
+{
+  "contractVersion": 1,
+  "pr": {
+    "number": 104,
+    "title": "Add bounded retry handling",
+    "author": "octocat",
+    "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "url": "https://github.com/example/example/pull/104"
+  },
+  "findings": [
+    {
+      "id": "F-111111111111",
+      "criterion": "correctness",
+      "severity": "major",
+      "title": "Retry deadline is not enforced",
+      "body": "The loop checks the per-attempt timeout but never enforces the overall deadline, so slow responses can exceed `timeoutMs`.",
+      "confidence": 0.9,
+      "anchor": {
+        "path": "src/fetch.ts",
+        "startLine": 24,
+        "endLine": 27,
+        "side": "RIGHT"
+      },
+      "evidence": [
+        {
+          "kind": "diff",
+          "detail": "The added loop never compares against the deadline.",
+          "path": "src/fetch.ts",
+          "line": 24
+        }
+      ],
+      "suggestion": {
+        "path": "src/fetch.ts",
+        "startLine": 24,
+        "endLine": 27,
+        "replacement": "for (let attempt = 0; attempt < retries; attempt += 1) {\n  if (Date.now() >= deadline) break;\n  // fetch attempt\n}",
+        "rationale": "Stop retrying after the deadline."
+      }
+    }
+  ],
+  "verifications": [
+    {
+      "findingId": "F-111111111111",
+      "status": "confirmed",
+      "reason": "Verifier reason.",
+      "evidence": [],
+      "confidence": 0.92,
+      "verifiedBy": "assay-verifier"
+    }
+  ],
+  "summary": {
+    "verdict": "request_changes",
+    "overview": "Adds bounded retry handling with reduced review coverage.",
+    "blockingFindingIds": [
+      "F-111111111111"
+    ],
+    "coverage": {
+      "finders": 1,
+      "filesReviewed": 3,
+      "filesSkipped": 2,
+      "notes": [
+        "context truncated: diff",
+        "prefetch degraded: optional template read failed",
+        "suggestions: 1 accepted (0 authored), 0 rejected, 0 none"
+      ]
+    },
+    "residualRisks": [
+      "Reduced coverage risk stays in payload."
+    ]
+  }
+}

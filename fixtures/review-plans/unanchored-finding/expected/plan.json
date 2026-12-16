@@ -1,0 +1,11 @@
+{
+  "key": "ab70afd8828d35641a67c991",
+  "marker": "<!-- assay-review:ab70afd8828d35641a67c991 -->",
+  "event": "COMMENT",
+  "body": "Adds bounded retry handling; one unanchored test coverage issue.\n\n**Verdict:** comment\n\n### Findings\n\n- **minor** · No test covers cancelled retries — unanchored · confirmed\n  - Unanchored; not posted as an inline comment.\n  - Cancellation is exercised for the first attempt only; a retry that observes the abort signal is untested.\n\n<!-- assay-review:ab70afd8828d35641a67c991 -->",
+  "comments": [],
+  "replies": [],
+  "labels": [],
+  "reviewers": [],
+  "teams": []
+}

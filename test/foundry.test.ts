@@ -21,6 +21,7 @@ import {
 import { summarizerPrompt } from "../src/review/foundry/prompts.js";
 import { planSubmission } from "../src/github/submit.js";
 import { noopReviewEngine } from "../src/review/engine.js";
+import { OVERVIEW_MAX_CHARS, OVERVIEW_MAX_SENTENCES } from "../src/review/text.js";
 import { createFoundryReviewEngine } from "../src/review/foundry/engine.js";
 import { runReview } from "../src/review/run.js";
 import {
@@ -175,6 +176,40 @@ describe("foundry compile", () => {
     expect(compiled.verifications[0]!.status).toBe("confirmed");
     expect(compiled.verdict).toBe("request_changes");
     expect(compiled.blockingFindingIds).toEqual([compiled.findings[0]!.id]);
+  });
+
+  it("merges differently worded reports of one issue but keeps distinct issues at the same location", () => {
+    const first = draft({ title: "Retry loop ignores the deadline", anchor: { path: "src/fetch.ts", startLine: 24 } });
+    first.body =
+      "The retry loop never checks the deadline, so retries can run past the configured timeout.";
+    const second = draft({
+      title: "Requests can outlive the timeout",
+      anchor: { path: "src/fetch.ts", startLine: 25 },
+    });
+    second.body =
+      "The retry loop does not compare current time with the deadline, allowing requests to run past the configured timeout.";
+    const distinct = draft({
+      title: "Missing null response check",
+      anchor: { path: "src/fetch.ts", startLine: 24 },
+    });
+    distinct.body =
+      "The response body is dereferenced before checking for null, causing a crash on empty replies.";
+    const compiled = compileFindings(
+      context,
+      config(),
+      [{ id: "finder-1", drafts: [first, second, distinct] }],
+      {
+        verifications: new Map([
+          ["finder-1:0", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+          ["finder-1:1", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+          ["finder-1:2", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+        ]),
+      },
+    );
+    expect(compiled.findings).toHaveLength(2);
+    expect(compiled.findings.map((entry) => entry.title)).toContain("Retry loop ignores the deadline");
+    expect(compiled.findings.map((entry) => entry.title)).toContain("Missing null response check");
+    expect(compiled.findings[0]!.evidence).toHaveLength(0);
   });
 
   it("fails closed when verifiers disagree or do not run", () => {
@@ -923,6 +958,28 @@ describe("foundry engine", () => {
       "1 candidate finding could not be verified and was not published.",
     );
     expect(plan.body).not.toContain("verification failed:");
+  });
+
+  it("bounds a long model overview to the host review limit", async () => {
+    const longOverview = Array.from(
+      { length: 7 },
+      (_, index) => `Sentence ${index + 1} describes what changed and the review outcome.`,
+    ).join(" ");
+    const { foundry } = fakeFoundry((agent, input) => {
+      if (agent === "assay-summarizer") {
+        return JSON.stringify({ overview: longOverview, residualRisks: [] });
+      }
+      return handler()(agent, input);
+    });
+    const engine = createFoundryReviewEngine({ create: async () => foundry });
+    const payload = await review(engine);
+    expect(payload.summary.overview.length).toBeLessThanOrEqual(OVERVIEW_MAX_CHARS);
+    expect(
+      payload.summary.overview
+        .split(/(?<=[.!?])\s+/)
+        .filter((sentence) => sentence.length > 0),
+    ).toHaveLength(OVERVIEW_MAX_SENTENCES);
+    expect(payload.summary.overview).not.toContain("Sentence 4");
   });
 
   it("degrades to a deterministic overview when the summary step fails", async () => {

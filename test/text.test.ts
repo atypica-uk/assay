@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import {
+  boundOverview,
+  contentTokens,
+  isRepetitiveDetail,
+  OVERVIEW_MAX_CHARS,
+  OVERVIEW_MAX_SENTENCES,
+  tokenSimilarity,
+} from "../src/review/text.js";
+
+describe("review text bounding", () => {
+  it("bounds overviews to a few sentences and a host character limit", () => {
+    const long = Array.from(
+      { length: 8 },
+      (_, index) => `Sentence ${index + 1} describes a confirmed issue and its outcome.`,
+    ).join(" ");
+    const bounded = boundOverview(long);
+    expect(bounded.length).toBeLessThanOrEqual(OVERVIEW_MAX_CHARS);
+    expect(
+      bounded.split(/(?<=[.!?])\s+/).filter((sentence) => sentence.length > 0),
+    ).toHaveLength(OVERVIEW_MAX_SENTENCES);
+    expect(bounded).not.toContain("Sentence 4");
+
+    const singleHuge = `${"detail ".repeat(200)}.`;
+    const charBounded = boundOverview(singleHuge);
+    expect(charBounded.length).toBeLessThanOrEqual(OVERVIEW_MAX_CHARS);
+    expect(charBounded.endsWith("…")).toBe(true);
+  });
+
+  it("normalizes duplicate wording and recognizes repetitive evidence", () => {
+    const left = contentTokens("Retry loop ignores the overall deadline");
+    const right = contentTokens("Overall deadline is ignored by the retry loop");
+    expect(tokenSimilarity(left, right)).toBeGreaterThan(0.8);
+    expect(isRepetitiveDetail("the retry loop ignores the overall deadline", "Retry loop ignores the overall deadline and times out.")).toBe(true);
+    expect(isRepetitiveDetail("A distinct failure branch returns the wrong status.", "Retry loop ignores the overall deadline.")).toBe(false);
+  });
+});

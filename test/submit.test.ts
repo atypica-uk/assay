@@ -189,12 +189,26 @@ describe("submission plan", () => {
     });
     expect(plan.comments[0]!.body).toContain("Suggested change");
     expect(plan.comments[0]!.body).toContain("assay-finding:");
-    expect(plan.body).toContain("Retry loop can exceed the configured deadline");
+    const sourceOverview = payload().summary.overview;
+    expect(plan.body).toBe(
+      `${sourceOverview}\n\n**Verdict:** request changes\n\n${plan.marker}`,
+    );
+    expect(plan.body).not.toContain(payload().findings[0]!.title);
+    expect(plan.body).not.toContain("### Findings");
+    expect(plan.body).not.toContain("### Coverage");
+    expect(plan.body).not.toContain("### Residual risks");
     expect(plan.body).not.toContain("No test covers cancelled retries");
     expect(plan.body).not.toContain("Cancellation is exercised");
     expect(plan.body).not.toContain("refuted");
     expect(plan.body).not.toContain("Unanchored; not posted as an inline comment.");
-    expect(plan.body).toContain(plan.marker);
+    expect(plan.body).not.toContain("Fixture review.");
+    expect(plan.comments[0]!.body).not.toContain("Verification:");
+    expect(plan.comments[0]!.body).not.toContain(
+      payload().verifications[0]!.reason,
+    );
+    expect(plan.comments[0]!.body).not.toContain(
+      payload().findings[0]!.suggestion!.rationale,
+    );
     expect(plan.labels).toEqual(["reviewed"]);
     expect(plan.reviewers).toEqual(["bob"]);
     expect(plan.teams).toEqual(["reviewers"]);
@@ -228,7 +242,8 @@ describe("submission plan", () => {
     source.summary.overview = "One confirmed issue and some candidates.";
     const plan = planSubmission(source, config());
 
-    expect(plan.body).toContain(confirmed.title);
+    expect(plan.body).not.toContain(confirmed.title);
+    expect(plan.body).not.toContain("### Findings");
     expect(plan.body).not.toContain(refuted.title);
     expect(plan.body).not.toContain("Cancellation is exercised");
     expect(plan.body).not.toContain(unknown.title);
@@ -246,9 +261,11 @@ describe("submission plan", () => {
     unanchored.verifications.find((entry) => entry.findingId === unanchoredFinding.id)!.status =
       "confirmed";
     const unanchoredPlan = planSubmission(unanchored, config());
+    expect(unanchoredPlan.body).not.toContain(unanchored.findings[0]!.title);
     expect(unanchoredPlan.body).toContain(unanchoredFinding.title);
     expect(unanchoredPlan.body).toContain("Unanchored; not posted as an inline comment.");
     expect(unanchoredPlan.body).toContain("Cancellation is exercised");
+    expect(unanchoredPlan.body).toContain("### Findings");
     expect(unanchoredPlan.comments).toHaveLength(1);
   });
 
@@ -305,12 +322,74 @@ describe("submission plan", () => {
     expect(plan.body).not.toContain("Unknown candidate two");
     expect(plan.body).not.toContain("Low confidence candidate one");
     expect(plan.body).not.toContain("Low confidence candidate two");
+    expect(plan.body).not.toContain("### Findings");
     expect(plan.body.indexOf("could not be verified")).toBeLessThan(
-      plan.body.indexOf("### Findings"),
+      plan.body.indexOf(plan.marker),
     );
     expect(plan.body.indexOf("low-confidence confirmation")).toBeLessThan(
-      plan.body.indexOf("### Findings"),
+      plan.body.indexOf(plan.marker),
     );
+  });
+
+  it("lists confirmed findings that could not be posted inline", () => {
+    const plan = planSubmission(
+      payload(),
+      config({ submit: { inlineComments: false } }),
+    );
+    expect(plan.comments).toEqual([]);
+    expect(plan.body).toContain("### Findings");
+    expect(plan.body).toContain(payload().findings[0]!.title);
+    expect(plan.body).toContain(payload().findings[0]!.body);
+  });
+
+  it("discloses only reduced coverage and omits residual risks", () => {
+    const source = payload();
+    source.summary.coverage.filesSkipped = 2;
+    source.summary.coverage.notes = [
+      "prefetch degraded: optional template read failed",
+      "context truncated: diff",
+      "suggestions: 1 accepted (0 authored), 0 rejected, 0 none",
+      "verification failed: finder-2:0",
+    ];
+    const plan = planSubmission(source, config());
+    expect(plan.body).toContain("### Coverage");
+    expect(plan.body).toContain("2 changed file(s) were skipped");
+    expect(plan.body).toContain("prefetch degraded: optional template read failed");
+    expect(plan.body).toContain("context truncated: diff");
+    expect(plan.body).not.toContain("suggestions:");
+    expect(plan.body).not.toContain("verification failed:");
+    expect(plan.body).not.toContain("### Residual risks");
+    expect(plan.body).not.toContain(source.summary.residualRisks[0]!);
+  });
+
+  it("omits repetitive evidence and verifier reasoning from inline comments", () => {
+    const source = payload();
+    const finding = source.findings[0]!;
+    const repetitive = finding.body.slice(0, 80);
+    finding.evidence = [
+      { kind: "code", detail: repetitive, path: "src/fetch.ts", line: 24 },
+      { kind: "test", detail: "A distinct missing assertion covers timeout overflow.", path: "src/fetch.test.ts" },
+    ];
+    source.verifications[0]!.reason = "Verifier reasoning that should not be repeated.";
+    const plan = planSubmission(source, config());
+    const comment = plan.comments[0]!.body;
+    expect(comment).toContain("**Evidence**");
+    expect(comment.split(repetitive).length - 1).toBe(1);
+    expect(comment).toContain("A distinct missing assertion covers timeout overflow.");
+    expect(comment).not.toContain("Verifier reasoning that should not be repeated.");
+    expect(comment).not.toContain("Verification:");
+    expect(comment).not.toContain("Check the deadline at the top of each retry.");
+  });
+
+  it("bounds a long overview in the posted body", () => {
+    const source = payload();
+    source.summary.overview = Array.from(
+      { length: 6 },
+      (_, index) => `Sentence ${index + 1} contains more narrative than needed.`,
+    ).join(" ");
+    const plan = planSubmission(source, config());
+    expect(plan.body).not.toContain("Sentence 4");
+    expect(plan.body.length).toBeLessThan(600);
   });
 
   it("says no confirmed findings when every candidate was refuted or unverified", () => {

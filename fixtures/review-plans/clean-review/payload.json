@@ -1,0 +1,27 @@
+{
+  "contractVersion": 1,
+  "pr": {
+    "number": 101,
+    "title": "Tidy contribution docs",
+    "author": "octocat",
+    "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "url": "https://github.com/example/example/pull/101"
+  },
+  "findings": [],
+  "verifications": [],
+  "summary": {
+    "verdict": "approve",
+    "overview": "Documentation-only change with no confirmed issues.",
+    "blockingFindingIds": [],
+    "coverage": {
+      "finders": 1,
+      "filesReviewed": 2,
+      "filesSkipped": 0,
+      "notes": []
+    },
+    "residualRisks": [
+      "Low-risk change."
+    ]
+  }
+}

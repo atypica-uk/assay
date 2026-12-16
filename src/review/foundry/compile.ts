@@ -17,6 +17,7 @@ import {
 } from "../../contracts/review.js";
 import type { ReviewContext } from "../../context/context.js";
 import { AssayError } from "../../errors.js";
+import { boundOverview, contentTokens, tokenSimilarity } from "../text.js";
 import type { SummaryInput } from "./prompts.js";
 
 /** The findings one finder produced. */
@@ -71,6 +72,10 @@ function reviewError(message: string, cause?: unknown): never {
   throw new AssayError({ code: "REVIEW_FAILED", message, cause });
 }
 
+const EXACT_TITLE_SIMILARITY = 0.6;
+const COMBINED_SIMILARITY = 0.35;
+const ANCHOR_LINE_TOLERANCE = 2;
+
 function normalizeTitle(title: string): string {
   return title
     .toLowerCase()
@@ -78,10 +83,42 @@ function normalizeTitle(title: string): string {
     .trim();
 }
 
-function groupKey(draft: FindingDraft): string {
-  const location =
-    draft.anchor === null ? "unanchored" : `${draft.anchor.path}:${draft.anchor.startLine}`;
-  return `${location}|${normalizeTitle(draft.title)}`;
+function anchorsNear(left: FindingDraft["anchor"], right: FindingDraft["anchor"]): boolean {
+  if (left === null || right === null) return left === right;
+  if (left.path !== right.path || left.side !== right.side) return false;
+  const leftStart = left.startLine;
+  const leftEnd = left.endLine ?? left.startLine;
+  const rightStart = right.startLine;
+  const rightEnd = right.endLine ?? right.startLine;
+  return (
+    leftStart <= rightEnd + ANCHOR_LINE_TOLERANCE &&
+    rightStart <= leftEnd + ANCHOR_LINE_TOLERANCE
+  );
+}
+
+function duplicateScore(left: FindingDraft, right: FindingDraft): number {
+  if (!anchorsNear(left.anchor, right.anchor)) return 0;
+  const exactTitle = normalizeTitle(left.title) === normalizeTitle(right.title);
+  if (exactTitle) return 1;
+  if (left.criterion !== right.criterion) return 0;
+  const shared = (leftTokens: ReadonlySet<string>, rightTokens: ReadonlySet<string>): number => {
+    let count = 0;
+    for (const token of leftTokens) if (rightTokens.has(token)) count += 1;
+    return count;
+  };
+  const leftTitle = contentTokens(left.title);
+  const rightTitle = contentTokens(right.title);
+  const titleScore = tokenSimilarity(leftTitle, rightTitle);
+  const leftAll = new Set([...leftTitle, ...contentTokens(left.body)]);
+  const rightAll = new Set([...rightTitle, ...contentTokens(right.body)]);
+  const combinedScore = tokenSimilarity(leftAll, rightAll);
+  if (titleScore >= EXACT_TITLE_SIMILARITY && shared(leftTitle, rightTitle) >= 2) {
+    return titleScore;
+  }
+  if (combinedScore >= COMBINED_SIMILARITY && shared(leftAll, rightAll) >= 3) {
+    return combinedScore;
+  }
+  return 0;
 }
 
 function mergeDraft(left: FindingDraft, right: FindingDraft): FindingDraft {
@@ -200,7 +237,7 @@ export function compileFindings(
     reviewError("No finder completed; refusing to produce a review");
   }
 
-  const groups = new Map<string, { draft: FindingDraft; entries: UnionEntry[] }>();
+  const groups: Array<{ draft: FindingDraft; entries: UnionEntry[] }> = [];
   for (const finder of completed) {
     const drafts = z.array(findingDraftSchema).max(200).safeParse(finder.drafts);
     if (!drafts.success) {
@@ -212,7 +249,6 @@ export function compileFindings(
       const reason = result?.reason ?? "No verifier completed for this finder.";
       const evidence = result?.evidence ?? [];
       const confidence = result?.confidence;
-      const key = groupKey(draft);
       const entry: UnionEntry = {
         draft,
         status,
@@ -220,19 +256,27 @@ export function compileFindings(
         evidence,
         ...(confidence === undefined ? {} : { confidence }),
       };
-      const group = groups.get(key);
-      if (group === undefined) {
-        groups.set(key, { draft, entries: [entry] });
+      let best: { group: { draft: FindingDraft; entries: UnionEntry[] }; score: number } | undefined;
+      for (const group of groups) {
+        for (const existing of group.entries) {
+          const score = duplicateScore(existing.draft, draft);
+          if (score > 0 && (best === undefined || score > best.score)) {
+            best = { group, score };
+          }
+        }
+      }
+      if (best === undefined) {
+        groups.push({ draft, entries: [entry] });
       } else {
-        group.draft = mergeDraft(group.draft, draft);
-        group.entries.push(entry);
+        best.group.draft = mergeDraft(best.group.draft, draft);
+        best.group.entries.push(entry);
       }
     }
   }
 
   const threshold = config.review.lowConfidenceThreshold;
   let lowConfidenceCount = 0;
-  const entries = Array.from(groups.values()).map((group) => {
+  const entries = groups.map((group) => {
     const verdict = mergeVerdict(group.entries);
     const finding: Finding = {
       id: findingId(group.draft),
@@ -424,7 +468,7 @@ export function buildPayload(
     verifications: compiled.verifications,
     summary: {
       verdict: compiled.verdict,
-      overview: summary?.overview ?? fallbackOverview(compiled),
+      overview: boundOverview(summary?.overview ?? fallbackOverview(compiled)),
       blockingFindingIds: compiled.blockingFindingIds,
       coverage: {
         finders: compiled.counts.finders,

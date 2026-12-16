@@ -12,7 +12,7 @@ are opt-in and skipped unless their explicit environment flag is set.
 | Scripted workflow | Full find → verify → dedupe → suggestions → summarize review with a scripted Foundry runtime and stubbed model responses | `test/foundry.test.ts`, `test/golden.test.ts` |
 | Stubbed GitHub API | Host prefetch and submission through an injected `fetch` with fixed routes; covers pagination/limits, partial failures, rate limits, timeouts, redirects, idempotent submission and permission failures | `test/github.test.ts`, `test/security.test.ts`, `test/submit.test.ts`, `test/access.test.ts` |
 | CLI and Action | Flag validation, exit codes, signal aborts, annotations, output/metrics/job summary files, bounded process exit with lingering handles, access gate ordering, network-free Action metadata and reference workflow | `test/cli.test.ts`, `test/cli-exit.test.ts`, `test/action.test.ts` |
-| Golden fixtures | Expected final payload (findings, verdict, summary), telemetry metrics/spans and normalized event trace for a fixture PR | `fixtures/pr-basic/expected/`, `test/golden.test.ts` |
+| Golden fixtures | Expected final payload (findings, verdict, summary), telemetry metrics/spans, normalized event trace, plus submission-plan fixtures for clean, inline, unanchored and reduced-coverage reviews | `fixtures/pr-basic/expected/`, `fixtures/review-plans/`, `test/golden.test.ts` |
 | Documentation | Action inputs and every config schema path are documented; links, anchors and JSON/YAML code examples are checked by `npm run docs-check` | `test/docs.test.ts`, `scripts/check-docs.mjs` |
 | Evaluation harness | Benchmark corpus replay against ground truth: detection, false positives, duplicates, verdict/blocking accuracy, thresholds and baseline comparison | `test/eval.test.ts`, `eval/corpus/`, [docs/eval.md](eval.md) |
 | Live (opt-in) | Model-backed review, prompt-injection placement and a real read-only GitHub prefetch | `test/live/*.live.test.ts` |
@@ -57,6 +57,10 @@ Each stage has at least one happy-path and one failure-path test:
   durations are intentionally excluded from the golden snapshot);
 - `expected/events.json` — sorted normalized Foundry lifecycle trace; run and
   session ids, timestamps, prompts and secrets are not recorded.
+
+`fixtures/review-plans/` holds golden submission plans for a clean review,
+one inline finding, an unanchored finding and reduced coverage. They are
+regenerated together by `npm run fixtures:update`.
 
 Run only the fixture suite:
 

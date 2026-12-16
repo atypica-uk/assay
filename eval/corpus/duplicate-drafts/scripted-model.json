@@ -24,8 +24,8 @@
     {
       "criterion": "correctness",
       "severity": "major",
-      "title": "Retry loop ignores the overall deadline",
-      "body": "Duplicate draft: the deadline is computed but never compared, so the loop can outlive the timeout.",
+      "title": "Overall timeout is not enforced during retries",
+      "body": "Retries continue past the configured deadline because the loop never compares against elapsed time.",
       "confidence": 0.85,
       "anchor": {
         "path": "src/fetch.ts",

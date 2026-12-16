@@ -1,0 +1,56 @@
+{
+  "contractVersion": 1,
+  "pr": {
+    "number": 103,
+    "title": "Add bounded retry handling",
+    "author": "octocat",
+    "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "url": "https://github.com/example/example/pull/103"
+  },
+  "findings": [
+    {
+      "id": "F-222222222222",
+      "criterion": "correctness",
+      "severity": "minor",
+      "title": "No test covers cancelled retries",
+      "body": "Cancellation is exercised for the first attempt only; a retry that observes the abort signal is untested.",
+      "confidence": 0.9,
+      "anchor": null,
+      "evidence": [
+        {
+          "kind": "test",
+          "detail": "The fixture suite aborts before the first attempt starts.",
+          "path": "src/fetch.test.ts"
+        }
+      ],
+      "suggestion": null
+    }
+  ],
+  "verifications": [
+    {
+      "findingId": "F-222222222222",
+      "status": "confirmed",
+      "reason": "Coverage gap confirmed.",
+      "evidence": [],
+      "confidence": 0.92,
+      "verifiedBy": "assay-verifier"
+    }
+  ],
+  "summary": {
+    "verdict": "comment",
+    "overview": "Adds bounded retry handling; one unanchored test coverage issue.",
+    "blockingFindingIds": [],
+    "coverage": {
+      "finders": 1,
+      "filesReviewed": 3,
+      "filesSkipped": 0,
+      "notes": [
+        "suggestions: 0 accepted, 1 rejected"
+      ]
+    },
+    "residualRisks": [
+      "Unanchored test gap remains in payload."
+    ]
+  }
+}
