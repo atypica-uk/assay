@@ -194,22 +194,94 @@ describe("foundry compile", () => {
     });
     distinct.body =
       "The response body is dereferenced before checking for null, causing a crash on empty replies.";
+    const timeoutDistinct = draft({
+      title: "Fetch request ignores abort",
+      anchor: { path: "src/fetch.ts", startLine: 24 },
+    });
+    timeoutDistinct.body =
+      "The retry loop does not observe abort signals and keeps issuing fetch requests after cancellation.";
+    const timeoutFirst = draft({
+      title: "Fetch request ignores timeout",
+      anchor: { path: "src/fetch.ts", startLine: 24 },
+    });
+    timeoutFirst.body =
+      "The fetch request drops the timeout option, so requests can hang indefinitely.";
     const compiled = compileFindings(
       context,
       config(),
-      [{ id: "finder-1", drafts: [first, second, distinct] }],
+      [
+        { id: "finder-1", drafts: [first, second, distinct] },
+        { id: "finder-2", drafts: [timeoutFirst, timeoutDistinct] },
+      ],
       {
         verifications: new Map([
           ["finder-1:0", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
           ["finder-1:1", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
           ["finder-1:2", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+          ["finder-2:0", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+          ["finder-2:1", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+        ]),
+      },
+    );
+    expect(compiled.findings).toHaveLength(4);
+    expect(compiled.findings.map((entry) => entry.title)).toContain("Retry loop ignores the deadline");
+    expect(compiled.findings.map((entry) => entry.title)).toContain("Missing null response check");
+    expect(compiled.findings.map((entry) => entry.title)).toContain("Fetch request ignores timeout");
+    expect(compiled.findings.map((entry) => entry.title)).toContain("Fetch request ignores abort");
+    expect(compiled.findings[0]!.evidence).toHaveLength(0);
+
+    const abortSignal = draft({ title: "Retry loop does not check abort signal" });
+    abortSignal.body = "The retry loop ignores abort signals and continues after cancellation.";
+    const deadline = draft({ title: "Retry loop ignores the deadline" });
+    deadline.body = "The retry loop never checks the deadline before retrying.";
+    const separate = compileFindings(
+      context,
+      config(),
+      [{ id: "finder-1", drafts: [abortSignal, deadline] }],
+      {
+        verifications: new Map([
+          ["finder-1:0", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+          ["finder-1:1", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+        ]),
+      },
+    );
+    expect(separate.findings).toHaveLength(2);
+  });
+
+  it("does not merge an unanchored or cross-criterion duplicate fuzzily", () => {
+    const left = draft({ title: "Retry loop ignores deadline", anchor: null });
+    left.body = "Retries run past the configured deadline because it is never checked.";
+    const right = draft({ title: "Timeout not enforced during retry", anchor: null });
+    right.body = "Retries run past the configured timeout because it is never checked.";
+    const compiled = compileFindings(
+      context,
+      config(),
+      [{ id: "finder-1", drafts: [left, right] }],
+      {
+        verifications: new Map([
+          ["finder-1:0", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+          ["finder-1:1", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
         ]),
       },
     );
     expect(compiled.findings).toHaveLength(2);
-    expect(compiled.findings.map((entry) => entry.title)).toContain("Retry loop ignores the deadline");
-    expect(compiled.findings.map((entry) => entry.title)).toContain("Missing null response check");
-    expect(compiled.findings[0]!.evidence).toHaveLength(0);
+
+    const criterionA = draft({ title: "Retry loop ignores deadline", anchor: { path: "src/fetch.ts", startLine: 24 } });
+    criterionA.criterion = "correctness";
+    const criterionB = draft({ title: "Retry loop ignores deadline", anchor: { path: "src/fetch.ts", startLine: 24 } });
+    criterionB.criterion = "error-handling";
+    const cross = compileFindings(
+      context,
+      config(),
+      [{ id: "finder-1", drafts: [criterionA, criterionB] }],
+      {
+        verifications: new Map([
+          ["finder-1:0", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+          ["finder-1:1", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+        ]),
+      },
+    );
+    expect(cross.findings).toHaveLength(2);
   });
 
   it("fails closed when verifiers disagree or do not run", () => {

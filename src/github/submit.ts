@@ -206,8 +206,9 @@ function reviewBody(
     if (status === "unknown") unknownCandidates += 1;
     else if (status === "low_confidence") lowConfidenceCandidates += 1;
   }
+  const boundedOverview = boundOverview(payload.summary.overview);
   const blocks: string[] = [
-    sanitizeUntrusted(boundOverview(payload.summary.overview)),
+    sanitizeUntrusted(boundedOverview === "" ? "Review completed." : boundedOverview),
     `**Verdict:** ${payload.summary.verdict.replace("_", " ")}`,
   ];
   const disclosures: string[] = [];
@@ -227,7 +228,9 @@ function reviewBody(
     );
   }
   if (disclosures.length > 0) blocks.push(disclosures.join("\n\n"));
-  if (confirmed.length === 0) blocks.push("No confirmed findings.");
+  if (confirmed.length === 0 && payload.findings.length > 0) {
+    blocks.push("No confirmed findings.");
+  }
   if (nonInline.length > 0) {
     const findingLines: string[] = ["### Findings", ""];
     for (const { finding } of nonInline) {
@@ -249,11 +252,16 @@ function reviewBody(
   const coverageNotes: string[] = [];
   const coverage = payload.summary.coverage;
   const notes = coverage.notes;
-  const filesNotePresent = notes.some((note) => note.startsWith("context truncated: files:"));
-  if (coverage.filesSkipped > 0 && !filesNotePresent) {
+  if (coverage.filesSkipped > 0) {
     coverageNotes.push(`${coverage.filesSkipped} changed file(s) were skipped`);
   }
   for (const note of notes) {
+    if (
+      note.startsWith("context truncated: files:") &&
+      coverage.filesSkipped > 0
+    ) {
+      continue;
+    }
     if (
       note.startsWith("finder ") ||
       note.startsWith("context truncated:") ||
@@ -289,7 +297,7 @@ function inlineCommentBody(finding: Finding): string {
     sanitizeUntrusted(finding.body),
   ];
   const evidence = finding.evidence.filter(
-    (entry) => !isRepetitiveDetail(entry.detail, `${finding.title} ${finding.body}`),
+    (entry) => !isRepetitiveDetail(entry.detail, finding.body),
   );
   if (evidence.length > 0) {
     sections.push("", "**Evidence**", "");
@@ -297,7 +305,9 @@ function inlineCommentBody(finding: Finding): string {
       const where = entry.path
         ? ` (${sanitizeUntrusted(entry.path)}${entry.line === undefined ? "" : `:${entry.line}`})`
         : "";
-      sections.push(`- ${sanitizeUntrusted(entry.detail)}${where}`);
+      sections.push(
+        `- *${entry.kind}*${where}: ${sanitizeUntrusted(entry.detail)}`,
+      );
     }
   }
   if (finding.suggestion) {

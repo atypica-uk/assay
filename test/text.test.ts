@@ -25,6 +25,14 @@ describe("review text bounding", () => {
     const charBounded = boundOverview(singleHuge);
     expect(charBounded.length).toBeLessThanOrEqual(OVERVIEW_MAX_CHARS);
     expect(charBounded.endsWith("…")).toBe(true);
+    expect(boundOverview("   ")).toBe("");
+  });
+
+  it("does not split abbreviations, initials or decimal versions as sentences", () => {
+    const overview =
+      "Updated e.g. the fetch helper for Node 26.4 behavior. Dr. Smith's i.e. note explains v1.2 and A. B. checks. All tests pass.";
+    const bounded = boundOverview(overview);
+    expect(bounded).toBe(overview);
   });
 
   it("normalizes duplicate wording and recognizes repetitive evidence", () => {
@@ -33,5 +41,6 @@ describe("review text bounding", () => {
     expect(tokenSimilarity(left, right)).toBeGreaterThan(0.8);
     expect(isRepetitiveDetail("the retry loop ignores the overall deadline", "Retry loop ignores the overall deadline and times out.")).toBe(true);
     expect(isRepetitiveDetail("A distinct failure branch returns the wrong status.", "Retry loop ignores the overall deadline.")).toBe(false);
+    expect(isRepetitiveDetail("Retry loop also leaks two timers per failure.", "Retry loop ignores the overall deadline and times out.")).toBe(false);
   });
 });

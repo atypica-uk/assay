@@ -95,6 +95,15 @@ const STOP_WORDS = new Set(
     "because",
     "however",
     "instead",
+    "during",
+    "through",
+    "across",
+    "within",
+    "against",
+    "toward",
+    "towards",
+    "upon",
+    "via",
     "still",
     "already",
     "always",
@@ -156,6 +165,11 @@ const STOP_WORDS = new Set(
   ].flatMap((word) => [word, stem(word)]),
 );
 
+const TOKEN_ALIASES: Readonly<Record<string, string>> = {
+  deadlin: "timeout",
+  timeout: "timeout",
+};
+
 /** Extracts normalized content tokens for deterministic text comparisons. */
 export function contentTokens(text: string): Set<string> {
   const tokens = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
@@ -164,7 +178,8 @@ export function contentTokens(text: string): Set<string> {
     if (STOP_WORDS.has(token)) continue;
     if (token.length < 3 && token !== "no") continue;
     const normalized = stem(token);
-    if (normalized.length >= 2 && !STOP_WORDS.has(normalized)) result.add(normalized);
+    if (normalized.length < 2 || STOP_WORDS.has(normalized)) continue;
+    result.add(TOKEN_ALIASES[normalized] ?? normalized);
   }
   return result;
 }
@@ -182,13 +197,19 @@ export function isRepetitiveDetail(detail: string, explanation: string): boolean
   const normalizedDetail = detail.toLowerCase().replace(/\s+/g, " ").trim();
   const normalizedExplanation = explanation.toLowerCase().replace(/\s+/g, " ").trim();
   if (normalizedDetail === "" || normalizedExplanation === "") return false;
-  if (normalizedExplanation.includes(normalizedDetail)) return true;
+  if (
+    normalizedDetail.length >= 16 &&
+    normalizedExplanation.includes(normalizedDetail)
+  ) {
+    return true;
+  }
   const detailTokens = contentTokens(detail);
-  if (detailTokens.size === 0) return true;
+  if (detailTokens.size === 0) return false;
   const explanationTokens = contentTokens(explanation);
+  if (explanationTokens.size === 0) return false;
   let covered = 0;
   for (const token of detailTokens) if (explanationTokens.has(token)) covered += 1;
-  return covered / detailTokens.size >= 0.75;
+  return covered / detailTokens.size >= 0.9;
 }
 
 /** Maximum published review overview length in characters. */
@@ -196,14 +217,49 @@ export const OVERVIEW_MAX_CHARS = 500;
 /** Maximum published review overview length in sentences. */
 export const OVERVIEW_MAX_SENTENCES = 3;
 
+const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|mr|mrs|ms|dr|prof|fig|no|approx|st|jr|sr)\.$/i;
+const INITIAL = /(?:^|\s)[A-Za-z]\.$/;
+
+function isSentenceBoundary(text: string, index: number): boolean {
+  const next = text[index + 1];
+  if (next !== undefined && !/\s/.test(next)) return false;
+  const character = text[index];
+  if (character !== ".") return true;
+  const before = text.slice(0, index + 1);
+  if (ABBREVIATION.test(before) || INITIAL.test(before)) return false;
+  if (text.slice(index, index + 3) === "...") return false;
+  return true;
+}
+
+function overviewSentences(text: string): string[] {
+  const sentences: string[] = [];
+  let start = 0;
+  let index = 0;
+  while (index < text.length) {
+    const character = text[index];
+    if (
+      (character === "." || character === "!" || character === "?") &&
+      isSentenceBoundary(text, index)
+    ) {
+      const sentence = text.slice(start, index + 1).trim();
+      if (sentence !== "") sentences.push(sentence);
+      index += 1;
+      while (index < text.length && /\s/.test(text[index]!)) index += 1;
+      start = index;
+      continue;
+    }
+    index += 1;
+  }
+  const tail = text.slice(start).trim();
+  if (tail !== "") sentences.push(tail);
+  return sentences;
+}
+
 /** Bounds a model-written review overview to a few concise sentences. */
 export function boundOverview(text: string): string {
   const normalized = text.replace(/\s+/g, " ").trim();
   if (normalized === "") return "";
-  const sentences = normalized
-    .split(/(?<=[.!?])\s+/)
-    .filter((sentence) => sentence.length > 0)
-    .slice(0, OVERVIEW_MAX_SENTENCES);
+  const sentences = overviewSentences(normalized).slice(0, OVERVIEW_MAX_SENTENCES);
   let bounded = sentences.join(" ");
   if (bounded.length <= OVERVIEW_MAX_CHARS) return bounded;
   bounded = bounded.slice(0, OVERVIEW_MAX_CHARS - 1).trimEnd();

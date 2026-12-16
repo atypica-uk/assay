@@ -97,10 +97,11 @@ function anchorsNear(left: FindingDraft["anchor"], right: FindingDraft["anchor"]
 }
 
 function duplicateScore(left: FindingDraft, right: FindingDraft): number {
+  if (left.criterion !== right.criterion) return 0;
   if (!anchorsNear(left.anchor, right.anchor)) return 0;
   const exactTitle = normalizeTitle(left.title) === normalizeTitle(right.title);
   if (exactTitle) return 1;
-  if (left.criterion !== right.criterion) return 0;
+  if (left.anchor === null || right.anchor === null) return 0;
   const shared = (leftTokens: ReadonlySet<string>, rightTokens: ReadonlySet<string>): number => {
     let count = 0;
     for (const token of leftTokens) if (rightTokens.has(token)) count += 1;
@@ -108,13 +109,27 @@ function duplicateScore(left: FindingDraft, right: FindingDraft): number {
   };
   const leftTitle = contentTokens(left.title);
   const rightTitle = contentTokens(right.title);
+  const titleShared = shared(leftTitle, rightTitle);
   const titleScore = tokenSimilarity(leftTitle, rightTitle);
+  const leftSubset = [...leftTitle].every((token) => rightTitle.has(token));
+  const rightSubset = [...rightTitle].every((token) => leftTitle.has(token));
+  const titleSubset = leftSubset || rightSubset;
+  if (titleScore >= EXACT_TITLE_SIMILARITY && titleShared >= 2 && titleSubset) {
+    return titleScore;
+  }
+  if (
+    titleScore >= 0.5 &&
+    titleShared >= 1 &&
+    titleShared <= 2 &&
+    !titleSubset &&
+    leftTitle.size > 0 &&
+    rightTitle.size > 0
+  ) {
+    return 0;
+  }
   const leftAll = new Set([...leftTitle, ...contentTokens(left.body)]);
   const rightAll = new Set([...rightTitle, ...contentTokens(right.body)]);
   const combinedScore = tokenSimilarity(leftAll, rightAll);
-  if (titleScore >= EXACT_TITLE_SIMILARITY && shared(leftTitle, rightTitle) >= 2) {
-    return titleScore;
-  }
   if (combinedScore >= COMBINED_SIMILARITY && shared(leftAll, rightAll) >= 3) {
     return combinedScore;
   }
@@ -468,7 +483,10 @@ export function buildPayload(
     verifications: compiled.verifications,
     summary: {
       verdict: compiled.verdict,
-      overview: boundOverview(summary?.overview ?? fallbackOverview(compiled)),
+      overview:
+        summary === undefined
+          ? fallbackOverview(compiled)
+          : boundOverview(summary.overview) || fallbackOverview(compiled),
       blockingFindingIds: compiled.blockingFindingIds,
       coverage: {
         finders: compiled.counts.finders,

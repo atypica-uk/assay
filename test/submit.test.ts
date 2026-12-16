@@ -346,6 +346,7 @@ describe("submission plan", () => {
     const source = payload();
     source.summary.coverage.filesSkipped = 2;
     source.summary.coverage.notes = [
+      "context truncated: files:2",
       "prefetch degraded: optional template read failed",
       "context truncated: diff",
       "suggestions: 1 accepted (0 authored), 0 rejected, 0 none",
@@ -354,6 +355,7 @@ describe("submission plan", () => {
     const plan = planSubmission(source, config());
     expect(plan.body).toContain("### Coverage");
     expect(plan.body).toContain("2 changed file(s) were skipped");
+    expect(plan.body).not.toContain("context truncated: files:2");
     expect(plan.body).toContain("prefetch degraded: optional template read failed");
     expect(plan.body).toContain("context truncated: diff");
     expect(plan.body).not.toContain("suggestions:");
@@ -375,7 +377,9 @@ describe("submission plan", () => {
     const comment = plan.comments[0]!.body;
     expect(comment).toContain("**Evidence**");
     expect(comment.split(repetitive).length - 1).toBe(1);
-    expect(comment).toContain("A distinct missing assertion covers timeout overflow.");
+    expect(comment).toContain(
+      "- *test* (src/fetch.test.ts): A distinct missing assertion covers timeout overflow.",
+    );
     expect(comment).not.toContain("Verifier reasoning that should not be repeated.");
     expect(comment).not.toContain("Verification:");
     expect(comment).not.toContain("Check the deadline at the top of each retry.");

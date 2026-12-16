@@ -221,7 +221,8 @@ workflow.
 
 Verification returns strict JSON verdicts with a reason, confidence and
 evidence. The published review overview is bounded by the host to 3 sentences
-and 500 characters; full detail remains in the JSON payload and job summary.
+and 500 characters; full detail remains in the JSON payload while the job
+summary keeps the bounded overview, counts, coverage and usage.
 Malformed, empty, failed or conflicting verdicts become `unknown`;
 a single verifier failure does not corrupt other findings. A completed verdict
 is judged by the verifier's confidence, not the finder's initial confidence:
@@ -291,7 +292,8 @@ host. The model never chooses the review event, comments or labels:
   only confirmed findings that were not posted inline. Coverage is shown only
   when it was reduced (skipped files, truncated context, failed stages), and
   residual risks are not included in the posted body. Full detail stays in the
-  payload and job summary.
+  JSON payload; the job summary keeps the bounded overview, counts, coverage
+  and usage.
 - Confirmed anchored findings become concise inline comments with severity,
   title, explanation and suggestion; verifier reasoning, repetitive evidence
   and suggestion rationale stay in the payload.

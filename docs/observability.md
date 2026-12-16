@@ -120,7 +120,8 @@ set:
   GitHub review body is intentionally concise: host-bounded overview, verdict,
   non-inline confirmed findings and reduced-coverage notes only. Inline
   comments omit verifier reasoning and repetitive evidence; full detail remains
-  in the JSON payload and job summary. The body separately discloses the counts
+  in the JSON payload; the job summary keeps the bounded overview, counts,
+  coverage and usage. The body separately discloses the counts
   of unknown candidates and low-confidence confirmations.
 
 Example:

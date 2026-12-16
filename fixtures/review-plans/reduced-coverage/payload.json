@@ -60,6 +60,7 @@
       "filesReviewed": 3,
       "filesSkipped": 2,
       "notes": [
+        "context truncated: files:2",
         "context truncated: diff",
         "prefetch degraded: optional template read failed",
         "suggestions: 1 accepted (0 authored), 0 rejected, 0 none"

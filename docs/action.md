@@ -65,7 +65,8 @@ The host owns all writes:
 - The posted review body is concise: a host-bounded overview (at most 3
   sentences / 500 characters), the verdict and only confirmed findings that
   could not be posted inline. Coverage appears only when reduced; residual
-  risks stay in the payload/job summary.
+  risks and full detail stay in the JSON payload while the job summary keeps
+  the bounded overview, counts, coverage and usage.
 - Confirmed anchored findings become concise inline comments (severity, title,
   explanation and suggestion, without verifier reasoning or repetitive
   evidence); confirmed unanchored findings are listed in the body. Refuted,
