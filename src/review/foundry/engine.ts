@@ -186,10 +186,12 @@ export function createFoundryReviewEngine(
         let agentWorkspace = engineOptions.workspace;
         let agentContext = context;
         let hiddenFiles: CredentialFinding[] = [];
+        let omittedDirectories: string[] = [];
         if (effective.runtime.mode === "isolated") {
           assertIsolatedHost();
           isolated = prepareIsolatedWorkspace(engineOptions.workspace, { env });
           agentWorkspace = isolated.workspace;
+          omittedDirectories = isolated.omittedDirectories;
           const knownHidden = isolated.hidden.map((finding) => finding.path);
           const changedHidden = findCredentialPaths(
             context.files.flatMap((file) => [
@@ -206,7 +208,7 @@ export function createFoundryReviewEngine(
           hiddenFiles = [...merged.values()].sort((left, right) =>
             left.path.localeCompare(right.path),
           );
-          const warning = hiddenCredentialsWarning(hiddenFiles);
+          const warning = hiddenCredentialsWarning(hiddenFiles, omittedDirectories);
           if (warning !== undefined) engineOptions.onWarning?.(warning);
           agentContext = { ...context, diff: filterCredentialDiff(context.diff, knownHidden) };
         }
@@ -255,6 +257,7 @@ export function createFoundryReviewEngine(
             engineOptions.telemetry,
             agentWorkspace,
             hiddenFiles,
+            omittedDirectories,
           );
         } catch (error) {
           if (error instanceof AssayError) {
@@ -286,6 +289,7 @@ async function reviewWithFoundry(
   telemetry: ReviewTelemetry | undefined,
   workspace: string,
   hiddenFiles: readonly CredentialFinding[],
+  omittedDirectories: readonly string[],
 ): Promise<ReturnType<typeof buildPayload>> {
   const forward = (event: unknown): void => {
     try {
@@ -303,8 +307,13 @@ async function reviewWithFoundry(
   };
   const findResult = await runToResult(
     foundry,
-    buildFindWorkflow(config, workspace, hiddenFiles),
-    { ...input, artifacts: { context: contextForPrompt(context, hiddenFiles) } },
+    buildFindWorkflow(config, workspace, hiddenFiles, omittedDirectories),
+    {
+      ...input,
+      artifacts: {
+        context: contextForPrompt(context, hiddenFiles, omittedDirectories),
+      },
+    },
     forward,
   );
   if (engineOptions.signal?.aborted || findResult.status === "aborted") {
@@ -359,7 +368,7 @@ async function reviewWithFoundry(
       try {
         const suggestionResult = await runToResult(
           foundry,
-          buildSuggestionWorkflow(config, hiddenFiles),
+          buildSuggestionWorkflow(config, hiddenFiles, omittedDirectories),
           {
             ...input,
             budget: suggestionBudgetFromLimits(config),

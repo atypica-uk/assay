@@ -87,9 +87,14 @@ files pointed to by `GOOGLE_APPLICATION_CREDENTIALS`,
 omitted regardless of filename, while placeholder files such as `.env.example`
 remain. The host checkout is left unchanged, every agent stage
 reads the filtered view, matching changed-file diff blocks are withheld, and a
-warning lists hidden paths (never contents). Scan or masking failures fail
-closed with `CONFIG_INVALID` before any model call. Dependency and cache
-directories skipped by the scan are also omitted from the filtered view.
+warning lists hidden paths and omitted directories (never contents). Scan or masking failures fail
+closed with `CONFIG_INVALID` before any model call. In dependency/cache-named
+directories (`node_modules`, `vendor`, `target`, `.venv`, cache dirs and similar),
+tracked files are included and filtered with the same credential rules when the
+workspace is in a git worktree, while untracked dependency/cache content is
+omitted; non-git workspaces or unavailable git metadata omit those directories
+entirely. Omitted or filtered directories are named in the warning and agent
+prompts.
 
 ## Provider fields
 

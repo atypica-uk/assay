@@ -44,11 +44,15 @@ clean checkout can contain committed files such as `.env.development` and still
 be reviewed, and host-side Vertex authentication can keep using a Google
 credential file in the checkout. Conventional placeholders
 such as `.env.example`, `.env.sample`, `.env.template`, `.env.dist` and
-`.env.defaults` remain visible. Dependency and cache directories skipped by the
-scan are omitted from the filtered view. Every isolated agent stage (finder,
+`.env.defaults` remain visible. In dependency/cache-named directories such as
+`node_modules`, `vendor`, `target`, `.venv` and cache dirs, tracked files remain
+visible with the same credential rules applied when the workspace is in a git
+worktree, while untracked dependency and cache content is omitted; non-git
+workspaces or unavailable git metadata omit those directories entirely. Omitted
+or filtered directories are named in the warning and agent prompts. Every isolated agent stage (finder,
 verifier, suggestion author/vetter and summarizer) uses the same filtered
 view; matching changed-file diff blocks are withheld from isolated-mode
-prompts. A warning lists hidden paths (never contents), and prompts tell
+prompts. A warning lists hidden paths and omitted directories (never contents), and prompts tell
 agents which paths are hidden so they do not report them as missing. If the
 scan cannot complete or masking fails, the run fails closed with
 `CONFIG_INVALID` before any model call.

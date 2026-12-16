@@ -382,6 +382,7 @@ export function buildFindWorkflow(
   config: ResolvedAssayConfig,
   workspace?: string,
   hiddenFiles: readonly CredentialFinding[] = [],
+  omittedDirectories: readonly string[] = [],
 ): WorkflowDescriptor {
   const finderCount = config.review.finders;
   const finderSteps = Array.from({ length: finderCount }, (_, index) => ({
@@ -454,6 +455,7 @@ export function buildFindWorkflow(
                 config.review.verifyMode,
                 config,
                 hiddenFiles,
+                omittedDirectories,
               ),
             ...(verifierCapabilities === undefined
               ? {}
@@ -472,6 +474,7 @@ export function buildFindWorkflow(
 export function buildSuggestionWorkflow(
   config: ResolvedAssayConfig,
   hiddenFiles: readonly CredentialFinding[] = [],
+  omittedDirectories: readonly string[] = [],
 ): WorkflowDescriptor {
   return defineWorkflow({
     id: "assay-suggest",
@@ -498,6 +501,7 @@ export function buildSuggestionWorkflow(
                 styleContext: item.styleContext,
                 config,
                 hiddenFiles,
+                omittedDirectories,
               });
             },
             ...(config.runtime.mode === "isolated"
