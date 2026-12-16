@@ -45,7 +45,7 @@ describe("cli exit", () => {
   });
 
   it("exits promptly after a completed run despite lingering handles", async () => {
-    const outDir = mkdtempSync(path.join(repoRoot, ".tmp-cli-smoke-"));
+    const outDir = mkdtempSync(path.join(repoRoot, "node_modules", ".tmp-cli-smoke-"));
     const supportDir = mkdtempSync(path.join(tmpdir(), "assay-cli-smoke-"));
     try {
       await build({

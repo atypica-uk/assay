@@ -449,6 +449,40 @@ describe("isolated workspace masking", () => {
     expect(findCredentialPathsInDiff(quoted).map((entry) => entry.path)).toEqual([
       ".env.development",
     ]);
+
+    const quotedEscape = [
+      'diff --git "a/.env.\\303\\251" "b/.env.\\303\\251"',
+      "--- /dev/null",
+      '+++ "b/.env.\\303\\251"',
+      "@@ -0,0 +1 @@",
+      "+SECRET=escaped",
+    ].join("\n");
+    expect(filterCredentialDiff(quotedEscape)).toBe("");
+    expect(findCredentialPathsInDiff(quotedEscape).map((entry) => entry.path)).toEqual([
+      ".env.é",
+    ]);
+
+    const quotedSecond = [
+      'diff --git a/notes.txt "b/.env.\\303\\251"',
+      "--- a/notes.txt",
+      '+++ "b/.env.\\303\\251"',
+      "@@ -1 +1 @@",
+      "-OLD=1",
+      "+SECRET=escaped",
+    ].join("\n");
+    expect(filterCredentialDiff(quotedSecond)).toBe("");
+    expect(findCredentialPathsInDiff(quotedSecond).map((entry) => entry.path)).toEqual([
+      ".env.é",
+    ]);
+
+    const quotedDiffOnly = [
+      'diff --git a/notes.txt "b/.env.\\303\\251"',
+      "Binary files a/notes.txt and b/.env.é differ",
+    ].join("\n");
+    expect(filterCredentialDiff(quotedDiffOnly)).toBe("");
+    expect(findCredentialPathsInDiff(quotedDiffOnly).map((entry) => entry.path)).toEqual([
+      ".env.é",
+    ]);
   });
 });
 

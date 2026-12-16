@@ -104,8 +104,7 @@ function classifyBasename(basename: string): string | undefined {
 
 /** Returns the credential reason for a repository-relative or absolute path. */
 export function credentialReasonForPath(filePath: string): string | undefined {
-  const basename = path.posix.basename(filePath.replaceAll("\\", "/"));
-  return classifyBasename(basename);
+  return classifyBasename(path.posix.basename(filePath));
 }
 
 /**
@@ -179,9 +178,53 @@ function isInside(parent: string, child: string): boolean {
   );
 }
 
+function unquoteGitPath(raw: string): string {
+  if (!raw.startsWith('"') || !raw.endsWith('"')) return raw;
+  const inner = raw.slice(1, -1);
+  const bytes: number[] = [];
+  const simple: Record<string, number> = {
+    a: 7,
+    b: 8,
+    t: 9,
+    n: 10,
+    v: 11,
+    f: 12,
+    r: 13,
+    '"': 34,
+    "\\": 92,
+  };
+  for (let index = 0; index < inner.length; index += 1) {
+    const character = inner[index]!;
+    if (character !== "\\") {
+      for (const byte of Buffer.from(character, "utf8")) bytes.push(byte);
+      continue;
+    }
+    const next = inner[index + 1];
+    if (next === undefined) break;
+    index += 1;
+    if (Object.hasOwn(simple, next)) {
+      bytes.push(simple[next]!);
+    } else if (next >= "0" && next <= "7") {
+      let octal = next;
+      for (let count = 0; count < 2; count += 1) {
+        const digit = inner[index + 1];
+        if (digit !== undefined && digit >= "0" && digit <= "7") {
+          octal += digit;
+          index += 1;
+        } else {
+          break;
+        }
+      }
+      bytes.push(Number.parseInt(octal, 8));
+    } else {
+      for (const byte of Buffer.from(next, "utf8")) bytes.push(byte);
+    }
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
 function stripGitPrefix(raw: string): string {
-  const unquoted =
-    raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
+  const unquoted = unquoteGitPath(raw);
   if (unquoted.startsWith("a/") || unquoted.startsWith("b/")) {
     return unquoted.slice(2);
   }
@@ -235,10 +278,17 @@ function diffGitPaths(line: string): string[] {
       return [stripGitPrefix(quoted[0]), stripGitPrefix(quoted[1])];
     }
   }
+  const quotedSecond = rest.lastIndexOf(' "');
+  if (quotedSecond > 0) {
+    return [
+      stripGitPrefix(rest.slice(0, quotedSecond)),
+      stripGitPrefix(rest.slice(quotedSecond + 1)),
+    ];
+  }
   const marker = " b/";
   const separator = rest.lastIndexOf(marker);
   if (separator <= 2 || !rest.startsWith("a/")) return [];
-  return [rest.slice(2, separator), rest.slice(separator + marker.length)];
+  return [stripGitPrefix(rest.slice(0, separator)), stripGitPrefix(rest.slice(separator + 1))];
 }
 
 function scanCredentialDiff(
