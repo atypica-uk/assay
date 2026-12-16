@@ -17,6 +17,7 @@ const eventSchema = z.looseObject({
     .looseObject({
       name: z.string().min(1).max(100),
     })
+    .nullable()
     .optional(),
   pull_request: z
     .looseObject({

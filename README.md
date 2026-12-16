@@ -398,8 +398,9 @@ host. The model never chooses the review event, comments or labels:
 - `github.prefetch` enables or disables the PR template, linked issues and
   prior review threads.
 - `access` gates who may trigger a review: repository visibility, forks,
-  Dependabot, author associations, and optional author/organization/team
-  allowlists. See [docs/action.md](docs/action.md).
+  Dependabot, author associations, optional author/organization/team
+  allowlists, and configured `triggerLabels` for opt-in `labeled` events. See
+  [docs/action.md](docs/action.md).
 - `review.policyFile` loads the structured policy from the base branch (see
   [docs/policy.md](docs/policy.md)); `--annotations` prints GitHub workflow
   annotations and CLI exit codes map verdicts (`0` approve, `10` comment, `20`

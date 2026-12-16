@@ -241,7 +241,7 @@ describe("access policy", () => {
     expect(defaultEmpty.reasons.join(" ")).toContain("access.triggerLabels is empty");
   });
 
-  it("keeps visibility, fork, Dependabot and identity rules for label triggers", async () => {
+  it("keeps visibility, fork, Dependabot, association and membership rules for label triggers", async () => {
     const base = {
       triggerLabels: ["review:assay"],
       authors: ["alice"],
@@ -250,6 +250,30 @@ describe("access policy", () => {
       dependabot: false,
     };
     const matched = { action: "labeled", label: "review:assay" };
+    const associationDenied = await evaluateAccess({
+      config: config({ triggerLabels: ["review:assay"] }),
+      event: event({ ...matched, association: "NONE" }),
+    });
+    expect(associationDenied.allowed).toBe(false);
+    expect(associationDenied.reasons.join(" ")).toContain("association NONE");
+
+    const fetchImpl = async (
+      input: string | URL | Request,
+    ): Promise<Response> => {
+      const url = new URL(input instanceof URL ? input.toString() : String(input));
+      if (url.pathname === "/orgs/acme/members/alice") {
+        return new Response(null, { status: 204 });
+      }
+      return new Response("{}", { status: 404 });
+    };
+    const organization = await evaluateAccess({
+      config: config({ triggerLabels: ["review:assay"], organizations: ["acme"] }),
+      event: event({ ...matched, association: "NONE" }),
+      env: { GH_TOKEN: "ghp_test" },
+      fetch: fetchImpl as typeof fetch,
+    });
+    expect(organization.allowed).toBe(true);
+    expect(organization.matchedBy).toBe("organization:acme");
     expect(
       (await evaluateAccess({
         config: config({ ...base, privateRepositories: false }),
