@@ -1,16 +1,20 @@
 import {
   chmodSync,
+  closeSync,
   constants,
-  copyFileSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readlinkSync,
+  readSync,
   realpathSync,
   rmSync,
   statSync,
   symlinkSync,
+  writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -55,7 +59,7 @@ const CREDENTIAL_BASENAMES: ReadonlyArray<[RegExp, string]> = [
   [/^application_default_credentials\.json$/i, "Google application-default credentials"],
   [/^client_secret[^/]*\.json$/i, "Google OAuth client secret"],
   [/^google[-_]credentials[^/]*\.json$/i, "Google credential file"],
-  [/^service-account[^/]*\.json$/i, "Google service-account key"],
+  [/service-account[^/]*\.json$/i, "Google service-account key"],
 ];
 
 /** Bound on walked entries so a pathological workspace cannot hang the run. */
@@ -175,11 +179,7 @@ function isInside(parent: string, child: string): boolean {
   );
 }
 
-function mapDiffHeaderPath(line: string): string | undefined {
-  const rest = line.slice(4).trim();
-  if (rest === "" || rest === "/dev/null") return undefined;
-  const tab = rest.indexOf("\t");
-  const raw = tab === -1 ? rest : rest.slice(0, tab);
+function stripGitPrefix(raw: string): string {
   const unquoted =
     raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
   if (unquoted.startsWith("a/") || unquoted.startsWith("b/")) {
@@ -188,8 +188,53 @@ function mapDiffHeaderPath(line: string): string | undefined {
   return unquoted;
 }
 
+function mapDiffHeaderPath(line: string): string | undefined {
+  const rest = line.slice(4).trim();
+  if (rest === "" || rest === "/dev/null") return undefined;
+  if (rest.startsWith('"')) {
+    let escaped = false;
+    for (let index = 1; index < rest.length; index += 1) {
+      const character = rest[index]!;
+      if (escaped) {
+        escaped = false;
+      } else if (character === "\\") {
+        escaped = true;
+      } else if (character === '"') {
+        return stripGitPrefix(rest.slice(0, index + 1));
+      }
+    }
+  }
+  const tab = rest.indexOf("\t");
+  const raw = tab === -1 ? rest : rest.slice(0, tab);
+  return stripGitPrefix(raw);
+}
+
+function splitQuotedPath(rest: string): [string, string] | undefined {
+  if (!rest.startsWith('"')) return undefined;
+  let escaped = false;
+  for (let index = 1; index < rest.length; index += 1) {
+    const character = rest[index]!;
+    if (escaped) {
+      escaped = false;
+    } else if (character === "\\") {
+      escaped = true;
+    } else if (character === '"') {
+      const first = rest.slice(0, index + 1);
+      const remainder = rest.slice(index + 1).trimStart();
+      return [first, remainder];
+    }
+  }
+  return undefined;
+}
+
 function diffGitPaths(line: string): string[] {
   const rest = line.slice("diff --git ".length);
+  if (rest.startsWith('"')) {
+    const quoted = splitQuotedPath(rest);
+    if (quoted !== undefined) {
+      return [stripGitPrefix(quoted[0]), stripGitPrefix(quoted[1])];
+    }
+  }
   const marker = " b/";
   const separator = rest.lastIndexOf(marker);
   if (separator <= 2 || !rest.startsWith("a/")) return [];
@@ -339,6 +384,7 @@ export function prepareIsolatedWorkspace(
   };
 
   let copiedEntries = 0;
+  const copyBuffer = Buffer.allocUnsafe(64 * 1024);
 
   const copySymlink = (
     sourcePath: string,
@@ -422,28 +468,66 @@ export function prepareIsolatedWorkspace(
         hiddenMap.set(relative, reason);
         continue;
       }
-      let stats;
+      let sourceFd: number;
       try {
-        stats = lstatSync(sourcePath, { bigint: true });
+        sourceFd = openSync(
+          sourcePath,
+          constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+        );
       } catch (error) {
         throw preflightError(
-          `Isolated workspace masking failed while inspecting a workspace file`,
+          `Isolated workspace masking failed while opening a workspace file`,
           error,
         );
       }
-      const hiddenOriginal = hiddenInodes.get(`${stats.dev}:${stats.ino}`);
-      if (hiddenOriginal !== undefined) {
-        hiddenMap.set(relative, `hard link to ${hiddenOriginal}`);
-        continue;
-      }
       try {
-        copyFileSync(sourcePath, targetPath, constants.COPYFILE_FICLONE);
+        const stats = fstatSync(sourceFd, { bigint: true });
+        if (!stats.isFile()) {
+          throw preflightError(
+            `Isolated workspace masking failed: a workspace entry changed type during masking`,
+          );
+        }
+        const hiddenOriginal = hiddenInodes.get(`${stats.dev}:${stats.ino}`);
+        if (hiddenOriginal !== undefined) {
+          hiddenMap.set(relative, `hard link to ${hiddenOriginal}`);
+          continue;
+        }
+        let targetFd: number;
+        try {
+          targetFd = openSync(
+            targetPath,
+            constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+            0o600,
+          );
+        } catch (error) {
+          throw preflightError(
+            `Isolated workspace masking failed while creating a filtered workspace file`,
+            error,
+          );
+        }
+        try {
+          let position = 0;
+          while (true) {
+            const read = readSync(sourceFd, copyBuffer, 0, copyBuffer.length, position);
+            if (read === 0) break;
+            let written = 0;
+            while (written < read) {
+              written += writeSync(
+                targetFd,
+                copyBuffer,
+                written,
+                read - written,
+                position + written,
+              );
+            }
+            position += read;
+          }
+        } finally {
+          closeSync(targetFd);
+        }
         chmodSync(targetPath, Number(stats.mode & 0o777n));
-      } catch (error) {
-        throw preflightError(
-          `Isolated workspace masking failed while copying a workspace file`,
-          error,
-        );
+      } finally {
+        closeSync(sourceFd);
       }
     }
   };

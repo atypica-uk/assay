@@ -196,6 +196,7 @@ describe("credential preflight", () => {
     write(path.join(dir, "application_default_credentials.json"));
     write(path.join(dir, "client_secret_web.json"));
     write(path.join(dir, "service-account-key.json"));
+    write(path.join(dir, "gcp-service-account.json"));
     write(path.join(dir, "google_credentials.json"));
     write(path.join(dir, "src", "index.ts"));
     write(path.join(dir, "docs", "notes.md"));
@@ -211,6 +212,7 @@ describe("credential preflight", () => {
         "application_default_credentials.json",
         "client_secret_web.json",
         "service-account-key.json",
+        "gcp-service-account.json",
         "google_credentials.json",
       ]),
     );
@@ -255,6 +257,7 @@ describe("isolated workspace masking", () => {
     write(path.join(dir, ".env.sample"), "SAMPLE=1");
     write(path.join(dir, "src", "index.ts"), "export const ok = true;\n");
     write(path.join(dir, "docs", "notes.md"), "# Notes\n");
+    write(path.join(dir, "gcp-service-account.json"), '{"type":"service_account"}');
     write(path.join(dir, "node_modules", "pkg", ".env"), "MODULE_SECRET=module-value");
     symlinkSync(".env.development", path.join(dir, "alias-env"));
     symlinkSync("docs/notes.md", path.join(dir, ".env.staging"));
@@ -272,6 +275,7 @@ describe("isolated workspace masking", () => {
           ".env.staging",
           "alias-env",
           "hardlink-env",
+          "gcp-service-account.json",
           path.join("packages", "app", ".env.production"),
         ].sort(),
       );
@@ -302,6 +306,7 @@ describe("isolated workspace masking", () => {
       expect(warning).toContain("hardlink-env");
       expect(warning).toContain("alias-env");
       expect(warning).not.toContain("tracked-value");
+      expect(warning).not.toContain("service_account");
       expect(warning).not.toContain("untracked-value");
       expect(warning).not.toContain("prod-value");
 
@@ -429,6 +434,19 @@ describe("isolated workspace masking", () => {
     expect(filtered).not.toContain("ASSAY_SECRET");
     expect(filtered).not.toContain("must-not-reach-model");
     expect(findCredentialPathsInDiff(diff).map((entry) => entry.path)).toEqual([
+      ".env.development",
+    ]);
+
+    const quoted = [
+      'diff --git "a/.env.development" "b/.env.development"',
+      '--- "a/.env.development"',
+      '+++ "b/.env.development"',
+      "@@ -1 +1 @@",
+      "-SECRET=1",
+      "+SECRET=2",
+    ].join("\n");
+    expect(filterCredentialDiff(quoted)).toBe("");
+    expect(findCredentialPathsInDiff(quoted).map((entry) => entry.path)).toEqual([
       ".env.development",
     ]);
   });

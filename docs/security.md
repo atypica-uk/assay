@@ -172,9 +172,10 @@ only with labels, `issues: write` for submission.
   unchanged, and fails closed on scan or masking errors; it also adds the
   host-side Vertex token boundary, explicit per-stage guard policies and
   optional audited brokered tools. Credential hiding is name-based, so it does
-  not detect secrets in ordinary-named files or metadata. Caller-supplied
-  Foundry plugins execute trusted host code; review and pin them like any host
-  dependency.
+  not detect secrets in ordinary-named files or metadata; a hidden-named
+  symlink is omitted, but an ordinary-named target it pointed to remains
+  visible unless separately matched. Caller-supplied Foundry plugins execute
+  trusted host code; review and pin them like any host dependency.
 - A single in-flight model turn can overshoot a budget before the next event.
 - Model-provider availability, pricing and rate limits are outside Assay's
   control; usage/cost can be zero when a provider does not report it.

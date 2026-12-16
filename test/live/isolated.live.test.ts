@@ -3,9 +3,11 @@ import { execFileSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
+  linkSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -14,7 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createFoundry, removeIsolatedResources, type Foundry } from "@atypica/foundry";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../../src/config/config.js";
 import { parseReviewPayload } from "../../src/contracts/review.js";
 import { loadContext } from "../../src/context/context.js";
@@ -26,6 +28,27 @@ const live = process.env.ASSAY_LIVE === "1";
 // Foundry's isolated executor needs a Linux host with a Docker/Podman daemon;
 // macOS Docker Desktop and Podman VMs cannot provide the socket topology.
 const supported = live && process.platform === "linux";
+const tempRoots: string[] = [];
+
+afterEach(() => {
+  while (tempRoots.length > 0) {
+    rmSync(tempRoots.pop()!, { recursive: true, force: true });
+  }
+});
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", ["-C", cwd, ...args], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "Assay Live",
+      GIT_AUTHOR_EMAIL: "assay@example.test",
+      GIT_COMMITTER_NAME: "Assay Live",
+      GIT_COMMITTER_EMAIL: "assay@example.test",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+}
 
 function ipcRoots(): string[] {
   return [
@@ -109,6 +132,7 @@ describe.skipIf(!supported)("live isolated review", () => {
     async () => {
       const loaded = loadConfig("assay.example.json", repoRoot);
       const tempRoot = mkdtempSync(path.join(tmpdir(), "assay-live-isolated-"));
+      tempRoots.push(tempRoot);
       const workspace = path.join(tempRoot, "workspace");
       cpSync(path.join(repoRoot, "fixtures/pr-basic"), workspace, { recursive: true });
       const hiddenSecret = "live-hidden-secret-value";
@@ -121,15 +145,28 @@ describe.skipIf(!supported)("live isolated review", () => {
         `ASSAY_HIDDEN_SECRET=${hiddenSecret}\n`,
       );
       symlinkSync(".env.development", path.join(workspace, "alias-env"));
+      linkSync(
+        path.join(workspace, ".env.development"),
+        path.join(workspace, "hardlink-env"),
+      );
+      git(workspace, "init", "-q");
+      git(workspace, "add", ".env.development");
+      git(workspace, "commit", "-qm", "track fixture env file");
+      const headSha = git(workspace, "rev-parse", "HEAD");
       const isolated = {
         ...loaded.config,
         runtime: { ...loaded.config.runtime, mode: "isolated" as const },
       };
-      const context = loadContext({
+      const fixtureContext = loadContext({
         fixture: workspace,
         limits: isolated.limits,
         cwd: repoRoot,
       });
+      const context = {
+        ...fixtureContext,
+        source: "github" as const,
+        pr: { ...fixtureContext.pr, headSha },
+      };
       const profile = resolveReviewProfile(isolated, context);
       const before = treeDigest(workspace);
 
@@ -213,6 +250,7 @@ describe.skipIf(!supported)("live isolated review", () => {
                   "-c",
                   `if cat /workspace/.env.development >/dev/null 2>&1; then echo READ_LEAK; else echo READ_HIDDEN; fi; ` +
                     `if cat /workspace/alias-env >/dev/null 2>&1; then echo LINK_LEAK; else echo LINK_HIDDEN; fi; ` +
+                    `if cat /workspace/hardlink-env >/dev/null 2>&1; then echo HARDLINK_LEAK; else echo HARDLINK_HIDDEN; fi; ` +
                     `if grep -R -q ${hiddenSecret} /workspace 2>/dev/null; then echo GREP_LEAK; else echo GREP_HIDDEN; fi`,
                 ],
                 { encoding: "utf8" },
@@ -224,7 +262,8 @@ describe.skipIf(!supported)("live isolated review", () => {
                 mountedHiddenAbsent:
                   !existsSync(path.join(source, ".env.development")) &&
                   !existsSync(path.join(source, ".env.local")) &&
-                  !existsSync(path.join(source, "alias-env")),
+                  !existsSync(path.join(source, "alias-env")) &&
+                  !existsSync(path.join(source, "hardlink-env")),
                 mountedNormalPresent: existsSync(path.join(source, "pr.json")),
                 containerProbe: probe,
                 readonlyRootfs: dockerInspect(agent, "{{.HostConfig.ReadonlyRootfs}}"),
@@ -252,6 +291,7 @@ describe.skipIf(!supported)("live isolated review", () => {
       expect(guardSnapshot!.mountedNormalPresent).toBe(true);
       expect(guardSnapshot!.containerProbe).toContain("READ_HIDDEN");
       expect(guardSnapshot!.containerProbe).toContain("LINK_HIDDEN");
+      expect(guardSnapshot!.containerProbe).toContain("HARDLINK_HIDDEN");
       expect(guardSnapshot!.containerProbe).toContain("GREP_HIDDEN");
       expect(guardSnapshot!.containerProbe).not.toContain("LEAK");
       const denyAll = { action: "*", resource: "*", effect: "deny" };
@@ -286,6 +326,11 @@ describe.skipIf(!supported)("live isolated review", () => {
       expect(existsSync(path.join(workspace, ".env.development"))).toBe(true);
       expect(existsSync(path.join(workspace, ".env.local"))).toBe(true);
       expect(existsSync(path.join(workspace, "alias-env"))).toBe(true);
+      expect(existsSync(path.join(workspace, "hardlink-env"))).toBe(true);
+      expect(readlinkSync(path.join(workspace, "alias-env"))).toBe(".env.development");
+      expect(git(workspace, "status", "--porcelain", "--untracked-files=no")).toBe("");
+      expect(guardSnapshot!.workspaceMount?.Source).toBeDefined();
+      expect(existsSync(guardSnapshot!.workspaceMount!.Source!)).toBe(false);
 
       // Cleanup: after the engine closes Foundry, no orphaned executor
       // resources may remain for this instance.
@@ -299,7 +344,6 @@ describe.skipIf(!supported)("live isolated review", () => {
       expect(removed.networks).toEqual([]);
       expect(removed.ipcDirs).toEqual([]);
       expect(await isolatedResourceNames(instanceID!)).toEqual([]);
-      rmSync(tempRoot, { recursive: true, force: true });
     },
     300_000,
   );
