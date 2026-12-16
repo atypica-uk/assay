@@ -83,6 +83,8 @@ node dist/cli.js review --config ~/shared/assay.json --workspace . \
 
 The overridden path must exist and be a directory, and isolated-mode workspace
 safety checks (`runtime.vertex.keyFilename`, credential preflight) apply to it.
+For an `--github` Foundry run, it must also be a clean git checkout at the PR
+head; see below.
 
 ## Local run from a clean checkout
 
@@ -172,10 +174,16 @@ GITHUB_TOKEN=... node dist/cli.js review \
 
 Replace `owner/name` and `123` with a repository and pull request number you
 can access. Omit `--engine noop` for a model review after checking out the PR
-head in the configured `paths.workspace`. Never add `--dry-run` when you want
-submission; without `--dry-run`, a `--github` run posts host-side through the
-token and requires the write scopes in [Action and permissions](action.md).
-Local runs without `--github` are dry-run only.
+head in the configured `paths.workspace` (or pass `--workspace <path>`).
+Before starting Foundry for a `--github` run, Assay verifies on the host that
+the workspace is a git checkout rooted at that directory, its `HEAD` equals the
+PR `headSha`, and there are no uncommitted tracked changes. A non-git directory
+or mismatch fails with `CONTEXT_INVALID` before any model call. For an
+intentional mismatch, `--allow-workspace-mismatch` continues and prints a
+warning. Never add `--dry-run` when you want submission; without `--dry-run`, a
+`--github` run posts host-side through the token and requires the write scopes
+in [Action and permissions](action.md). Local runs without `--github` are
+dry-run only.
 
 ## GitHub Action quickstart
 

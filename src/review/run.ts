@@ -16,9 +16,13 @@ export interface RunReviewOptions {
   env?: NodeJS.ProcessEnv;
   cwd?: string;
   signal?: AbortSignal;
+  /** Skip the PR-head workspace check and print a warning instead. */
+  allowWorkspaceMismatch?: boolean;
   modelOverride?: LoadedConfig["config"]["model"];
   telemetry?: ReviewTelemetry;
   onEvent?: (event: unknown) => void;
+  /** Receives non-fatal host warnings, such as a workspace override warning. */
+  onWarning?: (message: string) => void;
   engine?: ReviewEngine;
 }
 
@@ -67,6 +71,9 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewRun> {
     payload = parseReviewPayload(
       await engine.review(context, options.config.config, {
         workspace: options.config.workspace,
+        ...(options.allowWorkspaceMismatch === undefined
+          ? {}
+          : { allowWorkspaceMismatch: options.allowWorkspaceMismatch }),
         ...(options.env === undefined ? {} : { env: options.env }),
         ...(options.signal === undefined ? {} : { signal: options.signal }),
         ...(options.modelOverride === undefined
@@ -74,6 +81,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewRun> {
           : { modelOverride: options.modelOverride }),
         telemetry,
         ...(options.onEvent === undefined ? {} : { onEvent: options.onEvent }),
+        ...(options.onWarning === undefined ? {} : { onWarning: options.onWarning }),
       }),
     );
   } catch (error) {

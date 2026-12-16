@@ -56,6 +56,7 @@ describe("cli", () => {
     expect(help.stdout()).toContain("assay review");
     expect(help.stdout()).toContain("--dry-run");
     expect(help.stdout()).toContain("--workspace <path>");
+    expect(help.stdout()).toContain("--allow-workspace-mismatch");
 
     const version = capture();
     expect(await runCli(["version"], version.io)).toBe(0);

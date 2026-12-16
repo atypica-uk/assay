@@ -59,6 +59,7 @@ Review options:
   --fixture <dir>   Read PR metadata, files, diff and commits from a fixture directory
   --event <file>    Read a GitHub pull_request event (default: GITHUB_EVENT_PATH); with --github it also gates access
   --dry-run         Produce and validate the review payload without submitting it
+  --allow-workspace-mismatch  Warn and continue when the --github workspace is not a clean checkout at the PR head
   --engine <name>   Review engine: foundry (default) or noop for a keyless dry run
   --model <spec>    Override all stage models for this run: provider/model[@variant]
   --output <file>   Also write the payload JSON to a file
@@ -82,6 +83,7 @@ interface ReviewArgs {
   repo?: string;
   pr?: number;
   dryRun: boolean;
+  allowWorkspaceMismatch: boolean;
   engine: EngineName;
   annotations: boolean;
   metrics?: string;
@@ -137,6 +139,7 @@ function parseReviewArgs(args: readonly string[]): ReviewArgs {
     config: "assay.json",
     github: false,
     dryRun: false,
+    allowWorkspaceMismatch: false,
     engine: "foundry",
     annotations: false,
   };
@@ -224,6 +227,11 @@ function parseReviewArgs(args: readonly string[]): ReviewArgs {
       case "--dry-run":
         if (flag.includes("=")) usage("--dry-run does not take a value");
         parsed.dryRun = true;
+        index += 1;
+        break;
+      case "--allow-workspace-mismatch":
+        if (flag.includes("=")) usage("--allow-workspace-mismatch does not take a value");
+        parsed.allowWorkspaceMismatch = true;
         index += 1;
         break;
       case "--annotations":
@@ -381,6 +389,8 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
     cwd: io.cwd,
     engine,
     telemetry,
+    allowWorkspaceMismatch: parsed.allowWorkspaceMismatch,
+    onWarning: (message) => io.stderr(`assay: ${message}\n`),
     ...(io.signal === undefined ? {} : { signal: io.signal }),
     ...(parsed.model === undefined ? {} : { modelOverride: parsed.model }),
   });
