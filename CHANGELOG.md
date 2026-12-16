@@ -4,6 +4,26 @@ All notable changes are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-16
+
+### Fixed
+
+- Isolated mode now hides `gha-creds-*.json` files created by
+  `google-github-actions/auth` and any workspace file referenced by
+  `GOOGLE_APPLICATION_CREDENTIALS`, `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE` or
+  `GOOGLE_GHA_CREDS_PATH`, regardless of filename. Environment-referenced files,
+  their symlink/hardlink targets and matching changed-file diff blocks are
+  withheld from agent prompts while the host checkout stays usable for
+  host-side Vertex token minting. Action, provider, security, threat-model,
+  configuration and troubleshooting docs cover the auth workflow. (#84, #86)
+- Isolated mode now keeps tracked files under dependency/cache directory names
+  (`vendor`, `target`, `node_modules`, `.venv`, caches and similar) visible to
+  agents, including repository subdirectories and symlinked workspace roots,
+  while applying the same credential rules. Untracked dependency/cache content
+  remains omitted and does not consume scan/copy entry limits; tracked
+  non-copyable symlinks and non-git/unavailable-git behavior report omitted or
+  partially filtered directories in warnings and agent prompts. (#85, #87)
+
 ## [0.3.0] - 2026-12-16
 
 ### Added
@@ -124,6 +144,7 @@ All notable changes are documented in this file. The format follows
   per-stage allowlists; broker-sidecar egress enforcement remains tracked in
   Foundry #128.
 
+[0.3.1]: https://github.com/atypica-uk/assay/releases/tag/v0.3.1
 [0.3.0]: https://github.com/atypica-uk/assay/releases/tag/v0.3.0
 [0.2.0]: https://github.com/atypica-uk/assay/releases/tag/v0.2.0
 [0.1.2]: https://github.com/atypica-uk/assay/releases/tag/v0.1.2
