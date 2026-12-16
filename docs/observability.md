@@ -106,8 +106,8 @@ set:
 
 - The CLI writes a compact one-line summary to stderr:
   `review <verdict>: N finding(s) ... tokens, cost, turns`.
-- `--annotations` prints GitHub workflow commands for the verdict and anchored
-  findings ahead of the payload.
+- `--annotations` prints GitHub workflow commands for the verdict and
+  confirmed anchored findings ahead of the payload.
 - When `GITHUB_STEP_SUMMARY` is set (GitHub Actions always sets it), the CLI
   appends a markdown job summary built from the same final payload and
   telemetry snapshot. The Action passes `--annotations`; verdict exit codes are

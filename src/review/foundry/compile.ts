@@ -140,7 +140,14 @@ function mergeVerdict(entries: readonly UnionEntry[]): {
     .map((entry) => entry.confidence)
     .filter((value): value is number => value !== undefined);
   let status: VerificationStatus;
-  if (statuses.has("confirmed") && statuses.has("refuted")) {
+  if (statuses.has("unknown")) {
+    status = "unknown";
+    if (statuses.has("confirmed") && statuses.has("refuted")) {
+      reasons.unshift("Verifiers disagreed");
+    } else if (!reasons.some((reason) => reason.length > 0)) {
+      reasons.unshift("One or more verifiers returned no valid verdict");
+    }
+  } else if (statuses.has("confirmed") && statuses.has("refuted")) {
     status = "unknown";
     reasons.unshift("Verifiers disagreed");
   } else if (statuses.has("confirmed")) {
@@ -385,16 +392,10 @@ export function summaryInput(context: ReviewContext, compiled: CompiledReview): 
 
 function fallbackOverview(compiled: CompiledReview): string {
   const { counts } = compiled;
-  if (counts.confirmed === 0) {
-    return `Reviewed ${counts.filesReviewed} file(s) with ${counts.finders} finder(s). No confirmed findings.`;
-  }
-  return [
-    `Reviewed ${counts.filesReviewed} file(s) with ${counts.finders} finder(s).`,
-    `${counts.confirmed} confirmed finding(s).`,
-    counts.blocking > 0
-      ? `${counts.blocking} blocking finding(s) require changes.`
-      : "No blocking findings were confirmed.",
-  ].join(" ");
+  const parts = [`Reviewed ${counts.filesReviewed} file(s) with ${counts.finders} finder(s).`];
+  if (counts.confirmed > 0) parts.push(`${counts.confirmed} confirmed finding(s).`);
+  if (counts.blocking > 0) parts.push(`${counts.blocking} blocking finding(s) require changes.`);
+  return parts.join(" ");
 }
 
 /** Builds the final payload; the summary step may refine the narrative only. */

@@ -120,8 +120,8 @@ stderr and exits explicitly. This ensures a completed run cannot hang on any
 lingering runtime handle left by the embedded Foundry/OpenCode host after it
 closes.
 
-`--annotations` prints GitHub workflow annotations for the verdict and anchored
-findings ahead of the payload on stdout. The Action passes `--annotations` and
+`--annotations` prints GitHub workflow annotations for the verdict and
+confirmed anchored findings ahead of the payload on stdout. The Action passes `--annotations` and
 treats verdict codes `10`/`20` as successful step completion, surfacing the
 verdict through annotations and the submitted review; runtime/usage errors and
 signal aborts still fail the step. Local runs without `--annotations` print
