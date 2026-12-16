@@ -295,11 +295,13 @@ export function summarizerPrompt(input: SummaryInput): string {
   };
   return `Summarize the review below for the pull-request author.
 
-Explain the overall state, the confirmed issues that matter most, how much was covered, and any
-residual risk. Do not invent findings, do not state a verdict, and do not claim that code was run.
+Write a concise overview of what changed and the outcome in at most 3 sentences and 500
+characters. Mention only confirmed findings; do not restate coverage counts or residual risks in
+the overview. Do not invent findings, do not state a verdict, and do not claim that code was run.
+List only distinct residual risks that are not already findings or the pull request description.
 
 Return exactly one JSON object:
-{ "overview": "short summary", "residualRisks": ["bounded risk", "..."] }
+{ "overview": "1-3 sentence summary", "residualRisks": ["bounded risk", "..."] }
 
 <<<UNTRUSTED REVIEW DATA>>>
 ${untrusted(compact)}

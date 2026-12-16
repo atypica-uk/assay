@@ -11,8 +11,8 @@ and allowlisted HTTP.
 
 **Status:** review core. The CLI gates Action runs with an access policy,
 prefetches bounded PR context from GitHub or a fixture, runs concurrent Foundry
-finders with independent verification, dedupes findings in host code and
-produces a contract-validated payload and submits or updates the host-side
+finders with independent verification, merges duplicate findings in host code
+and produces a contract-validated payload and submits or updates the host-side
 GitHub review.
 
 > **Current security limitation:** the Foundry engine runs in **embedded mode**
@@ -189,9 +189,14 @@ npm run build
 - **foundry** (default) runs two Foundry workflows. The first runs concurrent
   finder steps, then one independent verifier per finding with bounded
   concurrency and per-verifier budgets. The second summarizes the host-deduped
-  findings. Findings are normalized and deduped deterministically; the host
-  owns the verdict, blocking set and coverage, so a model cannot approve around
-  a confirmed blocker.
+  confirmed findings. Findings are normalized and deduplicated deterministically
+  in host code: reports of the same issue at overlapping anchors are merged even
+  when worded differently, while distinct issues at the same location stay
+  separate. This is a deterministic lexical heuristic; parallel templated
+  findings and heavily paraphrased duplicates remain a known limitation
+  (FUP-4 in [docs/followups.md](docs/followups.md)). The host owns the verdict,
+  blocking set and coverage, so a model cannot approve around a confirmed
+  blocker.
 - **noop** produces a valid, empty `comment` payload with no model calls. Use
   it for keyless smoke tests and CI.
 
@@ -218,7 +223,10 @@ the configured caps. Retries are explicit on each step and an abort stops the
 workflow.
 
 Verification returns strict JSON verdicts with a reason, confidence and
-evidence. Malformed, empty, failed or conflicting verdicts become `unknown`;
+evidence. The published review overview is bounded by the host to 3 sentences
+and 500 characters; full detail remains in the JSON payload while the job
+summary keeps the bounded overview, counts, coverage and usage.
+Malformed, empty, failed or conflicting verdicts become `unknown`;
 a single verifier failure does not corrupt other findings. A completed verdict
 is judged by the verifier's confidence, not the finder's initial confidence:
 `refuted` stays `refuted`, while a confirmation below
@@ -283,12 +291,19 @@ Without `--dry-run`, a `--github` run submits the validated payload from the
 host. The model never chooses the review event, comments or labels:
 
 - Payload verdicts map to `APPROVE`, `REQUEST_CHANGES` or `COMMENT`.
-- Confirmed anchored findings become inline comments with evidence and
-  suggestions; confirmed unanchored findings are listed in the summary body.
-  Refuted, unverified and low-confidence confirmation candidates stay in the
-  payload for debugging and evaluation but are not published; unknown
-  candidates and low-confidence confirmations are disclosed in separate
-  one-line counts.
+- The posted review body is concise: host-bounded overview and verdict, plus
+  only confirmed findings that were not posted inline. Coverage is shown only
+  when it was reduced (skipped files, truncated context, failed stages), and
+  residual risks are not included in the posted body. Full detail stays in the
+  JSON payload; the job summary keeps the bounded overview, counts, coverage
+  and usage.
+- Confirmed anchored findings become concise inline comments with severity,
+  title, explanation and suggestion; verifier reasoning, repetitive evidence
+  and suggestion rationale stay in the payload.
+- Confirmed unanchored findings are listed in the review body. Refuted,
+  unverified and low-confidence confirmation candidates stay in the payload for
+  debugging and evaluation but are not published; unknown candidates and
+  low-confidence confirmations are disclosed in separate one-line counts.
 - Reviews carry a deterministic marker derived from the payload. Retries look
   up that marker first, so a lost response or repeated run does not create a
   second review or duplicate comments.

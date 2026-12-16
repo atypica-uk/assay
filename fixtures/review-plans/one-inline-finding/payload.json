@@ -1,0 +1,70 @@
+{
+  "contractVersion": 1,
+  "pr": {
+    "number": 102,
+    "title": "Add bounded retry handling",
+    "author": "octocat",
+    "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "url": "https://github.com/example/example/pull/102"
+  },
+  "findings": [
+    {
+      "id": "F-111111111111",
+      "criterion": "correctness",
+      "severity": "major",
+      "title": "Retry deadline is not enforced",
+      "body": "The loop checks the per-attempt timeout but never enforces the overall deadline, so slow responses can exceed `timeoutMs`.",
+      "confidence": 0.9,
+      "anchor": {
+        "path": "src/fetch.ts",
+        "startLine": 24,
+        "endLine": 27,
+        "side": "RIGHT"
+      },
+      "evidence": [
+        {
+          "kind": "diff",
+          "detail": "The added loop never compares against the deadline.",
+          "path": "src/fetch.ts",
+          "line": 24
+        }
+      ],
+      "suggestion": {
+        "path": "src/fetch.ts",
+        "startLine": 24,
+        "endLine": 27,
+        "replacement": "for (let attempt = 0; attempt < retries; attempt += 1) {\n  if (Date.now() >= deadline) break;\n  // fetch attempt\n}",
+        "rationale": "Stop retrying after the deadline."
+      }
+    }
+  ],
+  "verifications": [
+    {
+      "findingId": "F-111111111111",
+      "status": "confirmed",
+      "reason": "Verifier reasoning that should stay out of the inline comment.",
+      "evidence": [],
+      "confidence": 0.92,
+      "verifiedBy": "assay-verifier"
+    }
+  ],
+  "summary": {
+    "verdict": "request_changes",
+    "overview": "Adds bounded retry handling; one confirmed blocking issue.",
+    "blockingFindingIds": [
+      "F-111111111111"
+    ],
+    "coverage": {
+      "finders": 1,
+      "filesReviewed": 3,
+      "filesSkipped": 0,
+      "notes": [
+        "suggestions: 1 accepted (0 authored), 0 rejected, 0 none"
+      ]
+    },
+    "residualRisks": [
+      "Fixture risk that stays out of the posted body."
+    ]
+  }
+}

@@ -2,8 +2,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config/config.js";
-import type { ReviewPayload } from "../src/contracts/review.js";
+import { assayConfigSchema, loadConfig } from "../src/config/config.js";
+import { parseReviewPayload, type ReviewPayload } from "../src/contracts/review.js";
+import { planSubmission } from "../src/github/submit.js";
 import { createFoundryReviewEngine } from "../src/review/foundry/engine.js";
 import { buildAgents } from "../src/review/foundry/workflow.js";
 import { resolveReviewProfile } from "../src/review/profile.js";
@@ -14,6 +15,7 @@ import { createScriptedFoundry, type ScriptedModel } from "./helpers/scriptedFou
 const repoRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const fixtureDir = path.join(repoRoot, "fixtures/pr-basic");
 const expectedDir = path.join(fixtureDir, "expected");
+const planFixturesDir = path.join(repoRoot, "fixtures/review-plans");
 const update = process.env.UPDATE_FIXTURES === "1";
 
 function eventLine(event: unknown): string {
@@ -101,4 +103,33 @@ describe("golden fixture review", () => {
     expect(telemetry).toEqual(loadExpected<unknown>("telemetry.json"));
     expect(trace).toEqual(loadExpected<string[]>("events.json"));
   });
+});
+
+const planCases = [
+  "clean-review",
+  "one-inline-finding",
+  "unanchored-finding",
+  "reduced-coverage",
+] as const;
+
+describe("golden review plan fixtures", () => {
+  const settings = assayConfigSchema.parse({
+    version: 1,
+    model: { provider: "test", model: "test-model" },
+  });
+
+  for (const name of planCases) {
+    it(`matches the expected submission plan for ${name}`, () => {
+      const directory = path.join(planFixturesDir, name);
+      const payload = parseReviewPayload(
+        JSON.parse(readFileSync(path.join(directory, "payload.json"), "utf8")),
+      );
+      const plan = planSubmission(payload, settings);
+      const expectedPath = path.join(directory, "expected", "plan.json");
+      if (update) {
+        writeFileSync(expectedPath, `${JSON.stringify(plan, null, 2)}\n`, "utf8");
+      }
+      expect(plan).toEqual(JSON.parse(readFileSync(expectedPath, "utf8")));
+    });
+  }
 });
