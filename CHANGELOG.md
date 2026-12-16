@@ -4,6 +4,13 @@ All notable changes are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-16
+
+### Fixed
+
+- The GitHub Action installer sends npm install output to stderr so its
+  captured stdout contains only the installed CLI path.
+
 ## [0.1.0] - 2026-12-16
 
 ### Added
@@ -35,4 +42,5 @@ All notable changes are documented in this file. The format follows
   per-stage allowlists; broker-sidecar egress enforcement remains tracked in
   Foundry #128.
 
+[0.1.1]: https://github.com/atypica-uk/assay/releases/tag/v0.1.1
 [0.1.0]: https://github.com/atypica-uk/assay/releases/tag/v0.1.0

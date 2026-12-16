@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,6 +82,44 @@ describe("action metadata", () => {
       } finally {
         rmSync(bin, { recursive: true, force: true });
       }
+    }
+  });
+
+  it("action installer captures only the CLI path when npm logs to stdout", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "assay-action-install-"));
+    try {
+      const actionDir = path.join(root, "action");
+      const binDir = path.join(root, "bin");
+      const runnerTemp = path.join(root, "runner");
+      mkdirSync(actionDir);
+      mkdirSync(binDir);
+      mkdirSync(runnerTemp);
+      writeFileSync(
+        path.join(actionDir, "package.json"),
+        JSON.stringify({ name: "@atypica/assay", version: "9.9.9" }),
+      );
+      const fakeNpm = path.join(binDir, "npm");
+      writeFileSync(fakeNpm, '#!/usr/bin/env bash\necho "added 1 package"\n');
+      chmodSync(fakeNpm, 0o755);
+      const result = spawnSync(
+        "bash",
+        [path.join(repoRoot, "scripts/action-install.sh"), actionDir],
+        {
+          env: {
+            ...process.env,
+            PATH: `${binDir}:${process.env.PATH ?? ""}`,
+            RUNNER_TEMP: runnerTemp,
+          },
+          encoding: "utf8",
+        },
+      );
+      expect(result.status).toBe(0);
+      expect(result.stderr).toContain("added 1 package");
+      expect(result.stdout).toBe(
+        `${runnerTemp}/assay-action-9.9.9/node_modules/@atypica/assay/dist/cli.js\n`,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 

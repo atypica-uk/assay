@@ -18,5 +18,5 @@ npm install \
   --no-audit \
   --no-fund \
   --loglevel=error \
-  "@atypica/assay@${version}"
+  "@atypica/assay@${version}" >&2
 printf '%s\n' "$prefix/node_modules/@atypica/assay/dist/cli.js"
