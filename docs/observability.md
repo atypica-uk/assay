@@ -76,8 +76,8 @@ set:
 - `assay_review_findings_total`, `assay_review_findings_blocking_total`
 - `assay_review_findings_by_criterion_total{criterion="..."}`
 - `assay_review_findings_by_severity_total{severity="blocker|major|minor|nit"}`
-- `assay_review_verifications_total{status="confirmed|refuted|unknown"}`
-- `assay_review_unverified_total`
+- `assay_review_verifications_total{status="confirmed|refuted|unknown|low_confidence"}`
+- `assay_review_unverified_total` (verification failures / `unknown` only)
 - `assay_review_coverage{kind="finders|files_reviewed|files_skipped"}`
 - `assay_review_duplicates_total`
 - `assay_review_suggestions_total`
@@ -118,7 +118,8 @@ set:
   include every candidate preserved in the payload (confirmed, refuted and
   unknown) for debugging and evaluation. The GitHub review body, inline
   comments, annotations and summarizer input publish or describe only confirmed
-  findings; the body separately discloses the count of unknown candidates.
+  findings; the body separately discloses the counts of unknown candidates and
+  low-confidence confirmations.
 
 Example:
 

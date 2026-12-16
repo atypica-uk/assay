@@ -66,7 +66,8 @@ The host owns all writes:
   findings are listed in the summary body. Refuted and unverified findings stay
   in the payload/telemetry but are not published. If any candidate could not be
   verified, one line reports the count and the verdict cannot approve;
-  annotations likewise list only confirmed findings.
+  low-confidence confirmations are disclosed separately and likewise cannot
+  approve or publish. Annotations list only confirmed findings.
 - Reviews contain a deterministic payload marker. Retries check existing
   reviews by marker, so a lost response or repeated run does not duplicate the
   review or comments.

@@ -194,9 +194,11 @@ function reviewBody(payload: ReviewPayload, marker: string): string {
   );
   const confirmed = confirmedFindings(payload);
   let unknownCandidates = 0;
+  let lowConfidenceCandidates = 0;
   for (const finding of payload.findings) {
     const status = verificationOf(finding, verifications)?.status ?? "unknown";
     if (status === "unknown") unknownCandidates += 1;
+    else if (status === "low_confidence") lowConfidenceCandidates += 1;
   }
   const lines: string[] = [
     sanitizeUntrusted(payload.summary.overview),
@@ -209,9 +211,17 @@ function reviewBody(payload: ReviewPayload, marker: string): string {
     const verb = unknownCandidates === 1 ? "was" : "were";
     lines.push(
       `${unknownCandidates} ${noun} could not be verified and ${verb} not published.`,
-      "",
     );
   }
+  if (lowConfidenceCandidates > 0) {
+    const noun =
+      lowConfidenceCandidates === 1 ? "candidate finding" : "candidate findings";
+    const verb = lowConfidenceCandidates === 1 ? "was" : "were";
+    lines.push(
+      `${lowConfidenceCandidates} ${noun} had low-confidence confirmation and ${verb} not published.`,
+    );
+  }
+  if (unknownCandidates > 0 || lowConfidenceCandidates > 0) lines.push("");
   lines.push("### Findings", "");
   if (confirmed.length === 0) {
     lines.push("No confirmed findings.");

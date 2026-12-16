@@ -404,6 +404,26 @@ describe("scoring", () => {
     expect(score.blocking?.satisfied).toBe(0);
   });
 
+  it("does not count low-confidence confirmations as verified", () => {
+    const produced = [
+      finding({
+        id: "F-aaaaaaaaaaaa",
+        anchor: { path: "src/fetch.ts", startLine: 25, side: "RIGHT" },
+      }),
+    ];
+    const input = payload({ verdict: "comment", findings: produced });
+    input.verifications[0]!.status = "low_confidence";
+    const score = scoreCase({
+      id: "case",
+      title: "t",
+      groundTruth,
+      payload: input,
+      wallMs: 1,
+    });
+    expect(score.verified).toBe(0);
+    expect(score.matches[0]!.status).toBe("low_confidence");
+  });
+
   it("records failures without leaking payload data and keeps spent usage", () => {
     const score = scoreCase({
       id: "case",

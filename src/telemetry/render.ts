@@ -40,8 +40,12 @@ export function renderPrometheus(snapshot: TelemetrySnapshot): string {
     "# HELP assay_review_verifications_total Verification outcomes.",
     "# TYPE assay_review_verifications_total gauge",
   );
-  for (const [status, count] of Object.entries(metrics.verifications).sort()) {
-    if (status === "unverified") continue;
+  for (const [status, count] of [
+    ["confirmed", metrics.verifications.confirmed],
+    ["refuted", metrics.verifications.refuted],
+    ["unknown", metrics.verifications.unknown],
+    ["low_confidence", metrics.verifications.lowConfidence],
+  ] as const) {
     lines.push(line("assay_review_verifications_total", { status }, count));
   }
   lines.push(line("assay_review_unverified_total", undefined, metrics.verifications.unverified));
@@ -103,6 +107,7 @@ export function renderCompactSummary(snapshot: TelemetrySnapshot): string {
     `review ${metrics.verdict}:`,
     `${metrics.findings.total} finding(s) (${metrics.findings.blocking} blocking),`,
     `${metrics.verifications.confirmed} confirmed, ${metrics.verifications.unverified} unverified,`,
+    `${metrics.verifications.lowConfidence} low-confidence,`,
     `${metrics.coverage.filesReviewed} file(s),`,
     `${metrics.usage.totalTokens} tokens, $${metrics.usage.costUsd.toFixed(4)},`,
     `${metrics.usage.turns} turn(s)`,
@@ -120,7 +125,7 @@ export function renderJobSummary(payload: ReviewPayload, snapshot: TelemetrySnap
     escape(payload.summary.overview),
     "",
     `- **Findings:** ${metrics.findings.total} (${metrics.findings.blocking} blocking)`,
-    `- **Verification:** ${metrics.verifications.confirmed} confirmed, ${metrics.verifications.refuted} refuted, ${metrics.verifications.unverified} unverified`,
+    `- **Verification:** ${metrics.verifications.confirmed} confirmed, ${metrics.verifications.refuted} refuted, ${metrics.verifications.unverified} unverified, ${metrics.verifications.lowConfidence} low-confidence`,
     `- **Coverage:** ${metrics.coverage.finders} finder(s), ${metrics.coverage.filesReviewed} file(s) reviewed, ${metrics.coverage.filesSkipped} skipped`,
     `- **Suggestions:** ${metrics.suggestions}`,
     `- **Reconciliation duplicates:** ${metrics.duplicates}`,

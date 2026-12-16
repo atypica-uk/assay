@@ -357,6 +357,15 @@ describe("policy safety clamps", () => {
     expect(unknownResult.payload.summary.verdict).toBe("comment");
     expect(unknownResult.decision.clamps.join(" ")).toContain("unverified");
 
+    const lowConfidence = payload("comment");
+    lowConfidence.verifications = lowConfidence.verifications.map((entry) => ({
+      ...entry,
+      status: "low_confidence" as const,
+    }));
+    const lowResult = runPolicy(approveAll, { payload: lowConfidence });
+    expect(lowResult.payload.summary.verdict).toBe("comment");
+    expect(lowResult.decision.clamps.join(" ")).toContain("low-confidence confirmation");
+
     for (const contextPatch of [
       { degraded: ["prior reviews: failed"] },
       { filesSkipped: 2 },

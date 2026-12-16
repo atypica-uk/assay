@@ -100,7 +100,9 @@ unmatchable expectation (no anchor and no `titlePattern`), an invalid
 
 Each case produces a `CaseScore`: produced/expected/detected counts, missed
 ground-truth keys, false positives, duplicates, verdict correctness, blocking
-correctness, verified count, coverage, usage and wall time. The aggregate
+correctness, verified count, coverage, usage and wall time. Only `confirmed`
+verifications count as verified; `refuted`, `unknown` and `low_confidence`
+verifications do not. The aggregate
 `EvalSummary` (the shape written by `--out` and recorded as a baseline) exposes:
 
 - `cases.{total,scored,failed}` — failed cases are pipeline errors, scored

@@ -219,11 +219,14 @@ workflow.
 
 Verification returns strict JSON verdicts with a reason, confidence and
 evidence. Malformed, empty, failed or conflicting verdicts become `unknown`;
-a single verifier failure does not corrupt other findings. Findings whose
-effective confidence is below `review.lowConfidenceThreshold` are treated as
-unverified and cannot block. Unverified findings force a `comment` verdict
-instead of `approve` and are not published; the review body includes one
-disclosure line with the count of candidates that could not be verified.
+a single verifier failure does not corrupt other findings. A completed verdict
+is judged by the verifier's confidence, not the finder's initial confidence:
+`refuted` stays `refuted`, while a confirmation below
+`review.lowConfidenceThreshold` becomes `low_confidence`. Low-confidence
+confirmations cannot block, are not published, and force a `comment` verdict
+instead of `approve`; `unknown` findings likewise cannot block and are not
+published. The review body includes separate one-line disclosures for unknown
+candidates and low-confidence confirmations.
 
 Budgets are reserved per stage: finders share half of the find/verify budget,
 verification gets the remainder, and the separate summary workflow has its own
@@ -236,8 +239,9 @@ can be selected or overridden per repository in configuration. See
 
 A repository policy file from the base branch can add named classifiers,
 declarative conditions and an approval gate (`requestChanges` > `comment` >
-`approve`). Safety clamps preserve confirmed blockers, unverified findings, low
-coverage and self-authored non-approval; a policy error fails closed with
+`approve`). Safety clamps preserve confirmed blockers, unverified findings,
+low-confidence confirmations, low coverage and self-authored non-approval; a
+policy error fails closed with
 `POLICY_INVALID` before the model runs. See [docs/policy.md](docs/policy.md).
 
 The Foundry engine runs in **embedded mode** by default: it uses the caller's
