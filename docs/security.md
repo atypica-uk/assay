@@ -58,8 +58,11 @@ policy-checked per stage and audited in the telemetry snapshot.
 3. **Model output → host.** Strict schemas reject unknown fields. Verification
    must cover every finding; malformed, missing, failed or conflicting verdicts
    become `unknown`. The host computes the verdict and blocking set from
-   confirmed findings. Low-confidence findings become unverified and never
-   block. Summary output can only set `overview` and `residualRisks`.
+   confirmed findings. Low-confidence findings become unverified, never block
+   and are not published. Submission and annotations publish only confirmed
+   findings; refuted and unverified candidates remain in the payload for
+   debugging/evaluation. The summarizer receives only confirmed findings.
+   Summary output can only set `overview` and `residualRisks`.
 4. **Host → GitHub writes.** Only host code creates reviews, inline comments,
    replies, dismissals, thread resolutions, labels or reviewer requests. Access
    policy runs before prefetch/model calls. Dry run performs no writes. Review

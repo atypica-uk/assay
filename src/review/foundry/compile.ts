@@ -291,19 +291,12 @@ export function compileFindings(
   if ((options.finderFailures?.length ?? 0) > 0) {
     residualRisks.push("One or more finders failed; review coverage is partial.");
   }
-  if ((options.verificationFailures?.length ?? 0) > 0) {
-    residualRisks.push("One or more findings could not be verified.");
-  }
-  if (lowConfidenceCount > 0) {
-    residualRisks.push("Low-confidence findings were treated as unverified.");
-  }
   if (dropped > 0) {
     residualRisks.push("Some findings were omitted by the configured finding limit.");
   }
   const confirmed = kept.filter((entry) => entry.status === "confirmed").length;
   const refuted = kept.filter((entry) => entry.status === "refuted").length;
   const unknown = kept.filter((entry) => entry.status === "unknown").length;
-  if (unknown > 0) residualRisks.push("Some findings could not be verified.");
   const blockingFindingIds = kept
     .filter((entry) => entry.blocking)
     .map((entry) => entry.finding.id);
@@ -367,26 +360,37 @@ export function recomputeCompiled(
   };
 }
 
-/** Builds the bounded data the summary step may see. */
+/** Builds the bounded data the summary step may see: confirmed findings only. */
 export function summaryInput(context: ReviewContext, compiled: CompiledReview): SummaryInput {
   const verifications = new Map(
     compiled.verifications.map((verification) => [verification.findingId, verification]),
   );
+  const findings: SummaryInput["findings"] = [];
+  for (const finding of compiled.findings) {
+    const verification = verifications.get(finding.id);
+    if (verification?.status === "confirmed") findings.push({ finding, verification });
+  }
   return {
     pr: context.pr,
-    counts: compiled.counts,
-    findings: compiled.findings.map((finding) => ({
-      finding,
-      verification: verifications.get(finding.id)!,
-    })),
+    counts: {
+      finders: compiled.counts.finders,
+      filesReviewed: compiled.counts.filesReviewed,
+      filesSkipped: compiled.counts.filesSkipped,
+      confirmed: findings.length,
+      blocking: compiled.blockingFindingIds.length,
+    },
+    findings,
   };
 }
 
 function fallbackOverview(compiled: CompiledReview): string {
   const { counts } = compiled;
+  if (counts.confirmed === 0) {
+    return `Reviewed ${counts.filesReviewed} file(s) with ${counts.finders} finder(s). No confirmed findings.`;
+  }
   return [
     `Reviewed ${counts.filesReviewed} file(s) with ${counts.finders} finder(s).`,
-    `${counts.confirmed} confirmed, ${counts.refuted} refuted, ${counts.unknown} unverified.`,
+    `${counts.confirmed} confirmed finding(s).`,
     counts.blocking > 0
       ? `${counts.blocking} blocking finding(s) require changes.`
       : "No blocking findings were confirmed.",

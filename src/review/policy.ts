@@ -468,13 +468,19 @@ export function formatAnnotations(payload: ReviewPayload): string[] {
       : payload.summary.verdict === "comment"
         ? "warning"
         : "notice";
+  const verifications = new Map(
+    payload.verifications.map((entry) => [entry.findingId, entry]),
+  );
+  const confirmed = payload.findings.filter(
+    (finding) => verifications.get(finding.id)?.status === "confirmed",
+  );
   const lines = [
     `::${level} title=Assay review (${payload.summary.verdict})::${escapeMessage(
-      `${payload.summary.overview} (${payload.findings.length} finding(s))`,
+      `${payload.summary.overview} (${confirmed.length} confirmed finding(s))`,
     )}`,
   ];
   const blocking = new Set(payload.summary.blockingFindingIds);
-  for (const finding of payload.findings.slice(0, 10)) {
+  for (const finding of confirmed.slice(0, 10)) {
     if (finding.anchor === null) continue;
     const findingLevel = blocking.has(finding.id) ? "error" : "warning";
     const properties = [

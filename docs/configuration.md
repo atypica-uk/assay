@@ -120,7 +120,7 @@ Example:
 | `review.modelChains` | no | derived from `model` and aliases | Object with optional `find`, `verify` and `summarize` chains; see model references. |
 | `review.verifierModel` | no | find chain | Model reference used by verification (and suggestion vetting) when `review.modelChains.verify` is not set. |
 | `review.verifyMode` | no | `verify` | `verify` checks whether the finding is real; `refute` asks the verifier to disprove it first. |
-| `review.lowConfidenceThreshold` | no | `0.5` | Number 0–1. Findings whose effective confidence is below this threshold are treated as unverified and cannot block. |
+| `review.lowConfidenceThreshold` | no | `0.5` | Number 0–1. Findings whose effective confidence is below this threshold are treated as unverified, cannot block and are not published. |
 | `review.summarizerModel` | no | `model` | Model reference used by the summary stage when `review.modelChains.summarize` is not set. |
 | `review.policyFiles` | no | `[]` | Up to 20 repository-relative files read from the base ref as untrusted review policy context. Each path is 1–1024 chars, not absolute, with no `..` segment or backslash. |
 | `review.policyFile` | no | omitted | Repository-relative structured policy file read from the base ref; see [policy](policy.md). Same path rules as `policyFiles`. |
@@ -327,7 +327,7 @@ See [action and access policy](action.md#access-policy) for the decision rules.
 
 | Field | Required | Default | Validation and behaviour |
 | --- | --- | --- | --- |
-| `submit.inlineComments` | no | `true` | Boolean. Post confirmed anchored findings as inline comments. Unanchored or unverified findings remain in the review body. |
+| `submit.inlineComments` | no | `true` | Boolean. Post confirmed anchored findings as inline comments. Confirmed unanchored findings remain in the review body; refuted and unverified candidates are not published. |
 | `submit.resolveThreads` | no | `true` | Boolean. Resolve unresolved Assay inline threads whose finding is no longer confirmed through GitHub GraphQL. |
 | `submit.dismissStaleReviews` | no | `true` | Boolean. Dismiss previous superseded Assay reviews in `APPROVED` or `CHANGES_REQUESTED` state. |
 | `submit.replaceRequestedReviewers` | no | `false` | Boolean. Remove existing reviewer requests before applying `reviewers`/`teams`. Leave off if humans also manage reviewer requests. |

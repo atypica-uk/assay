@@ -133,7 +133,7 @@ export const REVIEW_PAYLOAD_EXAMPLE = {
   summary: {
     verdict: "request_changes",
     overview:
-      "One confirmed major finding: the retry loop can outlive the configured deadline. One minor test finding was refuted.",
+      "One confirmed major finding: the retry loop can outlive the configured deadline.",
     blockingFindingIds: [findingId(anchored)],
     coverage: {
       finders: 2,

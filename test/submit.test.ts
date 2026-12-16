@@ -172,7 +172,7 @@ function makeApi(initial?: Partial<StubState>): {
 }
 
 describe("submission plan", () => {
-  it("maps verdicts, builds inline comments and keeps unanchored findings in the body", () => {
+  it("maps verdicts, builds inline comments and excludes unconfirmed findings from the body", () => {
     const settings = config({
       submit: { labels: ["reviewed"], reviewers: ["bob"], teams: ["reviewers"] },
     });
@@ -189,7 +189,11 @@ describe("submission plan", () => {
     });
     expect(plan.comments[0]!.body).toContain("Suggested change");
     expect(plan.comments[0]!.body).toContain("assay-finding:");
-    expect(plan.body).toContain("Unanchored; not posted as an inline comment.");
+    expect(plan.body).toContain("Retry loop can exceed the configured deadline");
+    expect(plan.body).not.toContain("No test covers cancelled retries");
+    expect(plan.body).not.toContain("Cancellation is exercised");
+    expect(plan.body).not.toContain("refuted");
+    expect(plan.body).not.toContain("Unanchored; not posted as an inline comment.");
     expect(plan.body).toContain(plan.marker);
     expect(plan.labels).toEqual(["reviewed"]);
     expect(plan.reviewers).toEqual(["bob"]);
@@ -204,6 +208,80 @@ describe("submission plan", () => {
     comment.summary.verdict = "comment";
     comment.summary.blockingFindingIds = [];
     expect(planSubmission(comment, settings).event).toBe("COMMENT");
+  });
+
+  it("publishes confirmed unanchored findings and discloses unknown candidates once", () => {
+    const source = payload();
+    const confirmed = source.findings[0]!;
+    const refuted = source.findings[1]!;
+    const unknown = structuredClone(refuted);
+    unknown.id = "F-bbbbbbbbbbbb";
+    unknown.title = "Unverified low confidence issue";
+    unknown.body = "This candidate body must not be published.";
+    source.findings.push(unknown);
+    source.verifications.push({
+      findingId: unknown.id,
+      status: "unknown",
+      reason: "Low confidence (0.20 below 0.50).",
+      evidence: [],
+    });
+    source.summary.overview = "One confirmed issue and some candidates.";
+    const plan = planSubmission(source, config());
+
+    expect(plan.body).toContain(confirmed.title);
+    expect(plan.body).not.toContain(refuted.title);
+    expect(plan.body).not.toContain("Cancellation is exercised");
+    expect(plan.body).not.toContain(unknown.title);
+    expect(plan.body).not.toContain("This candidate body must not be published.");
+    expect(plan.body).toContain(
+      "1 candidate finding could not be verified and was not published.",
+    );
+    expect(plan.body.split("could not be verified").length - 1).toBe(1);
+    expect(plan.comments).toHaveLength(1);
+    expect(source.findings).toHaveLength(3);
+    expect(source.verifications).toHaveLength(3);
+
+    const unanchored = payload();
+    const unanchoredFinding = unanchored.findings[1]!;
+    unanchored.verifications.find((entry) => entry.findingId === unanchoredFinding.id)!.status =
+      "confirmed";
+    const unanchoredPlan = planSubmission(unanchored, config());
+    expect(unanchoredPlan.body).toContain(unanchoredFinding.title);
+    expect(unanchoredPlan.body).toContain("Unanchored; not posted as an inline comment.");
+    expect(unanchoredPlan.body).toContain("Cancellation is exercised");
+    expect(unanchoredPlan.comments).toHaveLength(1);
+  });
+
+  it("says no confirmed findings when every candidate was refuted or unverified", () => {
+    const refutedOnly = payload();
+    const confirmedId = refutedOnly.findings[0]!.id;
+    refutedOnly.findings = refutedOnly.findings.filter((finding) => finding.id !== confirmedId);
+    refutedOnly.verifications = refutedOnly.verifications.filter(
+      (entry) => entry.findingId !== confirmedId,
+    );
+    refutedOnly.summary.verdict = "approve";
+    refutedOnly.summary.blockingFindingIds = [];
+    refutedOnly.summary.overview = "Review complete.";
+    const refutedPlan = planSubmission(refutedOnly, config());
+    expect(refutedPlan.body).toContain("No confirmed findings.");
+    expect(refutedPlan.body).not.toContain("could not be verified");
+    expect(refutedPlan.body).not.toContain("No test covers cancelled retries");
+    expect(refutedPlan.comments).toEqual([]);
+
+    const unverifiedOnly = structuredClone(refutedOnly);
+    unverifiedOnly.verifications = unverifiedOnly.verifications.map((entry) => ({
+      ...entry,
+      status: "unknown" as const,
+      reason: "Verifier failed.",
+    }));
+    unverifiedOnly.summary.verdict = "comment";
+    const unverifiedPlan = planSubmission(unverifiedOnly, config());
+    expect(unverifiedPlan.body).toContain("No confirmed findings.");
+    expect(unverifiedPlan.body).toContain(
+      "1 candidate finding could not be verified and was not published.",
+    );
+    expect(unverifiedPlan.body).not.toContain("No test covers cancelled retries");
+    expect(unverifiedPlan.comments).toEqual([]);
   });
 
   it("omits inline comments when disabled and only posts confirmed anchored findings", () => {
