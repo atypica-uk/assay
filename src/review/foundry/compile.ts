@@ -240,7 +240,7 @@ export function compileFindings(
       evidence: group.draft.evidence,
       ...(group.draft.suggestion === undefined ? {} : { suggestion: group.draft.suggestion }),
     };
-    const verifierConfidence = verdict.confidence ?? 1;
+    const verifierConfidence = verdict.confidence ?? 0;
     let status = verdict.status;
     let reason = verdict.reason;
     if (threshold > 0 && status === "confirmed" && verifierConfidence < threshold) {

@@ -115,8 +115,8 @@ set:
 - Metrics or job-summary write failures print a warning and never fail a
   review.
 - Telemetry metrics and job-summary verification/finding counts intentionally
-  include every candidate preserved in the payload (confirmed, refuted and
-  unknown) for debugging and evaluation. The GitHub review body, inline
+  include every candidate preserved in the payload (confirmed, refuted, unknown
+  and low-confidence confirmations) for debugging and evaluation. The GitHub review body, inline
   comments, annotations and summarizer input publish or describe only confirmed
   findings; the body separately discloses the counts of unknown candidates and
   low-confidence confirmations.

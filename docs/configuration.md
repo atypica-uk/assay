@@ -327,7 +327,7 @@ See [action and access policy](action.md#access-policy) for the decision rules.
 
 | Field | Required | Default | Validation and behaviour |
 | --- | --- | --- | --- |
-| `submit.inlineComments` | no | `true` | Boolean. Post confirmed anchored findings as inline comments. Confirmed unanchored findings remain in the review body; refuted and unverified candidates are not published. |
+| `submit.inlineComments` | no | `true` | Boolean. Post confirmed anchored findings as inline comments. Confirmed unanchored findings remain in the review body; refuted, unverified and low-confidence confirmation candidates are not published. |
 | `submit.resolveThreads` | no | `true` | Boolean. Resolve unresolved Assay inline threads whose finding is no longer confirmed through GitHub GraphQL. |
 | `submit.dismissStaleReviews` | no | `true` | Boolean. Dismiss previous superseded Assay reviews in `APPROVED` or `CHANGES_REQUESTED` state. |
 | `submit.replaceRequestedReviewers` | no | `false` | Boolean. Remove existing reviewer requests before applying `reviewers`/`teams`. Leave off if humans also manage reviewer requests. |

@@ -285,9 +285,10 @@ host. The model never chooses the review event, comments or labels:
 - Payload verdicts map to `APPROVE`, `REQUEST_CHANGES` or `COMMENT`.
 - Confirmed anchored findings become inline comments with evidence and
   suggestions; confirmed unanchored findings are listed in the summary body.
-  Refuted and unverified findings stay in the payload for debugging and
-  evaluation but are not published; unverified candidates are counted in one
-  disclosure line.
+  Refuted, unverified and low-confidence confirmation candidates stay in the
+  payload for debugging and evaluation but are not published; unknown
+  candidates and low-confidence confirmations are disclosed in separate
+  one-line counts.
 - Reviews carry a deterministic marker derived from the payload. Retries look
   up that marker first, so a lost response or repeated run does not create a
   second review or duplicate comments.
@@ -360,7 +361,10 @@ host. The model never chooses the review event, comments or labels:
 - `review.criteria` selects and orders built-in criterion ids (default all);
   `review.customCriteria` overrides a built-in id or adds a repository-specific
   criterion. `review.verifyMode` chooses `verify` or `refute`, and
-  `review.lowConfidenceThreshold` controls the unverified rule.
+  `review.lowConfidenceThreshold` controls the low-confidence confirmation
+  status; completed verdicts use verifier confidence, `unknown` is reserved for
+  unusable verifier outcomes, and refuted verdicts are never downgraded by
+  confidence.
 - `review.modelChains`, `review.level`/`review.levels` and `modelMetadata`
   control stage fallback chains, levels and variant validation; `--model`
   overrides all stages for one run.

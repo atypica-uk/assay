@@ -278,6 +278,74 @@ describe("foundry compile", () => {
     expect(lowConfidence.notes).toContain("low-confidence findings: 1");
   });
 
+  it("merges duplicate findings with low-confidence confirmations conservatively", () => {
+    const compileDuplicate = (
+      verifications: Array<
+        [
+          string,
+          {
+            status: "confirmed" | "refuted" | "unknown";
+            reason: string;
+            evidence: never[];
+            confidence?: number;
+          },
+        ]
+      >,
+    ) =>
+      compileFindings(
+        context,
+        config(),
+        [
+          { id: "finder-1", drafts: [finding] },
+          { id: "finder-2", drafts: [finding] },
+        ],
+        { verifications: new Map(verifications) },
+      );
+
+    const highAndLow = compileDuplicate([
+      ["finder-1:0", { status: "confirmed", reason: "strong", evidence: [], confidence: 0.9 }],
+      ["finder-2:0", { status: "confirmed", reason: "weak", evidence: [], confidence: 0.2 }],
+    ]);
+    expect(highAndLow.verifications[0]!.status).toBe("confirmed");
+    expect(highAndLow.verdict).toBe("request_changes");
+
+    const bothLow = compileDuplicate([
+      ["finder-1:0", { status: "confirmed", reason: "weak", evidence: [], confidence: 0.2 }],
+      ["finder-2:0", { status: "confirmed", reason: "weak", evidence: [], confidence: 0.3 }],
+    ]);
+    expect(bothLow.verifications[0]!.status).toBe("low_confidence");
+    expect(bothLow.verdict).toBe("comment");
+    expect(bothLow.blockingFindingIds).toEqual([]);
+
+    const lowAndRefuted = compileDuplicate([
+      ["finder-1:0", { status: "confirmed", reason: "weak", evidence: [], confidence: 0.2 }],
+      ["finder-2:0", { status: "refuted", reason: "no", evidence: [], confidence: 0.9 }],
+    ]);
+    expect(lowAndRefuted.verifications[0]!.status).toBe("unknown");
+    expect(lowAndRefuted.verdict).toBe("comment");
+
+    const lowAndUnknown = compileDuplicate([
+      ["finder-1:0", { status: "confirmed", reason: "weak", evidence: [], confidence: 0.2 }],
+      ["finder-2:0", { status: "unknown", reason: "failed", evidence: [] }],
+    ]);
+    expect(lowAndUnknown.verifications[0]!.status).toBe("unknown");
+    expect(lowAndUnknown.verdict).toBe("comment");
+
+    const missingConfidence = compileFindings(
+      context,
+      config(),
+      [{ id: "finder-1", drafts: [finding] }],
+      {
+        verifications: new Map([
+          ["finder-1:0", { status: "confirmed", reason: "no confidence", evidence: [] }],
+        ]),
+      },
+    );
+    expect(missingConfidence.verifications[0]!.status).toBe("low_confidence");
+    expect(missingConfidence.verdict).toBe("comment");
+    expect(missingConfidence.blockingFindingIds).toEqual([]);
+  });
+
   it("sends only confirmed findings to the summarizer", () => {
     const confirmed = draft({ title: "Confirmed issue", anchor: { path: "src/fetch.ts", startLine: 24 } });
     const refuted = draft({ title: "Refuted issue", anchor: { path: "src/fetch.ts", startLine: 30 } });

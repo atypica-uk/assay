@@ -492,11 +492,14 @@ describe("annotations and exit codes", () => {
     const approve = formatAnnotations(payload("approve"));
     expect(approve[0]).toMatch(/^::notice title=Assay review \(approve\)::/);
 
-    const mixed = payload("request_changes");
-    const refuted = mixed.findings[1]!;
-    refuted.anchor = { path: "src/fetch.ts", startLine: 40, side: "RIGHT" };
-    const filtered = formatAnnotations(mixed);
-    expect(filtered[0]).toContain("(1 confirmed finding(s))");
-    expect(filtered.some((line) => line.includes(refuted.title))).toBe(false);
+    for (const excludedStatus of ["refuted", "low_confidence"] as const) {
+      const mixed = payload("request_changes");
+      const excluded = mixed.findings[1]!;
+      excluded.anchor = { path: "src/fetch.ts", startLine: 40, side: "RIGHT" };
+      mixed.verifications[1]!.status = excludedStatus;
+      const filtered = formatAnnotations(mixed);
+      expect(filtered[0]).toContain("(1 confirmed finding(s))");
+      expect(filtered.some((line) => line.includes(excluded.title))).toBe(false);
+    }
   });
 });
