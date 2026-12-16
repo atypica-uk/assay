@@ -218,7 +218,11 @@ export const OVERVIEW_MAX_CHARS = 500;
 export const OVERVIEW_MAX_SENTENCES = 3;
 
 const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|mr|mrs|ms|dr|prof|fig|approx|st|jr|sr)\.$/i;
-const INITIAL = /(?:^|[.!?]\s+)[A-Z]\.$/;
+const INITIAL_AFTER_BOUNDARY = /(?:^|[.!?]\s+)[A-Z]\.$/;
+const SINGLE_LETTER_WORD = /(?:^|[\s(])[A-Z]\.$/;
+const ACRONYM = /(?:^|[\s(])(?:[A-Z]\.){2,}$/;
+const SENTENCE_STARTER =
+  /^(?:The|This|That|These|Those|It|We|They|He|She|Then|Next|However|Also|Finally|Meanwhile|After|Before|When|If|For|In|On|At|All|No|But|And|So|Thus|Therefore|First|Second|Third|Fourth|Run|Use|Set|There)\b/;
 
 function isSentenceBoundary(text: string, index: number): boolean {
   const next = text[index + 1];
@@ -226,10 +230,11 @@ function isSentenceBoundary(text: string, index: number): boolean {
   const character = text[index];
   if (character !== ".") return true;
   const before = text.slice(0, index + 1);
-  if (ABBREVIATION.test(before) || INITIAL.test(before)) return false;
-  if (/(?:^|\s)[A-Z]\.$/.test(before)) {
-    const rest = text.slice(index + 1).trimStart();
-    if (/^[A-Z]\./.test(rest)) return false;
+  if (ABBREVIATION.test(before) || INITIAL_AFTER_BOUNDARY.test(before)) return false;
+  const rest = text.slice(index + 1).trimStart();
+  if (ACRONYM.test(before) && /^[a-z]/.test(rest)) return false;
+  if (SINGLE_LETTER_WORD.test(before) && /^[A-Z]/.test(rest) && !SENTENCE_STARTER.test(rest)) {
+    return false;
   }
   if (text.slice(index, index + 3) === "...") return false;
   return true;

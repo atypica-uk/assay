@@ -39,12 +39,24 @@ describe("review text bounding", () => {
     expect(boundOverview("Set x. Set y. Set z. Run tests.")).toBe(
       "Set x. Set y. Set z.",
     );
-    expect(boundOverview("There is no. Next sentence.")).toBe(
-      "There is no. Next sentence.",
+    expect(boundOverview("There is no. Next one. Third one. Fourth one.")).toBe(
+      "There is no. Next one. Third one.",
     );
-    expect(boundOverview("Use plan B. Then run tests.")).toBe(
-      "Use plan B. Then run tests.",
+    expect(boundOverview("Use plan B. Then run. Third. Fourth.")).toBe(
+      "Use plan B. Then run. Third.",
     );
+  });
+
+  it("preserves mid-sentence initials and acronyms without losing later sentences", () => {
+    expect(
+      boundOverview("Updated by A. Smith. Second one. Third one. Fourth one."),
+    ).toBe("Updated by A. Smith. Second one. Third one.");
+    expect(
+      boundOverview("Updated by (A. Smith). Second. Third. Fourth."),
+    ).toBe("Updated by (A. Smith). Second. Third.");
+    expect(
+      boundOverview("This is U.S. policy. Second. Third. Fourth."),
+    ).toBe("This is U.S. policy. Second. Third.");
   });
 
   it("normalizes duplicate wording and recognizes repetitive evidence", () => {

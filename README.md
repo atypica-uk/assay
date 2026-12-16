@@ -192,8 +192,11 @@ npm run build
   confirmed findings. Findings are normalized and deduplicated deterministically
   in host code: reports of the same issue at overlapping anchors are merged even
   when worded differently, while distinct issues at the same location stay
-  separate. The host owns the verdict, blocking set and coverage, so a model
-  cannot approve around a confirmed blocker.
+  separate. This is a deterministic lexical heuristic; parallel templated
+  findings and heavily paraphrased duplicates remain a known limitation
+  (FUP-4 in [docs/followups.md](docs/followups.md)). The host owns the verdict,
+  blocking set and coverage, so a model cannot approve around a confirmed
+  blocker.
 - **noop** produces a valid, empty `comment` payload with no model calls. Use
   it for keyless smoke tests and CI.
 
