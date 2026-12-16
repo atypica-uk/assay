@@ -125,9 +125,12 @@ default embedded engine can read the workspace; isolated mode (`runtime.mode:
 "isolated"`) mounts a filtered read-only workspace view that hides
 credential-shaped files (including tracked `.env.development` and untracked
 files, symlinks and hard links) and withholds matching changed-file diff blocks,
-with explicit per-stage guard policies and optional brokered tools. The host
-checkout is unchanged and a warning lists hidden paths. The checkout still must
-not contain credentials.
+with explicit per-stage guard policies and optional brokered tools. Tracked
+files under dependency/cache-named directories remain visible with credential
+rules applied, while untracked dependency/cache content is omitted; omitted or
+filtered directories are named in the warning and agent prompts. The host
+checkout is unchanged and a warning lists hidden paths and omitted directories.
+The checkout still must not contain credentials.
 
 ## Google authentication with google-github-actions/auth
 

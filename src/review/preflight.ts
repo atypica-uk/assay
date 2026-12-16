@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -82,12 +83,19 @@ export interface CredentialFinding {
   reason: string;
 }
 
+interface TrackedWorkspace {
+  files: ReadonlySet<string>;
+  directories: ReadonlySet<string>;
+}
+
 /** A filtered workspace view safe to mount read-only into the agent container. */
 export interface IsolatedWorkspaceView {
   /** Absolute host path of the filtered workspace view. */
   workspace: string;
   /** Credential-shaped paths withheld from the agent view, sorted by path. */
   hidden: CredentialFinding[];
+  /** Dependency/cache directories omitted or filtered to tracked files. */
+  omittedDirectories: string[];
   /** Removes the temporary filtered view from the host. */
   cleanup(): void;
 }
@@ -102,6 +110,66 @@ export interface PrepareIsolatedWorkspaceOptions {
 
 function preflightError(message: string, cause?: unknown): AssayError {
   return new AssayError({ code: "CONFIG_INVALID", message, cause });
+}
+
+function gitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_OPTIONAL_LOCKS: "0",
+  };
+  for (const key of [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  ]) {
+    delete env[key];
+  }
+  return env;
+}
+
+function readTrackedWorkspace(workspace: string): TrackedWorkspace {
+  const files = new Set<string>();
+  const directories = new Set<string>();
+  try {
+    const realWorkspace = realpathSync(workspace);
+    const top = execFileSync("git", ["-C", workspace, "rev-parse", "--show-toplevel"], {
+      encoding: "utf8",
+      env: gitEnv(),
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+    if (realpathSync(top) !== realWorkspace) return { files, directories };
+    const output = execFileSync("git", ["-C", workspace, "ls-files", "-z"], {
+      encoding: "utf8",
+      env: gitEnv(),
+      stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: 16_000_000,
+    });
+    for (const raw of output.split("\0")) {
+      if (raw === "") continue;
+      const normalized = path.normalize(raw);
+      if (
+        normalized === "." ||
+        normalized === ".." ||
+        normalized.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(normalized)
+      ) {
+        continue;
+      }
+      files.add(normalized);
+      let directory = path.dirname(normalized);
+      while (directory !== "." && directory !== "" && !directories.has(directory)) {
+        directories.add(directory);
+        directory = path.dirname(directory);
+      }
+    }
+  } catch {
+    return { files, directories };
+  }
+  return { files, directories };
 }
 
 function classifyBasename(basename: string): string | undefined {
@@ -122,12 +190,17 @@ export function credentialReasonForPath(filePath: string): string | undefined {
  * never followed, dependency directories are skipped and the walk is bounded;
  * an unbounded or unreadable workspace fails closed with `CONFIG_INVALID`.
  */
-export function findCredentialFiles(workspace: string): CredentialFinding[] {
+export function findCredentialFiles(
+  workspace: string,
+  tracked: TrackedWorkspace = readTrackedWorkspace(workspace),
+): CredentialFinding[] {
   const findings: CredentialFinding[] = [];
   let scanned = 0;
-  const stack: string[] = [workspace];
+  const stack: Array<{ directory: string; inSkippedDirectory: boolean }> = [
+    { directory: workspace, inSkippedDirectory: false },
+  ];
   while (stack.length > 0) {
-    const directory = stack.pop()!;
+    const { directory, inSkippedDirectory } = stack.pop()!;
     let entries;
     try {
       entries = readdirSync(directory, { withFileTypes: true });
@@ -145,20 +218,28 @@ export function findCredentialFiles(workspace: string): CredentialFinding[] {
         );
       }
       const full = path.join(directory, entry.name);
+      const relative = path.relative(workspace, full);
       if (entry.isSymbolicLink()) {
+        if (inSkippedDirectory && !tracked.files.has(relative)) continue;
         const reason = classifyBasename(entry.name);
         if (reason !== undefined) {
-          findings.push({ path: path.relative(workspace, full), reason });
+          findings.push({ path: relative, reason });
         }
         continue;
       }
       if (entry.isDirectory()) {
-        if (!SKIPPED_DIRECTORIES.has(entry.name)) stack.push(full);
+        const skipped = inSkippedDirectory || SKIPPED_DIRECTORIES.has(entry.name);
+        if (!skipped) {
+          stack.push({ directory: full, inSkippedDirectory: false });
+        } else if (tracked.directories.has(relative)) {
+          stack.push({ directory: full, inSkippedDirectory: true });
+        }
         continue;
       }
+      if (inSkippedDirectory && !tracked.files.has(relative)) continue;
       const reason = classifyBasename(entry.name);
       if (reason !== undefined) {
-        findings.push({ path: path.relative(workspace, full), reason });
+        findings.push({ path: relative, reason });
       }
     }
   }
@@ -292,13 +373,16 @@ function findEnvironmentCredentialFiles(
 function findInodeMatches(
   workspace: string,
   inodeReasons: ReadonlyMap<string, string>,
+  tracked: TrackedWorkspace,
 ): CredentialFinding[] {
   if (inodeReasons.size === 0) return [];
   const findings: CredentialFinding[] = [];
   let scanned = 0;
-  const stack: string[] = [workspace];
+  const stack: Array<{ directory: string; inSkippedDirectory: boolean }> = [
+    { directory: workspace, inSkippedDirectory: false },
+  ];
   while (stack.length > 0) {
-    const directory = stack.pop()!;
+    const { directory, inSkippedDirectory } = stack.pop()!;
     let entries;
     try {
       entries = readdirSync(directory, { withFileTypes: true });
@@ -317,10 +401,17 @@ function findInodeMatches(
       }
       if (entry.isSymbolicLink()) continue;
       const full = path.join(directory, entry.name);
+      const relative = path.relative(workspace, full);
       if (entry.isDirectory()) {
-        if (!SKIPPED_DIRECTORIES.has(entry.name)) stack.push(full);
+        const skipped = inSkippedDirectory || SKIPPED_DIRECTORIES.has(entry.name);
+        if (!skipped) {
+          stack.push({ directory: full, inSkippedDirectory: false });
+        } else if (tracked.directories.has(relative)) {
+          stack.push({ directory: full, inSkippedDirectory: true });
+        }
         continue;
       }
+      if (inSkippedDirectory && !tracked.files.has(relative)) continue;
       let stats;
       try {
         stats = lstatSync(full, { bigint: true });
@@ -334,7 +425,7 @@ function findInodeMatches(
       if (!stats.isFile()) continue;
       const reason = inodeReasons.get(`${stats.dev}:${stats.ino}`);
       if (reason !== undefined) {
-        findings.push({ path: path.relative(workspace, full), reason });
+        findings.push({ path: relative, reason });
       }
     }
   }
@@ -536,25 +627,45 @@ export function findCredentialPathsInDiff(
   return [...found.values()].sort((left, right) => left.path.localeCompare(right.path));
 }
 
-/** Builds the warning listing hidden paths only, never their contents. */
+/** Builds the warning listing hidden paths and omitted directories only, never contents. */
 export function hiddenCredentialsWarning(
   hidden: readonly CredentialFinding[],
+  omittedDirectories: readonly string[] = [],
 ): string | undefined {
-  if (hidden.length === 0) return undefined;
-  const listed = hidden
-    .slice(0, MAX_LISTED_HIDDEN)
-    .map((finding) => `  ${finding.path} (${finding.reason})`)
-    .join("\n");
-  const remainder =
-    hidden.length > MAX_LISTED_HIDDEN
-      ? `\n  …and ${hidden.length - MAX_LISTED_HIDDEN} more`
-      : "";
-  return (
-    `Warning: isolated mode hid ${hidden.length} credential-shaped ` +
-    `${hidden.length === 1 ? "file" : "files"} from the agent view; the host ` +
-    `checkout is unchanged and matching changed-file diff content is withheld:\n` +
-    `${listed}${remainder}`
-  );
+  if (hidden.length === 0 && omittedDirectories.length === 0) return undefined;
+  const sections: string[] = [];
+  if (hidden.length > 0) {
+    const listed = hidden
+      .slice(0, MAX_LISTED_HIDDEN)
+      .map((finding) => `  ${finding.path} (${finding.reason})`)
+      .join("\n");
+    const remainder =
+      hidden.length > MAX_LISTED_HIDDEN
+        ? `\n  …and ${hidden.length - MAX_LISTED_HIDDEN} more`
+        : "";
+    sections.push(
+      `Warning: isolated mode hid ${hidden.length} credential-shaped ` +
+        `${hidden.length === 1 ? "file" : "files"} from the agent view; the host ` +
+        `checkout is unchanged and matching changed-file diff content is withheld:\n` +
+        `${listed}${remainder}`,
+    );
+  }
+  if (omittedDirectories.length > 0) {
+    const listed = omittedDirectories
+      .slice(0, MAX_LISTED_HIDDEN)
+      .map((directory) => `  ${directory}`)
+      .join("\n");
+    const remainder =
+      omittedDirectories.length > MAX_LISTED_HIDDEN
+        ? `\n  …and ${omittedDirectories.length - MAX_LISTED_HIDDEN} more`
+        : "";
+    sections.push(
+      `Warning: isolated mode omitted or filtered dependency/cache directories ` +
+        `in the agent view (tracked files remain visible where present); the host ` +
+        `checkout is unchanged:\n${listed}${remainder}`,
+    );
+  }
+  return sections.join("\n");
 }
 
 /**
@@ -574,10 +685,11 @@ export function prepareIsolatedWorkspace(
   } catch (error) {
     throw preflightError(`Isolated workspace could not be resolved: ${root}`, error);
   }
+  const tracked = readTrackedWorkspace(root);
   const hiddenMap = new Map<string, string>();
   const hiddenInodes = new Map<string, string>();
   const hiddenRealPaths = new Set<string>();
-  for (const finding of findCredentialFiles(root)) {
+  for (const finding of findCredentialFiles(root, tracked)) {
     hiddenMap.set(finding.path, finding.reason);
   }
   const env = options.env ?? process.env;
@@ -585,7 +697,7 @@ export function prepareIsolatedWorkspace(
   for (const finding of envScan.findings) {
     if (!hiddenMap.has(finding.path)) hiddenMap.set(finding.path, finding.reason);
   }
-  for (const finding of findInodeMatches(root, envScan.inodeReasons)) {
+  for (const finding of findInodeMatches(root, envScan.inodeReasons, tracked)) {
     if (!hiddenMap.has(finding.path)) hiddenMap.set(finding.path, finding.reason);
   }
   for (const relative of hiddenMap.keys()) {
@@ -625,6 +737,7 @@ export function prepareIsolatedWorkspace(
 
   let copiedEntries = 0;
   const copyBuffer = Buffer.allocUnsafe(64 * 1024);
+  const omittedDirectories = new Set<string>();
 
   const copySymlink = (
     sourcePath: string,
@@ -663,7 +776,10 @@ export function prepareIsolatedWorkspace(
     return undefined;
   };
 
-  const copyDirectory = (relativeDir: string): void => {
+  const copyDirectory = (
+    relativeDir: string,
+    skippedRoot: string | undefined,
+  ): void => {
     const sourceDir = relativeDir === "" ? root : path.join(root, relativeDir);
     let entries;
     try {
@@ -686,8 +802,32 @@ export function prepareIsolatedWorkspace(
       const relative = path.join(relativeDir, entry.name);
       const sourcePath = path.join(sourceDir, entry.name);
       const targetPath = path.join(shadow, relative);
-      if (hiddenMap.has(relative)) continue;
+      if (entry.isDirectory()) {
+        const isSkippedName = SKIPPED_DIRECTORIES.has(entry.name);
+        const nextSkippedRoot =
+          skippedRoot ??
+          (isSkippedName ? relative : undefined);
+        if (nextSkippedRoot !== undefined) {
+          if (!tracked.directories.has(relative)) {
+            omittedDirectories.add(nextSkippedRoot);
+            continue;
+          }
+          if (hiddenMap.has(relative)) continue;
+          mkdirSync(targetPath);
+          copyDirectory(relative, nextSkippedRoot);
+          continue;
+        }
+        if (hiddenMap.has(relative)) continue;
+        mkdirSync(targetPath);
+        copyDirectory(relative, undefined);
+        continue;
+      }
       if (entry.isSymbolicLink()) {
+        if (skippedRoot !== undefined && !tracked.files.has(relative)) {
+          omittedDirectories.add(skippedRoot);
+          continue;
+        }
+        if (hiddenMap.has(relative)) continue;
         const reason = classifyBasename(entry.name);
         if (reason !== undefined) {
           hiddenMap.set(relative, reason);
@@ -697,13 +837,15 @@ export function prepareIsolatedWorkspace(
         if (hiddenReason !== undefined) hiddenMap.set(relative, hiddenReason);
         continue;
       }
-      if (entry.isDirectory()) {
-        if (SKIPPED_DIRECTORIES.has(entry.name)) continue;
-        mkdirSync(targetPath);
-        copyDirectory(relative);
+      if (!entry.isFile()) {
+        if (skippedRoot !== undefined) omittedDirectories.add(skippedRoot);
         continue;
       }
-      if (!entry.isFile()) continue;
+      if (skippedRoot !== undefined && !tracked.files.has(relative)) {
+        omittedDirectories.add(skippedRoot);
+        continue;
+      }
+      if (hiddenMap.has(relative)) continue;
       const reason = classifyBasename(entry.name);
       if (reason !== undefined) {
         hiddenMap.set(relative, reason);
@@ -774,7 +916,7 @@ export function prepareIsolatedWorkspace(
   };
 
   try {
-    copyDirectory("");
+    copyDirectory("", undefined);
     for (const relative of hiddenMap.keys()) {
       let present = false;
       try {
@@ -807,7 +949,10 @@ export function prepareIsolatedWorkspace(
   const hidden = [...hiddenMap.entries()]
     .map(([relative, reason]) => ({ path: relative, reason }))
     .sort((left, right) => left.path.localeCompare(right.path));
-  return { workspace: shadow, hidden, cleanup };
+  const omitted = [...omittedDirectories].sort((left, right) =>
+    left.localeCompare(right),
+  );
+  return { workspace: shadow, hidden, omittedDirectories: omitted, cleanup };
 }
 
 /**

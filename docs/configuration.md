@@ -88,8 +88,11 @@ omitted regardless of filename, while placeholder files such as `.env.example`
 remain. The host checkout is left unchanged, every agent stage
 reads the filtered view, matching changed-file diff blocks are withheld, and a
 warning lists hidden paths (never contents). Scan or masking failures fail
-closed with `CONFIG_INVALID` before any model call. Dependency and cache
-directories skipped by the scan are also omitted from the filtered view.
+closed with `CONFIG_INVALID` before any model call. In dependency/cache-named
+directories (`node_modules`, `vendor`, `target`, `.venv`, cache dirs and similar),
+tracked files are included and filtered with the same credential rules, while
+untracked dependency/cache content is omitted; omitted or filtered directories
+are named in the warning and agent prompts.
 
 ## Provider fields
 

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -75,6 +76,20 @@ function temp(): string {
 function write(file: string, content = "secret-value"): void {
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, content, "utf8");
+}
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", ["-C", cwd, ...args], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "Assay Test",
+      GIT_AUTHOR_EMAIL: "assay@example.test",
+      GIT_COMMITTER_NAME: "Assay Test",
+      GIT_COMMITTER_EMAIL: "assay@example.test",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 }
 
 function snapshot(root: string): Record<string, string> {
@@ -654,6 +669,112 @@ describe("isolated workspace masking", () => {
   });
 });
 
+describe("tracked files in dependency directories", () => {
+  it("keeps tracked files under skipped directory names and hides tracked credentials", () => {
+    const dir = temp();
+    write(path.join(dir, "src", "index.ts"), "export const app = true;\n");
+    write(path.join(dir, "vendor", "lib.js"), "export const vendor = true;\n");
+    write(path.join(dir, "vendor", ".env"), "VENDOR_SECRET=vendor-secret-value\n");
+    write(path.join(dir, "target", "generated.txt"), "tracked target\n");
+    write(path.join(dir, "src", "vendor", "nested.js"), "export const nested = true;\n");
+    write(path.join(dir, "target", "node_modules", "tracked.js"), "export const tracked = true;\n");
+    git(dir, "init", "-q");
+    git(
+      dir,
+      "add",
+      "src/index.ts",
+      "vendor/lib.js",
+      "vendor/.env",
+      "target/generated.txt",
+      "src/vendor/nested.js",
+      "target/node_modules/tracked.js",
+    );
+    git(dir, "commit", "-qm", "commit tracked dependency files");
+    const before = snapshot(dir);
+
+    expect(findCredentialFiles(dir).map((entry) => entry.path)).toEqual([
+      path.join("vendor", ".env"),
+    ]);
+    const view = prepareIsolatedWorkspace(dir, { env: {} });
+    try {
+      expect(readFileSync(path.join(view.workspace, "vendor", "lib.js"), "utf8")).toBe(
+        "export const vendor = true;\n",
+      );
+      expect(readFileSync(path.join(view.workspace, "src", "vendor", "nested.js"), "utf8")).toBe(
+        "export const nested = true;\n",
+      );
+      expect(readFileSync(path.join(view.workspace, "target", "generated.txt"), "utf8")).toBe(
+        "tracked target\n",
+      );
+      expect(
+        readFileSync(
+          path.join(view.workspace, "target", "node_modules", "tracked.js"),
+          "utf8",
+        ),
+      ).toBe("export const tracked = true;\n");
+      expect(existsSync(path.join(view.workspace, "vendor", ".env"))).toBe(false);
+      expect(view.hidden.map((entry) => entry.path)).toEqual([path.join("vendor", ".env")]);
+      expect(view.omittedDirectories).toEqual([]);
+      expect(snapshot(dir)).toEqual(before);
+    } finally {
+      view.cleanup();
+    }
+  });
+
+  it("leaves untracked dependency content out and names omitted directories", () => {
+    const dir = temp();
+    write(path.join(dir, "src", "index.ts"), "export const app = true;\n");
+    write(path.join(dir, "vendor", "lib.js"), "export const vendor = true;\n");
+    write(path.join(dir, "vendor", "untracked.js"), "untracked vendor\n");
+    write(path.join(dir, "node_modules", "pkg", "index.js"), "untracked module\n");
+    write(path.join(dir, ".venv", "pyvenv.cfg"), "untracked venv\n");
+    write(path.join(dir, "target", "untracked.txt"), "untracked target\n");
+    git(dir, "init", "-q");
+    git(dir, "add", "src/index.ts", "vendor/lib.js");
+    git(dir, "commit", "-qm", "commit tracked files");
+    const before = snapshot(dir);
+
+    const view = prepareIsolatedWorkspace(dir, { env: {} });
+    try {
+      expect(readFileSync(path.join(view.workspace, "vendor", "lib.js"), "utf8")).toBe(
+        "export const vendor = true;\n",
+      );
+      expect(existsSync(path.join(view.workspace, "vendor", "untracked.js"))).toBe(false);
+      expect(existsSync(path.join(view.workspace, "node_modules"))).toBe(false);
+      expect(existsSync(path.join(view.workspace, ".venv"))).toBe(false);
+      expect(existsSync(path.join(view.workspace, "target"))).toBe(false);
+      expect(new Set(view.omittedDirectories)).toEqual(
+        new Set([".venv", "node_modules", "target", "vendor"]),
+      );
+      const warning = hiddenCredentialsWarning(view.hidden, view.omittedDirectories);
+      expect(warning).toBeDefined();
+      expect(warning).toContain("omitted or filtered dependency/cache directories");
+      for (const omitted of [".venv", "node_modules", "target", "vendor"]) {
+        expect(warning).toContain(omitted);
+      }
+      expect(snapshot(dir)).toEqual(before);
+    } finally {
+      view.cleanup();
+    }
+  });
+
+  it("omits skipped directories entirely in non-git workspaces", () => {
+    const dir = temp();
+    write(path.join(dir, "src", "index.ts"), "export const app = true;\n");
+    write(path.join(dir, "vendor", "lib.js"), "vendored\n");
+    const view = prepareIsolatedWorkspace(dir, { env: {} });
+    try {
+      expect(existsSync(path.join(view.workspace, "src", "index.ts"))).toBe(true);
+      expect(existsSync(path.join(view.workspace, "vendor"))).toBe(false);
+      expect(view.omittedDirectories).toContain("vendor");
+      const warning = hiddenCredentialsWarning(view.hidden, view.omittedDirectories);
+      expect(warning).toContain("vendor");
+    } finally {
+      view.cleanup();
+    }
+  });
+});
+
 describe("known hidden diff paths", () => {
   it("filters ordinary-named paths from changed files and diffs", () => {
     const diff = [
@@ -703,6 +824,7 @@ describe("engine integration", () => {
     write(path.join(dir, ".env.development"), "ASSAY_SECRET=must-not-reach-model");
     write(path.join(dir, ".env.example"), "EXAMPLE=1");
     write(path.join(dir, "vertex-creds.json"), "VERTEX_SECRET=vertex-secret-value");
+    write(path.join(dir, "node_modules", "pkg", "index.js"), "untracked module\n");
     write(path.join(dir, "src", "app.ts"), "const ok = true;\n");
     const before = snapshot(dir);
     const diff = [
@@ -780,6 +902,7 @@ describe("engine integration", () => {
         expect(shadow).not.toBe(dir);
         expect(existsSync(path.join(shadow!, ".env.development"))).toBe(false);
         expect(existsSync(path.join(shadow!, "vertex-creds.json"))).toBe(false);
+        expect(existsSync(path.join(shadow!, "node_modules"))).toBe(false);
         expect(existsSync(path.join(shadow!, ".env.example"))).toBe(true);
         return fakeFoundry(resolved, outputs, prompts, state);
       },
@@ -802,6 +925,8 @@ describe("engine integration", () => {
     expect(warnings[0]).toContain("vertex-creds.json");
     expect(warnings[0]).toContain("GOOGLE_APPLICATION_CREDENTIALS");
     expect(warnings[0]).toContain("credential-shaped");
+    expect(warnings[0]).toContain("node_modules");
+    expect(warnings[0]).toContain("omitted or filtered dependency/cache directories");
     expect(warnings[0]).not.toContain("must-not-reach-model");
     expect(warnings[0]).not.toContain("vertex-secret-value");
     expect(shadow).toBeDefined();
@@ -812,7 +937,9 @@ describe("engine integration", () => {
       const prompt = prompts[agent]?.[0] ?? "";
       expect(prompt).toContain(".env.development");
       expect(prompt).toContain("vertex-creds.json");
+      expect(prompt).toContain("node_modules");
       expect(prompt).toContain("intentionally hidden");
+      expect(prompt).toContain("omitted from the workspace view");
       expect(prompt).not.toContain("must-not-reach-model");
       expect(prompt).not.toContain("vertex-secret-value");
       expect(prompt).not.toContain("VERTEX_SECRET");

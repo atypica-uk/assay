@@ -163,10 +163,12 @@ Isolated mode host requirements:
   files referenced by `GOOGLE_APPLICATION_CREDENTIALS`,
   `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE` or `GOOGLE_GHA_CREDS_PATH` are hidden
   regardless of filename, while placeholders such as `.env.example` stay
-  visible. The host checkout is unchanged, matching
-  changed-file diff blocks are withheld, and a warning lists hidden paths (never
-  contents). Scan or masking failures stop the run with `CONFIG_INVALID` before
-  any model call;
+  visible. Dependency/cache-named directories keep tracked files (with the same
+  credential rules) and omit untracked content; omitted or filtered directories
+  are named in the warning and agent prompts. The host checkout is unchanged,
+  matching changed-file diff blocks are withheld, and a warning lists hidden
+  paths (never contents). Scan or masking failures stop the run with
+  `CONFIG_INVALID` before any model call;
 - explicit per-stage guard allowlists and per-turn capabilities (tools
   `read`/`glob`/`grep` plus any configured `github_api`/`http_get`, workspace
   path root, `allowShell: false`, none for the summarizer).
