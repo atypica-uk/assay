@@ -19,6 +19,7 @@ import {
   type CompiledReview,
 } from "../src/review/foundry/compile.js";
 import { summarizerPrompt } from "../src/review/foundry/prompts.js";
+import { planSubmission } from "../src/github/submit.js";
 import { noopReviewEngine } from "../src/review/engine.js";
 import { createFoundryReviewEngine } from "../src/review/foundry/engine.js";
 import { runReview } from "../src/review/run.js";
@@ -200,6 +201,25 @@ describe("foundry compile", () => {
     ]);
     expect(unverified.verifications[0]!.status).toBe("unknown");
     expect(unverified.residualRisks).not.toContain("Some findings could not be verified.");
+
+    for (const mixedStatus of ["confirmed", "refuted"] as const) {
+      const mixed = compileFindings(
+        context,
+        config(),
+        [
+          { id: "finder-1", drafts: [finding] },
+          { id: "finder-2", drafts: [finding] },
+        ],
+        {
+          verifications: new Map([
+            ["finder-1:0", { status: mixedStatus, reason: "valid verdict", evidence: [], confidence: 0.9 }],
+            ["finder-2:0", { status: "unknown", reason: "verifier failed", evidence: [] }],
+          ]),
+        },
+      );
+      expect(mixed.verifications[0]!.status).toBe("unknown");
+      expect(mixed.verdict).toBe("comment");
+    }
   });
 
   it("sends only confirmed findings to the summarizer", () => {
@@ -244,7 +264,8 @@ describe("foundry compile", () => {
     const payload = parseReviewPayload(buildPayload(context, compiled, undefined));
     expect(payload.verifications[0]!.status).toBe("refuted");
     expect(payload.findings).toHaveLength(1);
-    expect(payload.summary.overview).toContain("No confirmed findings.");
+    expect(payload.summary.overview).toContain("Reviewed");
+    expect(payload.summary.overview).not.toContain("No confirmed findings");
     expect(payload.summary.overview).not.toContain("refuted");
     expect(payload.summary.overview).not.toContain("unverified");
   });
@@ -764,6 +785,13 @@ describe("foundry engine", () => {
     expect(payload.summary.residualRisks).not.toContain(
       "One or more findings could not be verified.",
     );
+    const plan = planSubmission(payload, config());
+    expect(plan.comments).toEqual([]);
+    expect(plan.body).not.toContain(confirmed.title);
+    expect(plan.body).toContain(
+      "1 candidate finding could not be verified and was not published.",
+    );
+    expect(plan.body).not.toContain("verification failed:");
   });
 
   it("degrades to a deterministic overview when the summary step fails", async () => {

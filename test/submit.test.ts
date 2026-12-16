@@ -284,6 +284,77 @@ describe("submission plan", () => {
     expect(unverifiedPlan.comments).toEqual([]);
   });
 
+  it("keeps the disclosure line before truncated findings and hides internal failure notes", () => {
+    const source = payload();
+    source.findings = [];
+    source.verifications = [];
+    source.summary.overview = "Review complete.";
+    source.summary.blockingFindingIds = [];
+    source.summary.verdict = "comment";
+    source.summary.coverage.notes = [
+      "verification failed: finder-1:0",
+      "low-confidence findings: 2",
+      "prefetch degraded: issues",
+    ];
+    source.findings.push({
+      id: "F-aaaaaaaaaaaa",
+      criterion: "correctness",
+      severity: "minor",
+      title: "Refuted candidate",
+      body: "Refuted candidate body.",
+      confidence: 0.9,
+      anchor: null,
+      evidence: [],
+      suggestion: null,
+    });
+    source.verifications.push({
+      findingId: "F-aaaaaaaaaaaa",
+      status: "unknown",
+      reason: "verifier timed out",
+      evidence: [],
+    });
+    for (let index = 0; index < 160; index += 1) {
+      const id = `F-${String(index + 1).padStart(12, "0")}`;
+      source.findings.push({
+        id,
+        criterion: "correctness",
+        severity: "minor",
+        title: `Confirmed finding ${index}`,
+        body: `Confirmed body ${index} ${"x".repeat(900)}`,
+        confidence: 0.9,
+        anchor: null,
+        evidence: [],
+        suggestion: null,
+      });
+      source.verifications.push({
+        findingId: id,
+        status: "confirmed",
+        reason: "confirmed",
+        evidence: [],
+      });
+    }
+    const plan = planSubmission(source, config());
+    expect(plan.body).toContain(
+      "1 candidate finding could not be verified and was not published.",
+    );
+    expect(plan.body).toContain("Confirmed finding 0");
+    expect(plan.body).not.toContain("verification failed: finder-1:0");
+    expect(plan.body).not.toContain("low-confidence findings: 2");
+    expect(plan.body).toContain("[truncated]");
+    expect(source.summary.coverage.notes).toContain("verification failed: finder-1:0");
+
+    const compact = payload();
+    compact.summary.coverage.notes = [
+      "verification failed: finder-1:0",
+      "low-confidence findings: 2",
+      "prefetch degraded: issues",
+    ];
+    const compactPlan = planSubmission(compact, config());
+    expect(compactPlan.body).not.toContain("verification failed: finder-1:0");
+    expect(compactPlan.body).not.toContain("low-confidence findings: 2");
+    expect(compactPlan.body).toContain("prefetch degraded: issues");
+  });
+
   it("omits inline comments when disabled and only posts confirmed anchored findings", () => {
     const settings = config({ submit: { inlineComments: false } });
     expect(planSubmission(payload(), settings).comments).toEqual([]);

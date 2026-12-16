@@ -203,9 +203,16 @@ function reviewBody(payload: ReviewPayload, marker: string): string {
     "",
     `**Verdict:** ${payload.summary.verdict.replace("_", " ")}`,
     "",
-    "### Findings",
-    "",
   ];
+  if (unknownCandidates > 0) {
+    const noun = unknownCandidates === 1 ? "candidate finding" : "candidate findings";
+    const verb = unknownCandidates === 1 ? "was" : "were";
+    lines.push(
+      `${unknownCandidates} ${noun} could not be verified and ${verb} not published.`,
+      "",
+    );
+  }
+  lines.push("### Findings", "");
   if (confirmed.length === 0) {
     lines.push("No confirmed findings.");
   } else {
@@ -224,14 +231,6 @@ function reviewBody(payload: ReviewPayload, marker: string): string {
       }
     }
   }
-  if (unknownCandidates > 0) {
-    const noun = unknownCandidates === 1 ? "candidate finding" : "candidate findings";
-    const verb = unknownCandidates === 1 ? "was" : "were";
-    lines.push(
-      "",
-      `${unknownCandidates} ${noun} could not be verified and ${verb} not published.`,
-    );
-  }
   if (payload.summary.blockingFindingIds.length > 0) {
     lines.push(
       "",
@@ -246,7 +245,12 @@ function reviewBody(payload: ReviewPayload, marker: string): string {
     `- Files reviewed: ${payload.summary.coverage.filesReviewed}`,
     `- Files skipped: ${payload.summary.coverage.filesSkipped}`,
   );
-  for (const note of payload.summary.coverage.notes) lines.push(`- ${sanitizeUntrusted(note)}`);
+  for (const note of payload.summary.coverage.notes) {
+    if (note.startsWith("verification failed:") || note.startsWith("low-confidence findings:")) {
+      continue;
+    }
+    lines.push(`- ${sanitizeUntrusted(note)}`);
+  }
   if (payload.summary.residualRisks.length > 0) {
     lines.push("", "### Residual risks", "");
     for (const risk of payload.summary.residualRisks) {
