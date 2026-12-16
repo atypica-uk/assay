@@ -37,13 +37,19 @@ context needed for that criterion is missing. For example:
 - `nit`: style, wording or small readability suggestions.
 
 Each finding carries `confidence` in `0..1` and concrete `evidence` entries
-with a `kind`, detail and optional path/line. The host treats a finding as
-unverified (`unknown`) when any verifier fails or returns malformed/empty JSON,
-when verifiers disagree, or when the effective confidence is below
-`review.lowConfidenceThreshold` (default `0.5`). Unverified findings never
-block, force a `comment` verdict instead of `approve` and are not published;
-they remain in the JSON payload and are counted in one disclosure line in the
-review body. Refuted findings likewise remain only in the payload and telemetry.
+with a `kind`, detail and optional path/line. A completed verdict is judged by
+the verifier's confidence, not the finder's initial confidence: a `refuted`
+verdict always stays `refuted`, and a `confirmed` verdict below
+`review.lowConfidenceThreshold` (default `0.5`) becomes `low_confidence`.
+`unknown` is reserved for verifier failure, malformed/empty output, missing
+verification, or disagreeing verifiers.
+
+Low-confidence confirmations never block, force a `comment` verdict instead of
+`approve` and are not published; `unknown` findings have the same non-blocking,
+non-publishing behavior. Both remain in the JSON payload. The review body
+discloses unknown candidates and low-confidence confirmations in separate
+one-line counts. Refuted findings likewise remain only in the payload and
+telemetry.
 
 ## Selecting and overriding criteria
 

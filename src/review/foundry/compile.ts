@@ -51,6 +51,7 @@ export interface CompiledReview {
     confirmed: number;
     refuted: number;
     unknown: number;
+    lowConfidence: number;
     blocking: number;
   };
   notes: string[];
@@ -181,6 +182,7 @@ function verdictFor(entries: readonly { finding: Finding; status: VerificationSt
     return "request_changes";
   }
   if (entries.some((entry) => entry.status === "unknown")) return "comment";
+  if (entries.some((entry) => entry.status === "low_confidence")) return "comment";
   if (entries.some((entry) => entry.finding.severity === "blocker")) return "comment";
   if (entries.some((entry) => entry.status === "confirmed")) return "comment";
   return "approve";
@@ -238,16 +240,13 @@ export function compileFindings(
       evidence: group.draft.evidence,
       ...(group.draft.suggestion === undefined ? {} : { suggestion: group.draft.suggestion }),
     };
-    const effectiveConfidence = Math.min(
-      finding.confidence,
-      verdict.confidence ?? 1,
-    );
+    const verifierConfidence = verdict.confidence ?? 0;
     let status = verdict.status;
     let reason = verdict.reason;
-    if (threshold > 0 && effectiveConfidence < threshold) {
+    if (threshold > 0 && status === "confirmed" && verifierConfidence < threshold) {
       lowConfidenceCount += 1;
-      status = "unknown";
-      reason = `Low confidence (${effectiveConfidence.toFixed(2)} below ${threshold}): ${reason}`.slice(
+      status = "low_confidence";
+      reason = `Low confidence confirmation (${verifierConfidence.toFixed(2)} below ${threshold}): ${reason}`.slice(
         0,
         4_000,
       );
@@ -304,6 +303,7 @@ export function compileFindings(
   const confirmed = kept.filter((entry) => entry.status === "confirmed").length;
   const refuted = kept.filter((entry) => entry.status === "refuted").length;
   const unknown = kept.filter((entry) => entry.status === "unknown").length;
+  const lowConfidence = kept.filter((entry) => entry.status === "low_confidence").length;
   const blockingFindingIds = kept
     .filter((entry) => entry.blocking)
     .map((entry) => entry.finding.id);
@@ -322,6 +322,7 @@ export function compileFindings(
       confirmed,
       refuted,
       unknown,
+      lowConfidence,
       blocking: blockingFindingIds.length,
     },
     notes,
@@ -351,6 +352,7 @@ export function recomputeCompiled(
   const confirmed = states.filter((entry) => entry.status === "confirmed").length;
   const refuted = states.filter((entry) => entry.status === "refuted").length;
   const unknown = states.filter((entry) => entry.status === "unknown").length;
+  const lowConfidence = states.filter((entry) => entry.status === "low_confidence").length;
   return {
     ...compiled,
     findings,
@@ -362,6 +364,7 @@ export function recomputeCompiled(
       confirmed,
       refuted,
       unknown,
+      lowConfidence,
       blocking: blockingFindingIds.length,
     },
   };

@@ -348,6 +348,13 @@ export function applyPolicy(options: ApplyPolicyOptions): PolicyResult {
     clamps.push(`${unknown} unverified finding(s) require comment or stricter`);
     floor = stricter(floor, "comment");
   }
+  const lowConfidence = payload.verifications.filter(
+    (entry) => entry.status === "low_confidence",
+  ).length;
+  if (lowConfidence > 0) {
+    clamps.push(`${lowConfidence} low-confidence confirmation(s) require comment or stricter`);
+    floor = stricter(floor, "comment");
+  }
   const lowCoverage: string[] = [];
   if ((context.degraded?.length ?? 0) > 0) lowCoverage.push("prefetch degraded");
   if (context.filesSkipped > 0) lowCoverage.push("files skipped");

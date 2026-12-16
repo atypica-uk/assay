@@ -137,6 +137,17 @@ describe("review contract", () => {
     invalid(bad);
   });
 
+  it("accepts low_confidence verifications but never allows them to block", () => {
+    const source = payload();
+    source.verifications[0]!.status = "low_confidence";
+    source.summary.blockingFindingIds = [];
+    source.summary.verdict = "comment";
+    expect(parseReviewPayload(source).verifications[0]!.status).toBe("low_confidence");
+
+    source.summary.blockingFindingIds = [source.findings[0]!.id];
+    invalid(source, /must be confirmed/);
+  });
+
   it("classifies unanchored findings without dropping them", () => {
     const { anchored, unanchored } = partitionFindings(payload().findings);
     expect(anchored).toHaveLength(1);

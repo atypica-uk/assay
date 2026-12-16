@@ -80,6 +80,8 @@ The policy cannot weaken these rules:
 - Confirmed blocking findings always require `request_changes`.
 - Unverified findings (`unknown` verification) always require at least
   `comment`.
+- Low-confidence confirmations (`low_confidence` verification) always require
+  at least `comment` and are not blocking findings.
 - Low coverage always requires at least `comment`: degraded prefetch, skipped
   files, no finder coverage, no files reviewed, or a failed finder/verification
   note.

@@ -39,6 +39,7 @@ export interface ReviewMetrics {
     confirmed: number;
     refuted: number;
     unknown: number;
+    lowConfidence: number;
     unverified: number;
   };
   coverage: {
@@ -460,10 +461,29 @@ export class ReviewTelemetry {
       byCriterion[criterion] = (byCriterion[criterion] ?? 0) + 1;
       bySeverity[finding.severity] = (bySeverity[finding.severity] ?? 0) + 1;
     }
-    const verifications = { confirmed: 0, refuted: 0, unknown: 0, unverified: 0 };
+    const verifications = {
+      confirmed: 0,
+      refuted: 0,
+      unknown: 0,
+      lowConfidence: 0,
+      unverified: 0,
+    };
     for (const verification of payload.verifications) {
-      verifications[verification.status] += 1;
-      if (verification.status === "unknown") verifications.unverified += 1;
+      switch (verification.status) {
+        case "confirmed":
+          verifications.confirmed += 1;
+          break;
+        case "refuted":
+          verifications.refuted += 1;
+          break;
+        case "unknown":
+          verifications.unknown += 1;
+          verifications.unverified += 1;
+          break;
+        case "low_confidence":
+          verifications.lowConfidence += 1;
+          break;
+      }
     }
     const models: Record<string, number> = {};
     const source =

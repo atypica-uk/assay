@@ -219,11 +219,14 @@ workflow.
 
 Verification returns strict JSON verdicts with a reason, confidence and
 evidence. Malformed, empty, failed or conflicting verdicts become `unknown`;
-a single verifier failure does not corrupt other findings. Findings whose
-effective confidence is below `review.lowConfidenceThreshold` are treated as
-unverified and cannot block. Unverified findings force a `comment` verdict
-instead of `approve` and are not published; the review body includes one
-disclosure line with the count of candidates that could not be verified.
+a single verifier failure does not corrupt other findings. A completed verdict
+is judged by the verifier's confidence, not the finder's initial confidence:
+`refuted` stays `refuted`, while a confirmation below
+`review.lowConfidenceThreshold` becomes `low_confidence`. Low-confidence
+confirmations cannot block, are not published, and force a `comment` verdict
+instead of `approve`; `unknown` findings likewise cannot block and are not
+published. The review body includes separate one-line disclosures for unknown
+candidates and low-confidence confirmations.
 
 Budgets are reserved per stage: finders share half of the find/verify budget,
 verification gets the remainder, and the separate summary workflow has its own
@@ -236,8 +239,9 @@ can be selected or overridden per repository in configuration. See
 
 A repository policy file from the base branch can add named classifiers,
 declarative conditions and an approval gate (`requestChanges` > `comment` >
-`approve`). Safety clamps preserve confirmed blockers, unverified findings, low
-coverage and self-authored non-approval; a policy error fails closed with
+`approve`). Safety clamps preserve confirmed blockers, unverified findings,
+low-confidence confirmations, low coverage and self-authored non-approval; a
+policy error fails closed with
 `POLICY_INVALID` before the model runs. See [docs/policy.md](docs/policy.md).
 
 The Foundry engine runs in **embedded mode** by default: it uses the caller's
@@ -281,9 +285,10 @@ host. The model never chooses the review event, comments or labels:
 - Payload verdicts map to `APPROVE`, `REQUEST_CHANGES` or `COMMENT`.
 - Confirmed anchored findings become inline comments with evidence and
   suggestions; confirmed unanchored findings are listed in the summary body.
-  Refuted and unverified findings stay in the payload for debugging and
-  evaluation but are not published; unverified candidates are counted in one
-  disclosure line.
+  Refuted, unverified and low-confidence confirmation candidates stay in the
+  payload for debugging and evaluation but are not published; unknown
+  candidates and low-confidence confirmations are disclosed in separate
+  one-line counts.
 - Reviews carry a deterministic marker derived from the payload. Retries look
   up that marker first, so a lost response or repeated run does not create a
   second review or duplicate comments.
@@ -356,7 +361,10 @@ host. The model never chooses the review event, comments or labels:
 - `review.criteria` selects and orders built-in criterion ids (default all);
   `review.customCriteria` overrides a built-in id or adds a repository-specific
   criterion. `review.verifyMode` chooses `verify` or `refute`, and
-  `review.lowConfidenceThreshold` controls the unverified rule.
+  `review.lowConfidenceThreshold` controls the low-confidence confirmation
+  status; completed verdicts use verifier confidence, `unknown` is reserved for
+  unusable verifier outcomes, and refuted verdicts are never downgraded by
+  confidence.
 - `review.modelChains`, `review.level`/`review.levels` and `modelMetadata`
   control stage fallback chains, levels and variant validation; `--model`
   overrides all stages for one run.

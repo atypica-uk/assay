@@ -18,6 +18,7 @@
       "confirmed": 1,
       "refuted": 0,
       "unknown": 0,
+      "lowConfidence": 0,
       "unverified": 0
     },
     "coverage": {

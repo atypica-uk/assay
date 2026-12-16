@@ -63,10 +63,12 @@ The host owns all writes:
 
 - Payload verdicts map to `APPROVE`, `REQUEST_CHANGES` or `COMMENT`.
 - Confirmed anchored findings become inline comments; confirmed unanchored
-  findings are listed in the summary body. Refuted and unverified findings stay
-  in the payload/telemetry but are not published. If any candidate could not be
-  verified, one line reports the count and the verdict cannot approve;
-  annotations likewise list only confirmed findings.
+  findings are listed in the summary body. Refuted, unverified and
+  low-confidence confirmation candidates stay in the payload/telemetry but are
+  not published. If any candidate could not be verified, one line reports the
+  count and the verdict cannot approve; low-confidence confirmations are
+  disclosed in a separate line and likewise cannot approve or publish.
+  Annotations list only confirmed findings.
 - Reviews contain a deterministic payload marker. Retries check existing
   reviews by marker, so a lost response or repeated run does not duplicate the
   review or comments.

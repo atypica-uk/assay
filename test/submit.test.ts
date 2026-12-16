@@ -252,6 +252,67 @@ describe("submission plan", () => {
     expect(unanchoredPlan.comments).toHaveLength(1);
   });
 
+  it("discloses low-confidence confirmation separately from verification failure", () => {
+    const source = payload();
+    const candidate = source.findings[1]!;
+    source.verifications = source.verifications.map((entry) =>
+      entry.findingId === candidate.id
+        ? {
+            ...entry,
+            status: "low_confidence" as const,
+            reason: "Low confidence confirmation (0.20 below 0.50).",
+          }
+        : entry,
+    );
+    source.summary.overview = "Review complete.";
+    const plan = planSubmission(source, config());
+    expect(plan.body).not.toContain(candidate.title);
+    expect(plan.body).not.toContain("could not be verified");
+    expect(plan.body).toContain(
+      "1 candidate finding had low-confidence confirmation and was not published.",
+    );
+    expect(plan.comments).toHaveLength(1);
+  });
+
+  it("discloses plural unknown and low-confidence candidates on separate lines", () => {
+    const source = payload();
+    const baseFinding = source.findings[1]!;
+    const addCandidate = (
+      id: string,
+      title: string,
+      status: "unknown" | "low_confidence",
+    ) => {
+      source.findings.push({ ...structuredClone(baseFinding), id, title });
+      source.verifications.push({
+        findingId: id,
+        status,
+        reason: status === "unknown" ? "verifier failed" : "Low confidence confirmation.",
+        evidence: [],
+      });
+    };
+    addCandidate("F-bbbbbbbbbbbb", "Unknown candidate two", "unknown");
+    addCandidate("F-eeeeeeeeeeee", "Unknown candidate three", "unknown");
+    addCandidate("F-cccccccccccc", "Low confidence candidate one", "low_confidence");
+    addCandidate("F-dddddddddddd", "Low confidence candidate two", "low_confidence");
+    source.summary.overview = "Review complete.";
+    const plan = planSubmission(source, config());
+    expect(plan.body).toContain(
+      "2 candidate findings could not be verified and were not published.",
+    );
+    expect(plan.body).toContain(
+      "2 candidate findings had low-confidence confirmation and were not published.",
+    );
+    expect(plan.body).not.toContain("Unknown candidate two");
+    expect(plan.body).not.toContain("Low confidence candidate one");
+    expect(plan.body).not.toContain("Low confidence candidate two");
+    expect(plan.body.indexOf("could not be verified")).toBeLessThan(
+      plan.body.indexOf("### Findings"),
+    );
+    expect(plan.body.indexOf("low-confidence confirmation")).toBeLessThan(
+      plan.body.indexOf("### Findings"),
+    );
+  });
+
   it("says no confirmed findings when every candidate was refuted or unverified", () => {
     const refutedOnly = payload();
     const confirmedId = refutedOnly.findings[0]!.id;

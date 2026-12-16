@@ -149,6 +149,7 @@ describe("review telemetry", () => {
       confirmed: 1,
       refuted: 0,
       unknown: 1,
+      lowConfidence: 0,
       unverified: 1,
     });
     expect(snapshot.metrics.coverage).toEqual({
@@ -241,6 +242,28 @@ describe("review telemetry", () => {
     expect(job).toContain(review.summary.overview);
     expect(job).toContain("- **Findings:** 2 (1 blocking)");
     expect(job).toContain("- **Verification:** 1 confirmed, 0 refuted, 1 unverified");
+  });
+
+  it("reports low-confidence confirmations separately in metrics and summaries", () => {
+    const review = payload();
+    review.verifications[1]!.status = "low_confidence";
+    const collector = new ReviewTelemetry({ allowedCriteria: ["correctness"] });
+    const snapshot = collector.snapshot(review);
+    expect(snapshot.metrics.verifications).toEqual({
+      confirmed: 1,
+      refuted: 0,
+      unknown: 0,
+      lowConfidence: 1,
+      unverified: 0,
+    });
+    const metrics = renderPrometheus(snapshot);
+    expect(metrics).toContain('assay_review_verifications_total{status="low_confidence"} 1');
+    expect(metrics).toContain('assay_review_verifications_total{status="unknown"} 0');
+    expect(metrics).toContain("assay_review_unverified_total 0");
+    const compact = renderCompactSummary(snapshot);
+    expect(compact).toContain("1 low-confidence");
+    const job = renderJobSummary(review, snapshot);
+    expect(job).toContain("1 low-confidence");
   });
 
   it("wraps the collector as a Foundry event-sink plugin and isolates sink failures", () => {

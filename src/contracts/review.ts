@@ -98,7 +98,7 @@ export const findingSchema = findingBaseSchema
   .superRefine(refineFinding);
 
 /** Independent verification outcomes. */
-export const verificationStatuses = ["confirmed", "refuted", "unknown"] as const;
+export const verificationStatuses = ["confirmed", "refuted", "unknown", "low_confidence"] as const;
 export type VerificationStatus = (typeof verificationStatuses)[number];
 
 /** The verdict for one finding. */

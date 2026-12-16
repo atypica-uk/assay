@@ -222,19 +222,145 @@ describe("foundry compile", () => {
     }
   });
 
+  it("uses verifier confidence and keeps refuted verdicts terminal", () => {
+    const compileOne = (
+      finderConfidence: number,
+      verdict: "confirmed" | "refuted",
+      verifierConfidence: number,
+    ) =>
+      compileFindings(
+        context,
+        config(),
+        [{ id: "finder-1", drafts: [{ ...finding, confidence: finderConfidence }] }],
+        {
+          verifications: new Map([
+            [
+              "finder-1:0",
+              {
+                status: verdict,
+                reason: verdict === "confirmed" ? "supported" : "not reproducible",
+                evidence: [],
+                confidence: verifierConfidence,
+              },
+            ],
+          ]),
+        },
+      );
+
+    for (const [finderConfidence, verifierConfidence] of [
+      [0.9, 0.95],
+      [0.3, 0.95],
+      [0.3, 0.2],
+    ] as const) {
+      const refuted = compileOne(finderConfidence, "refuted", verifierConfidence);
+      expect(refuted.verifications[0]!.status).toBe("refuted");
+      expect(refuted.verdict).toBe("approve");
+      expect(refuted.blockingFindingIds).toEqual([]);
+    }
+
+    const confident = compileOne(0.3, "confirmed", 0.95);
+    expect(confident.verifications[0]!.status).toBe("confirmed");
+    expect(confident.verdict).toBe("request_changes");
+    expect(confident.blockingFindingIds).toEqual([confident.findings[0]!.id]);
+
+    const lowConfidence = compileOne(0.9, "confirmed", 0.2);
+    expect(lowConfidence.verifications[0]!.status).toBe("low_confidence");
+    expect(lowConfidence.verifications[0]!.reason).toContain("Low confidence confirmation");
+    expect(lowConfidence.verdict).toBe("comment");
+    expect(lowConfidence.blockingFindingIds).toEqual([]);
+    expect(lowConfidence.counts).toMatchObject({
+      confirmed: 0,
+      refuted: 0,
+      unknown: 0,
+      lowConfidence: 1,
+      blocking: 0,
+    });
+    expect(lowConfidence.notes).toContain("low-confidence findings: 1");
+  });
+
+  it("merges duplicate findings with low-confidence confirmations conservatively", () => {
+    const compileDuplicate = (
+      verifications: Array<
+        [
+          string,
+          {
+            status: "confirmed" | "refuted" | "unknown";
+            reason: string;
+            evidence: never[];
+            confidence?: number;
+          },
+        ]
+      >,
+    ) =>
+      compileFindings(
+        context,
+        config(),
+        [
+          { id: "finder-1", drafts: [finding] },
+          { id: "finder-2", drafts: [finding] },
+        ],
+        { verifications: new Map(verifications) },
+      );
+
+    const highAndLow = compileDuplicate([
+      ["finder-1:0", { status: "confirmed", reason: "strong", evidence: [], confidence: 0.9 }],
+      ["finder-2:0", { status: "confirmed", reason: "weak", evidence: [], confidence: 0.2 }],
+    ]);
+    expect(highAndLow.verifications[0]!.status).toBe("confirmed");
+    expect(highAndLow.verdict).toBe("request_changes");
+
+    const bothLow = compileDuplicate([
+      ["finder-1:0", { status: "confirmed", reason: "weak", evidence: [], confidence: 0.2 }],
+      ["finder-2:0", { status: "confirmed", reason: "weak", evidence: [], confidence: 0.3 }],
+    ]);
+    expect(bothLow.verifications[0]!.status).toBe("low_confidence");
+    expect(bothLow.verdict).toBe("comment");
+    expect(bothLow.blockingFindingIds).toEqual([]);
+
+    const lowAndRefuted = compileDuplicate([
+      ["finder-1:0", { status: "confirmed", reason: "weak", evidence: [], confidence: 0.2 }],
+      ["finder-2:0", { status: "refuted", reason: "no", evidence: [], confidence: 0.9 }],
+    ]);
+    expect(lowAndRefuted.verifications[0]!.status).toBe("unknown");
+    expect(lowAndRefuted.verdict).toBe("comment");
+
+    const lowAndUnknown = compileDuplicate([
+      ["finder-1:0", { status: "confirmed", reason: "weak", evidence: [], confidence: 0.2 }],
+      ["finder-2:0", { status: "unknown", reason: "failed", evidence: [] }],
+    ]);
+    expect(lowAndUnknown.verifications[0]!.status).toBe("unknown");
+    expect(lowAndUnknown.verdict).toBe("comment");
+
+    const missingConfidence = compileFindings(
+      context,
+      config(),
+      [{ id: "finder-1", drafts: [finding] }],
+      {
+        verifications: new Map([
+          ["finder-1:0", { status: "confirmed", reason: "no confidence", evidence: [] }],
+        ]),
+      },
+    );
+    expect(missingConfidence.verifications[0]!.status).toBe("low_confidence");
+    expect(missingConfidence.verdict).toBe("comment");
+    expect(missingConfidence.blockingFindingIds).toEqual([]);
+  });
+
   it("sends only confirmed findings to the summarizer", () => {
     const confirmed = draft({ title: "Confirmed issue", anchor: { path: "src/fetch.ts", startLine: 24 } });
     const refuted = draft({ title: "Refuted issue", anchor: { path: "src/fetch.ts", startLine: 30 } });
     const unverified = draft({ title: "Unverified issue", anchor: { path: "src/fetch.ts", startLine: 40 } });
+    const lowConfidence = draft({ title: "Low confidence issue", anchor: { path: "src/fetch.ts", startLine: 50 } });
     const compiled = compileFindings(
       context,
       config(),
-      [{ id: "finder-1", drafts: [confirmed, refuted, unverified] }],
+      [{ id: "finder-1", drafts: [confirmed, refuted, unverified, lowConfidence] }],
       {
         verifications: new Map([
           ["finder-1:0", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
           ["finder-1:1", { status: "refuted", reason: "not reproducible", evidence: [], confidence: 0.9 }],
           ["finder-1:2", { status: "unknown", reason: "verifier failed", evidence: [], confidence: 0.9 }],
+          ["finder-1:3", { status: "confirmed", reason: "weak confirmation", evidence: [], confidence: 0.2 }],
         ]),
       },
     );
@@ -252,6 +378,8 @@ describe("foundry compile", () => {
     expect(prompt).toContain("Confirmed issue");
     expect(prompt).not.toContain("Refuted issue");
     expect(prompt).not.toContain("Unverified issue");
+    expect(prompt).not.toContain("Low confidence issue");
+    expect(compiled.counts.lowConfidence).toBe(1);
   });
 
   it("keeps the fallback overview focused on confirmed findings", () => {
@@ -693,15 +821,15 @@ describe("foundry engine", () => {
     expect(payload.summary.verdict).toBe("approve");
   });
 
-  it("treats low-confidence findings as unverified and never blocks on them", async () => {
-    const low = { ...draft({ title: "Low confidence blocker", severity: "blocker" }), confidence: 0.2 };
+  it("represents low-confidence confirmation separately from verification failure", async () => {
+    const low = { ...draft({ title: "Low confidence blocker", severity: "blocker" }), confidence: 0.9 };
     const { foundry } = fakeFoundry((agent, input) => {
       if (agent === "assay-finder") return JSON.stringify([low]);
       if (agent === "assay-verifier") {
         return JSON.stringify({
           verdict: "confirmed",
           reason: "looks real",
-          confidence: 0.95,
+          confidence: 0.2,
           evidence: [],
         });
       }
@@ -710,14 +838,17 @@ describe("foundry engine", () => {
     const engine = createFoundryReviewEngine({ create: async () => foundry });
     const payload = await review(engine, config({ finders: 1 }));
 
-    expect(payload.verifications[0]!.status).toBe("unknown");
-    expect(payload.verifications[0]!.reason).toContain("Low confidence");
-    expect(payload.findings[0]!.confidence).toBe(0.2);
+    expect(payload.verifications[0]!.status).toBe("low_confidence");
+    expect(payload.verifications[0]!.reason).toContain("Low confidence confirmation");
+    expect(payload.findings[0]!.confidence).toBe(0.9);
     expect(payload.summary.verdict).toBe("comment");
     expect(payload.summary.blockingFindingIds).toEqual([]);
     expect(payload.summary.coverage.notes).toContain("low-confidence findings: 1");
-    expect(payload.summary.residualRisks).not.toContain(
-      "Low-confidence findings were treated as unverified.",
+    const plan = planSubmission(payload, config());
+    expect(plan.body).not.toContain(low.title);
+    expect(plan.body).not.toContain("could not be verified");
+    expect(plan.body).toContain(
+      "1 candidate finding had low-confidence confirmation and was not published.",
     );
   });
 
