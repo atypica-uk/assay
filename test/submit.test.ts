@@ -638,6 +638,26 @@ describe("submission plan", () => {
     expect(comment.body).not.toContain("```");
     expect(comment.line).toBe(27);
     expect(comment.body.length).toBeLessThanOrEqual(60_000);
+
+    const tight = payload();
+    const tightFinding = tight.findings[0]!;
+    tightFinding.body = "b".repeat(20_000);
+    tightFinding.evidence = Array.from({ length: 9 }, (_, index) => ({
+      kind: "code" as const,
+      detail: `tight-${index}-${"n".repeat(4_000)}`,
+      path: "src/fetch.ts",
+      line: 24,
+    }));
+    tightFinding.suggestion = {
+      ...tightFinding.suggestion!,
+      replacement: "z".repeat(4_000),
+    };
+    const tightPlan = planSubmission(tight, config(), { diff: fixtureDiff });
+    expect(tightPlan.comments[0]!.body).not.toContain("```suggestion");
+    expect(tightPlan.comments[0]!.body).not.toContain("**Suggested change**");
+    expect(tightPlan.comments[0]!.body).not.toContain("```");
+    expect(tightPlan.comments[0]!.body).not.toContain("[truncated]");
+    expect(tightPlan.comments[0]!.body).toContain("<!-- assay-finding:");
   });
 
   it("omits inline comments when disabled and only posts confirmed anchored findings", () => {
