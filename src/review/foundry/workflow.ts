@@ -18,6 +18,7 @@ import { vertex } from "@atypica/foundry-plugin-vertex";
 import { z } from "zod";
 import type { AssayModel } from "../../config/config.js";
 import { AssayError } from "../../errors.js";
+import type { CredentialFinding } from "../preflight.js";
 import type { ResolvedAssayConfig } from "../profile.js";
 import {
   evidenceSchema,
@@ -380,6 +381,7 @@ export function summaryBudgetFromLimits(config: ResolvedAssayConfig): Budget {
 export function buildFindWorkflow(
   config: ResolvedAssayConfig,
   workspace?: string,
+  hiddenFiles: readonly CredentialFinding[] = [],
 ): WorkflowDescriptor {
   const finderCount = config.review.finders;
   const finderSteps = Array.from({ length: finderCount }, (_, index) => ({
@@ -451,6 +453,7 @@ export function buildFindWorkflow(
                 (ctx.item as VerificationItem).draft,
                 config.review.verifyMode,
                 config,
+                hiddenFiles,
               ),
             ...(verifierCapabilities === undefined
               ? {}
@@ -466,7 +469,10 @@ export function buildFindWorkflow(
 }
 
 /** Builds the suggestion authoring/vetting workflow over eligible findings. */
-export function buildSuggestionWorkflow(config: ResolvedAssayConfig): WorkflowDescriptor {
+export function buildSuggestionWorkflow(
+  config: ResolvedAssayConfig,
+  hiddenFiles: readonly CredentialFinding[] = [],
+): WorkflowDescriptor {
   return defineWorkflow({
     id: "assay-suggest",
     inputs: ["suggestions"],
@@ -491,6 +497,7 @@ export function buildSuggestionWorkflow(config: ResolvedAssayConfig): WorkflowDe
                 diffExcerpt: item.diffExcerpt,
                 styleContext: item.styleContext,
                 config,
+                hiddenFiles,
               });
             },
             ...(config.runtime.mode === "isolated"

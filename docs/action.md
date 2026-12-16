@@ -120,8 +120,12 @@ The reference workflow checks out `github.event.pull_request.head.sha` with:
 credential helper, so the agent workspace contains no readable token or
 credential file. Do not pass repository secrets into the checkout step. The
 default embedded engine can read the workspace; isolated mode (`runtime.mode:
-"isolated"`) mounts it read-only with explicit per-stage guard policies and
-optional brokered tools. The checkout still must not contain credentials.
+"isolated"`) mounts a filtered read-only workspace view that hides
+credential-shaped files (including tracked `.env.development` and untracked
+files, symlinks and hard links) and withholds matching changed-file diff blocks,
+with explicit per-stage guard policies and optional brokered tools. The host
+checkout is unchanged and a warning lists hidden paths. The checkout still must
+not contain credentials.
 
 ## Concurrency
 

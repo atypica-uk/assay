@@ -1,31 +1,187 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  FoundryError,
+  type AgentDescriptor,
+  type Foundry,
+  type FoundryConfig,
+  type FoundryEvent,
+  type RunInput,
+} from "@atypica/foundry";
 import { afterEach, describe, expect, it } from "vitest";
-import { assayConfigSchema, loadConfig } from "../src/config/config.js";
+import { assayConfigSchema, limitsSchema, loadConfig } from "../src/config/config.js";
+import {
+  findingSchema,
+  parseReviewPayload,
+  type Finding,
+} from "../src/contracts/review.js";
+import { loadContext, type ReviewContext } from "../src/context/context.js";
 import { AssayError } from "../src/errors.js";
 import { createFoundryReviewEngine } from "../src/review/foundry/engine.js";
 import {
-  assertCleanWorkspace,
+  contextForPrompt,
+  finderPrompt,
+  suggestionPrompt,
+  verifierPrompt,
+} from "../src/review/foundry/prompts.js";
+import { buildAgents } from "../src/review/foundry/workflow.js";
+import type { ResolvedAssayConfig } from "../src/review/profile.js";
+import {
   assertIsolatedHost,
+  filterCredentialDiff,
   findCredentialFiles,
+  findCredentialPathsInDiff,
+  hiddenCredentialsWarning,
+  prepareIsolatedWorkspace,
 } from "../src/review/preflight.js";
 
-let root: string | undefined;
+const repoRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
+const fixture = path.join(repoRoot, "fixtures/pr-basic");
+const roots: string[] = [];
 
 afterEach(() => {
-  if (root !== undefined) rmSync(root, { recursive: true, force: true });
-  root = undefined;
+  while (roots.length > 0) {
+    const root = roots.pop()!;
+    try {
+      chmodSync(root, 0o755);
+    } catch {
+      // Best effort for tests that made a directory unreadable.
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function temp(): string {
-  root = mkdtempSync(path.join(tmpdir(), "assay-preflight-"));
+  const root = mkdtempSync(path.join(tmpdir(), "assay-preflight-"));
+  roots.push(root);
   return root;
 }
 
 function write(file: string, content = "secret-value"): void {
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, content, "utf8");
+}
+
+function snapshot(root: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  const walk = (directory: string): void => {
+    const entries = readdirSync(directory, { withFileTypes: true }).sort((left, right) =>
+      left.name.localeCompare(right.name),
+    );
+    for (const entry of entries) {
+      const full = path.join(directory, entry.name);
+      const relative = path.relative(root, full);
+      if (entry.isSymbolicLink()) {
+        result[relative] = `symlink:${readlinkSync(full)}`;
+      } else if (entry.isDirectory()) {
+        result[relative] = "directory";
+        walk(full);
+      } else if (entry.isFile()) {
+        result[relative] = `file:${readFileSync(full, "utf8")}`;
+      } else {
+        result[relative] = "other";
+      }
+    }
+  };
+  walk(root);
+  return result;
+}
+
+async function onLinux<T>(action: () => Promise<T>): Promise<T> {
+  const original = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { value: "linux", configurable: true });
+  try {
+    return await action();
+  } finally {
+    Object.defineProperty(process, "platform", original);
+  }
+}
+
+function isolatedConfig(review: Record<string, unknown> = {}) {
+  return assayConfigSchema.parse({
+    version: 1,
+    model: { provider: "test", model: "test-model" },
+    runtime: { mode: "isolated" },
+    review: { finders: 1, ...review },
+  });
+}
+
+function engineContext(diff: string, files: ReviewContext["files"]): ReviewContext {
+  return {
+    ...loadContext({ fixture, limits: limitsSchema.parse({}) }),
+    diff,
+    files,
+  };
+}
+
+function fakeFoundry(
+  resolved: ResolvedAssayConfig,
+  outputs: { finder: unknown; verifier?: unknown; suggester?: unknown; summarizer: unknown },
+  prompts: Record<string, string[]>,
+  state: { closed: boolean },
+): Foundry {
+  const agents = new Map(
+    buildAgents(resolved).map((entry) => [entry.id, entry]),
+  );
+  const foundry: Foundry = {
+    mode: "embedded",
+    instanceID: undefined,
+    agents,
+    run: async () => {
+      throw new Error("not used");
+    },
+    runCommand: async () => {
+      throw new Error("not used");
+    },
+    subscribeExecutor: () => () => {},
+    stream: (agent: AgentDescriptor | string, input: RunInput) =>
+      (async function* (): AsyncGenerator<FoundryEvent> {
+        const id = String(agent);
+        (prompts[id] ??= []).push(input.prompt);
+        let output: unknown;
+        if (id === "assay-finder") output = outputs.finder;
+        else if (id === "assay-verifier") output = outputs.verifier;
+        else if (id === "assay-suggester") output = outputs.suggester;
+        else if (id === "assay-summarizer") output = outputs.summarizer;
+        if (output === undefined) {
+          yield {
+            type: "run.failed",
+            error: new FoundryError({
+              code: "RUN_FAILED",
+              message: `missing output for ${id}`,
+            }),
+          };
+          return;
+        }
+        yield {
+          type: "run.completed",
+          result: {
+            runID: "run",
+            sessionID: "session",
+            output: JSON.stringify(output),
+            status: "completed",
+          },
+        };
+      })() as never,
+    close: async () => {
+      state.closed = true;
+    },
+  };
+  return foundry;
 }
 
 describe("credential preflight", () => {
@@ -81,40 +237,200 @@ describe("credential preflight", () => {
 
   it("never follows symlinks out of the workspace", () => {
     const dir = temp();
-    const outside = mkdtempSync(path.join(tmpdir(), "assay-preflight-outside-"));
-    try {
-      write(path.join(outside, ".env"));
-      write(path.join(dir, "keep.txt"));
-      symlinkSync(outside, path.join(dir, "linked"), "dir");
-      expect(findCredentialFiles(dir)).toEqual([]);
-    } finally {
-      rmSync(outside, { recursive: true, force: true });
-    }
+    const outside = temp();
+    write(path.join(outside, ".env"));
+    write(path.join(dir, "keep.txt"));
+    symlinkSync(outside, path.join(dir, "linked"), "dir");
+    expect(findCredentialFiles(dir)).toEqual([]);
   });
+});
 
-  it("refuses a dirty workspace before the agent starts, listing paths only", () => {
+describe("isolated workspace masking", () => {
+  it("hides tracked, untracked, nested, hard-linked and symlinked credential files", () => {
     const dir = temp();
-    write(path.join(dir, ".env"), "ANTHROPIC_API_KEY=sk-super-secret-value");
-    let thrown: unknown;
+    write(path.join(dir, ".env.development"), "TRACKED_SECRET=tracked-value");
+    write(path.join(dir, ".env"), "UNTRACKED_SECRET=untracked-value");
+    write(path.join(dir, "packages", "app", ".env.production"), "PROD_SECRET=prod-value");
+    write(path.join(dir, ".env.example"), "EXAMPLE=1");
+    write(path.join(dir, ".env.sample"), "SAMPLE=1");
+    write(path.join(dir, "src", "index.ts"), "export const ok = true;\n");
+    write(path.join(dir, "docs", "notes.md"), "# Notes\n");
+    write(path.join(dir, "node_modules", "pkg", ".env"), "MODULE_SECRET=module-value");
+    symlinkSync(".env.development", path.join(dir, "alias-env"));
+    symlinkSync("docs/notes.md", path.join(dir, ".env.staging"));
+    symlinkSync("src/index.ts", path.join(dir, "alias-src"));
+    linkSync(path.join(dir, ".env.development"), path.join(dir, "hardlink-env"));
+    const before = snapshot(dir);
+
+    const view = prepareIsolatedWorkspace(dir);
     try {
-      assertCleanWorkspace(dir);
-    } catch (error) {
-      thrown = error;
+      const hidden = new Map(view.hidden.map((entry) => [entry.path, entry.reason]));
+      expect([...hidden.keys()]).toEqual(
+        [
+          ".env",
+          ".env.development",
+          ".env.staging",
+          "alias-env",
+          "hardlink-env",
+          path.join("packages", "app", ".env.production"),
+        ].sort(),
+      );
+      expect(hidden.get("hardlink-env")).toContain("hard link");
+      expect(hidden.get("alias-env")).toContain("symlink");
+      for (const relative of hidden.keys()) {
+        expect(existsSync(path.join(view.workspace, relative))).toBe(false);
+      }
+      expect(view.workspace).not.toBe(dir);
+      expect(readFileSync(path.join(view.workspace, ".env.example"), "utf8")).toBe(
+        "EXAMPLE=1",
+      );
+      expect(readFileSync(path.join(view.workspace, ".env.sample"), "utf8")).toBe(
+        "SAMPLE=1",
+      );
+      expect(readFileSync(path.join(view.workspace, "src", "index.ts"), "utf8")).toBe(
+        "export const ok = true;\n",
+      );
+      expect(readFileSync(path.join(view.workspace, "docs", "notes.md"), "utf8")).toBe(
+        "# Notes\n",
+      );
+      expect(readlinkSync(path.join(view.workspace, "alias-src"))).toBe("src/index.ts");
+      expect(existsSync(path.join(view.workspace, "node_modules"))).toBe(false);
+
+      const warning = hiddenCredentialsWarning(view.hidden);
+      expect(warning).toBeDefined();
+      expect(warning).toContain(".env.development");
+      expect(warning).toContain("hardlink-env");
+      expect(warning).toContain("alias-env");
+      expect(warning).not.toContain("tracked-value");
+      expect(warning).not.toContain("untracked-value");
+      expect(warning).not.toContain("prod-value");
+
+      expect(snapshot(dir)).toEqual(before);
+      const viewPath = view.workspace;
+      view.cleanup();
+      expect(existsSync(viewPath)).toBe(false);
+      view.cleanup();
+    } finally {
+      view.cleanup();
     }
-    expect(thrown).toBeInstanceOf(AssayError);
-    const message = (thrown as AssayError).message;
-    expect(message).toContain(".env");
-    expect(message).toContain("environment file");
-    // Contents never leak into the error.
-    expect(message).not.toContain("sk-super-secret-value");
-    expect((thrown as AssayError).code).toBe("CONFIG_INVALID");
   });
 
-  it("accepts a clean workspace", () => {
+  it("omits symlinks that point at hidden files or outside the workspace", () => {
+    const dir = temp();
+    const outside = temp();
+    write(path.join(dir, ".env.development"), "SECRET=hidden-value");
+    write(path.join(dir, "src", "index.ts"), "export const ok = true;\n");
+    write(path.join(outside, "outside.txt"), "outside");
+    symlinkSync(".env.development", path.join(dir, "relative-alias"));
+    symlinkSync(path.join(dir, ".env.development"), path.join(dir, "absolute-alias"));
+    symlinkSync(path.join(outside, "outside.txt"), path.join(dir, "outside-alias"));
+    symlinkSync("missing.txt", path.join(dir, "dangling"));
+
+    const view = prepareIsolatedWorkspace(dir);
+    try {
+      for (const relative of [
+        ".env.development",
+        "relative-alias",
+        "absolute-alias",
+        "outside-alias",
+        "dangling",
+      ]) {
+        expect(existsSync(path.join(view.workspace, relative))).toBe(false);
+      }
+      expect(readFileSync(path.join(view.workspace, "src", "index.ts"), "utf8")).toBe(
+        "export const ok = true;\n",
+      );
+      const listing = snapshot(view.workspace);
+      expect(JSON.stringify(listing)).not.toContain("hidden-value");
+      expect(JSON.stringify(listing)).not.toContain("outside");
+    } finally {
+      view.cleanup();
+    }
+  });
+
+  it("fails closed when the scan cannot complete", () => {
+    if (typeof process.getuid === "function" && process.getuid() === 0) return;
     const dir = temp();
     write(path.join(dir, "src", "index.ts"));
-    write(path.join(dir, ".env.example"));
-    expect(() => assertCleanWorkspace(dir)).not.toThrow();
+    const blocked = path.join(dir, "blocked");
+    mkdirSync(blocked);
+    write(path.join(blocked, ".env"), "BLOCKED_SECRET=blocked-value");
+    chmodSync(blocked, 0o000);
+    let thrown: unknown;
+    try {
+      prepareIsolatedWorkspace(dir);
+    } catch (error) {
+      thrown = error;
+    } finally {
+      chmodSync(blocked, 0o755);
+    }
+    expect(thrown).toBeInstanceOf(AssayError);
+    expect((thrown as AssayError).code).toBe("CONFIG_INVALID");
+    expect((thrown as AssayError).message).not.toContain("blocked-value");
+  });
+
+  it("fails closed and removes the partial view when masking fails", () => {
+    if (typeof process.getuid === "function" && process.getuid() === 0) return;
+    const dir = temp();
+    const tempRoot = temp();
+    write(path.join(dir, "src", "index.ts"));
+    const unreadable = path.join(dir, "unreadable.txt");
+    write(unreadable, "content");
+    chmodSync(unreadable, 0o000);
+    let thrown: unknown;
+    try {
+      prepareIsolatedWorkspace(dir, { tempRoot });
+    } catch (error) {
+      thrown = error;
+    } finally {
+      chmodSync(unreadable, 0o644);
+    }
+    expect(thrown).toBeInstanceOf(AssayError);
+    expect((thrown as AssayError).code).toBe("CONFIG_INVALID");
+    expect(readdirSync(tempRoot)).toEqual([]);
+
+    const rootFile = path.join(dir, "not-a-directory");
+    write(rootFile, "x");
+    expect(() => prepareIsolatedWorkspace(dir, { tempRoot: rootFile })).toThrow(AssayError);
+    try {
+      prepareIsolatedWorkspace(dir, { tempRoot: rootFile });
+    } catch (error) {
+      expect((error as AssayError).code).toBe("CONFIG_INVALID");
+    }
+  });
+
+  it("filters credential-shaped diff blocks and keeps placeholders", () => {
+    const diff = [
+      "diff --git a/src/app.ts b/src/app.ts",
+      "--- a/src/app.ts",
+      "+++ b/src/app.ts",
+      "@@ -1 +1,2 @@",
+      " baseline",
+      "+const ok = true;",
+      "diff --git a/.env.development b/.env.development",
+      "--- /dev/null",
+      "+++ b/.env.development",
+      "@@ -0,0 +1,2 @@",
+      "+ASSAY_SECRET=must-not-reach-model",
+      "diff --git a/.env.example b/.env.example",
+      "--- a/.env.example",
+      "+++ b/.env.example",
+      "@@ -1 +1,2 @@",
+      "-OLD=1",
+      "+NEW=1",
+      "+++ b/.env.development",
+    ].join("\n");
+    const filtered = filterCredentialDiff(diff);
+    expect(filtered).toContain("diff --git a/src/app.ts b/src/app.ts");
+    expect(filtered).toContain("const ok = true;");
+    expect(filtered).toContain("diff --git a/.env.example b/.env.example");
+    expect(filtered).toContain("+++ b/.env.development");
+    expect(filtered).not.toContain("diff --git a/.env.development b/.env.development");
+    expect(filtered).not.toContain("ASSAY_SECRET");
+    expect(filtered).not.toContain("must-not-reach-model");
+    expect(findCredentialPathsInDiff(diff).map((entry) => entry.path)).toEqual([
+      ".env.development",
+    ]);
   });
 });
 
@@ -134,25 +450,186 @@ describe("isolated host requirement", () => {
 });
 
 describe("engine integration", () => {
-  it("fails closed on a credential-bearing workspace in isolated mode", async () => {
+  it("mounts a filtered view, warns with paths only, and tells every reading stage", async () => {
     const dir = temp();
-    const config = assayConfigSchema.parse({
-      version: 1,
-      model: { provider: "test", model: "test-model" },
-      runtime: { mode: "isolated" },
+    write(path.join(dir, ".env.development"), "ASSAY_SECRET=must-not-reach-model");
+    write(path.join(dir, ".env.example"), "EXAMPLE=1");
+    write(path.join(dir, "src", "app.ts"), "const ok = true;\n");
+    const before = snapshot(dir);
+    const diff = [
+      "diff --git a/src/app.ts b/src/app.ts",
+      "--- a/src/app.ts",
+      "+++ b/src/app.ts",
+      "@@ -0,0 +1 @@",
+      "+const ok = true;",
+      "diff --git a/.env.development b/.env.development",
+      "--- /dev/null",
+      "+++ b/.env.development",
+      "@@ -0,0 +1 @@",
+      "+ASSAY_SECRET=must-not-reach-model",
+    ].join("\n");
+    const context = engineContext(diff, [
+      { path: "src/app.ts", status: "added", additions: 1, deletions: 0, binary: false },
+      {
+        path: ".env.development",
+        status: "added",
+        additions: 1,
+        deletions: 0,
+        binary: false,
+      },
+    ]);
+    const config = isolatedConfig({ suggestions: { enabled: true } });
+    const draft = {
+      criterion: "correctness",
+      severity: "major",
+      title: "Changed line needs attention",
+      body: "The changed line is suspicious.",
+      confidence: 0.9,
+      anchor: { path: "src/app.ts", startLine: 1, endLine: 1, side: "RIGHT" },
+      evidence: [],
+      suggestion: null,
+    };
+    const prompts: Record<string, string[]> = {};
+    const state = { closed: false };
+    const outputs = {
+      finder: [draft],
+      verifier: {
+        verdict: "confirmed",
+        reason: "confirmed by code",
+        confidence: 0.9,
+        evidence: [],
+      },
+      suggester: { decision: "none", reason: "no safe replacement", suggestion: null },
+      summarizer: { overview: "One issue found.", residualRisks: [] },
+    };
+    let seenConfig: FoundryConfig | undefined;
+    let shadow: string | undefined;
+    const warnings: string[] = [];
+    const engine = createFoundryReviewEngine({
+      create: async (resolved, foundryConfig) => {
+        seenConfig = foundryConfig;
+        const runtime = foundryConfig.runtime as {
+          mode?: string;
+          workspace?: { path?: string; readOnly?: boolean };
+        };
+        shadow = runtime.workspace?.path;
+        expect(runtime.mode).toBe("isolated");
+        expect(runtime.workspace?.readOnly).toBe(true);
+        expect(shadow).toBeDefined();
+        expect(shadow).not.toBe(dir);
+        expect(existsSync(path.join(shadow!, ".env.development"))).toBe(false);
+        expect(existsSync(path.join(shadow!, ".env.example"))).toBe(true);
+        return fakeFoundry(resolved, outputs, prompts, state);
+      },
     });
-    write(path.join(dir, ".env"));
-    const engine = createFoundryReviewEngine({ skipProviderChecks: true });
-    // On a non-Linux host the platform check rejects first; on Linux the
-    // credential scan rejects. Both fail closed with CONFIG_INVALID before
-    // any container or model work.
-    await expect(
-      engine.review(
-        { pr: {} } as never,
-        config,
-        { workspace: dir, env: {} } as never,
+
+    const payload = parseReviewPayload(
+      await onLinux(() =>
+        engine.review(context, config, {
+          workspace: dir,
+          env: {},
+          onWarning: (message) => warnings.push(message),
+        }),
       ),
-    ).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+    );
+    expect(seenConfig).toBeDefined();
+    expect(payload.findings).toHaveLength(1);
+    expect(state.closed).toBe(true);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(".env.development");
+    expect(warnings[0]).toContain("credential-shaped");
+    expect(warnings[0]).not.toContain("must-not-reach-model");
+    expect(shadow).toBeDefined();
+    expect(existsSync(shadow!)).toBe(false);
+    expect(snapshot(dir)).toEqual(before);
+
+    for (const agent of ["assay-finder", "assay-verifier", "assay-suggester"]) {
+      const prompt = prompts[agent]?.[0] ?? "";
+      expect(prompt).toContain(".env.development");
+      expect(prompt).toContain("intentionally hidden");
+      expect(prompt).not.toContain("must-not-reach-model");
+      expect(prompt).not.toContain("ASSAY_SECRET");
+    }
+    expect(prompts["assay-finder"]?.[0]).toContain("src/app.ts");
+    expect(prompts["assay-summarizer"]).toHaveLength(1);
+  });
+
+  it("cleans up the filtered view and fails closed before any model call", async () => {
+    if (typeof process.getuid === "function" && process.getuid() === 0) return;
+    const dir = temp();
+    write(path.join(dir, ".env.development"), "SECRET=secret-value");
+    write(path.join(dir, "src", "app.ts"), "const ok = true;\n");
+    const config = isolatedConfig({ suggestions: { enabled: false } });
+    const context = engineContext("", []);
+
+    let created = false;
+    let shadow: string | undefined;
+    const bootFailure = createFoundryReviewEngine({
+      create: async (_resolved, foundryConfig) => {
+        created = true;
+        shadow = (foundryConfig.runtime as { workspace?: { path?: string } }).workspace
+          ?.path;
+        expect(existsSync(shadow!)).toBe(true);
+        throw new Error("container boot failed");
+      },
+    });
+    await expect(
+      onLinux(() => bootFailure.review(context, config, { workspace: dir, env: {} })),
+    ).rejects.toMatchObject({ code: "REVIEW_FAILED" });
+    expect(created).toBe(true);
+    expect(shadow).toBeDefined();
+    expect(existsSync(shadow!)).toBe(false);
+
+    const unreadable = path.join(dir, "unreadable.txt");
+    write(unreadable, "content");
+    chmodSync(unreadable, 0o000);
+    let scanCreated = false;
+    const maskingFailure = createFoundryReviewEngine({
+      create: async () => {
+        scanCreated = true;
+        throw new Error("must not create");
+      },
+    });
+    try {
+      await expect(
+        onLinux(() =>
+          maskingFailure.review(context, config, { workspace: dir, env: {} }),
+        ),
+      ).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+      expect(scanCreated).toBe(false);
+    } finally {
+      chmodSync(unreadable, 0o644);
+    }
+  });
+
+  it("tells verifier and suggester prompts which paths are hidden", () => {
+    const hidden = [{ path: ".env.development", reason: "environment file" }];
+    const config = isolatedConfig();
+    const context = loadContext({ fixture, limits: limitsSchema.parse({}) });
+    const finder = finderPrompt(contextForPrompt(context, hidden), config, 1, 1);
+    expect(finder).toContain(".env.development");
+    const draft = {
+      criterion: "correctness",
+      severity: "major" as const,
+      title: "Issue",
+      body: "Body",
+      confidence: 0.9,
+      anchor: { path: "src/fetch.ts", startLine: 24, endLine: 24, side: "RIGHT" as const },
+      evidence: [],
+      suggestion: null,
+    };
+    const verifier = verifierPrompt(draft, "verify", config, hidden);
+    expect(verifier).toContain(".env.development");
+    const finding: Finding = findingSchema.parse({ ...draft, id: "F-0123456789ab" });
+    const suggestion = suggestionPrompt({
+      finding,
+      candidate: null,
+      diffExcerpt: "",
+      styleContext: "",
+      config,
+      hiddenFiles: hidden,
+    });
+    expect(suggestion).toContain(".env.development");
   });
 });
 

@@ -1,17 +1,32 @@
-import { readdirSync } from "node:fs";
+import {
+  chmodSync,
+  constants,
+  copyFileSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { AssayError } from "../errors.js";
 
 /**
  * Name-based credential preflight for isolated mode.
  *
- * Isolated mode mounts the workspace read-only into the agent container, so
- * any credential file inside the workspace becomes readable by the agent.
- * The preflight refuses a workspace containing known credential shapes before
- * Foundry starts. It is deliberately name-based and bounded, not a full
- * secret scanner: it catches the shapes the issue calls out (environment
- * files, persisted git auth and Google credential files) and documents its
- * limits. Contents are never read, logged or included in errors.
+ * Isolated mode must not expose credential-shaped workspace files to the
+ * agent. Instead of refusing the run, Assay builds a filtered view of the
+ * workspace without matching files and mounts that view read-only into the
+ * agent container. The host checkout is left unchanged. Matching is
+ * name-based and bounded, not a full secret scanner: it covers environment
+ * files, persisted git auth, Google credential files and service-account keys,
+ * keeps conventional placeholder environment files, and skips dependency
+ * trees. File contents are never read, logged or included in errors.
  */
 
 /** Dependency and cache directories the walk skips; credentials do not live there. */
@@ -40,24 +55,53 @@ const CREDENTIAL_BASENAMES: ReadonlyArray<[RegExp, string]> = [
   [/^application_default_credentials\.json$/i, "Google application-default credentials"],
   [/^client_secret[^/]*\.json$/i, "Google OAuth client secret"],
   [/^google[-_]credentials[^/]*\.json$/i, "Google credential file"],
-  [/service-account[^/]*\.json$/i, "Google service-account key"],
+  [/^service-account[^/]*\.json$/i, "Google service-account key"],
 ];
 
 /** Bound on walked entries so a pathological workspace cannot hang the run. */
 const MAX_SCAN_ENTRIES = 50_000;
 
-/** One refused workspace file: its workspace-relative path and why. */
+/** Bound on path listings in warnings and prompts. */
+const MAX_LISTED_HIDDEN = 50;
+
+/** One credential-shaped workspace file: its workspace-relative path and why. */
 export interface CredentialFinding {
   path: string;
   reason: string;
 }
 
-function classify(basename: string): string | undefined {
+/** A filtered workspace view safe to mount read-only into the agent container. */
+export interface IsolatedWorkspaceView {
+  /** Absolute host path of the filtered workspace view. */
+  workspace: string;
+  /** Credential-shaped paths withheld from the agent view, sorted by path. */
+  hidden: CredentialFinding[];
+  /** Removes the temporary filtered view from the host. */
+  cleanup(): void;
+}
+
+/** Options for preparing an isolated workspace view. */
+export interface PrepareIsolatedWorkspaceOptions {
+  /** Parent directory for the temporary view; defaults to the OS temp directory. */
+  tempRoot?: string;
+}
+
+function preflightError(message: string, cause?: unknown): AssayError {
+  return new AssayError({ code: "CONFIG_INVALID", message, cause });
+}
+
+function classifyBasename(basename: string): string | undefined {
   if (ENV_PLACEHOLDER.test(basename)) return undefined;
   for (const [pattern, reason] of CREDENTIAL_BASENAMES) {
     if (pattern.test(basename)) return reason;
   }
   return undefined;
+}
+
+/** Returns the credential reason for a repository-relative or absolute path. */
+export function credentialReasonForPath(filePath: string): string | undefined {
+  const basename = path.posix.basename(filePath.replaceAll("\\", "/"));
+  return classifyBasename(basename);
 }
 
 /**
@@ -75,27 +119,31 @@ export function findCredentialFiles(workspace: string): CredentialFinding[] {
     try {
       entries = readdirSync(directory, { withFileTypes: true });
     } catch (error) {
-      throw new AssayError({
-        code: "CONFIG_INVALID",
-        message: `Credential preflight could not read the workspace directory: ${directory}`,
-        cause: error,
-      });
+      throw preflightError(
+        `Credential preflight could not read the workspace directory: ${directory}`,
+        error,
+      );
     }
     for (const entry of entries) {
       scanned += 1;
       if (scanned > MAX_SCAN_ENTRIES) {
-        throw new AssayError({
-          code: "CONFIG_INVALID",
-          message: `Credential preflight scanned more than ${MAX_SCAN_ENTRIES} workspace entries without completing; the workspace is too large or contains a cycle`,
-        });
+        throw preflightError(
+          `Credential preflight scanned more than ${MAX_SCAN_ENTRIES} workspace entries without completing; the workspace is too large or contains a cycle`,
+        );
       }
-      if (entry.isSymbolicLink()) continue;
       const full = path.join(directory, entry.name);
+      if (entry.isSymbolicLink()) {
+        const reason = classifyBasename(entry.name);
+        if (reason !== undefined) {
+          findings.push({ path: path.relative(workspace, full), reason });
+        }
+        continue;
+      }
       if (entry.isDirectory()) {
         if (!SKIPPED_DIRECTORIES.has(entry.name)) stack.push(full);
         continue;
       }
-      const reason = classify(entry.name);
+      const reason = classifyBasename(entry.name);
       if (reason !== undefined) {
         findings.push({ path: path.relative(workspace, full), reason });
       }
@@ -105,25 +153,336 @@ export function findCredentialFiles(workspace: string): CredentialFinding[] {
   return findings;
 }
 
-/**
- * Refuses a workspace containing credential files before the agent starts.
- * The error lists workspace-relative paths only, never file contents.
- */
-export function assertCleanWorkspace(workspace: string): void {
-  const findings = findCredentialFiles(workspace);
-  if (findings.length === 0) return;
-  const listed = findings
-    .slice(0, 20)
+/** Returns credential-shaped findings for a collection of paths, deduped by path. */
+export function findCredentialPaths(paths: readonly string[]): CredentialFinding[] {
+  const found = new Map<string, CredentialFinding>();
+  for (const filePath of paths) {
+    const reason = credentialReasonForPath(filePath);
+    if (reason !== undefined && !found.has(filePath)) {
+      found.set(filePath, { path: filePath, reason });
+    }
+  }
+  return [...found.values()].sort((left, right) => left.path.localeCompare(right.path));
+}
+
+function isInside(parent: string, child: string): boolean {
+  const relative = path.relative(parent, child);
+  return (
+    relative === "" ||
+    (!relative.startsWith(`..${path.sep}`) &&
+      relative !== ".." &&
+      !path.isAbsolute(relative))
+  );
+}
+
+function mapDiffHeaderPath(line: string): string | undefined {
+  const rest = line.slice(4).trim();
+  if (rest === "" || rest === "/dev/null") return undefined;
+  const tab = rest.indexOf("\t");
+  const raw = tab === -1 ? rest : rest.slice(0, tab);
+  const unquoted =
+    raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
+  if (unquoted.startsWith("a/") || unquoted.startsWith("b/")) {
+    return unquoted.slice(2);
+  }
+  return unquoted;
+}
+
+function diffGitPaths(line: string): string[] {
+  const rest = line.slice("diff --git ".length);
+  const marker = " b/";
+  const separator = rest.lastIndexOf(marker);
+  if (separator <= 2 || !rest.startsWith("a/")) return [];
+  return [rest.slice(2, separator), rest.slice(separator + marker.length)];
+}
+
+function scanCredentialDiff(
+  diff: string,
+  onHiddenPath?: (path: string, reason: string) => void,
+): string {
+  if (diff === "") return diff;
+  const kept: string[] = [];
+  let block: string[] = [];
+  let hidden = false;
+  let inHeaders = false;
+  const flush = (): void => {
+    if (block.length > 0 && !hidden) kept.push(...block);
+    block = [];
+    hidden = false;
+    inHeaders = false;
+  };
+  const note = (candidate: string | undefined): boolean => {
+    if (candidate === undefined) return false;
+    const reason = credentialReasonForPath(candidate);
+    if (reason === undefined) return false;
+    onHiddenPath?.(candidate, reason);
+    return true;
+  };
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      flush();
+      block.push(line);
+      inHeaders = true;
+      for (const candidate of diffGitPaths(line)) {
+        if (note(candidate)) hidden = true;
+      }
+      continue;
+    }
+    if (block.length === 0) {
+      kept.push(line);
+      continue;
+    }
+    block.push(line);
+    if (
+      line.startsWith("@@ ") ||
+      line.startsWith("Binary files ") ||
+      line.startsWith("GIT binary patch")
+    ) {
+      inHeaders = false;
+    } else if (inHeaders && (line.startsWith("+++ ") || line.startsWith("--- "))) {
+      if (note(mapDiffHeaderPath(line))) hidden = true;
+    }
+  }
+  flush();
+  return kept.join("\n");
+}
+
+/** Removes unified-diff blocks for credential-shaped file paths. */
+export function filterCredentialDiff(diff: string): string {
+  return scanCredentialDiff(diff);
+}
+
+/** Returns credential-shaped paths referenced by a unified diff. */
+export function findCredentialPathsInDiff(diff: string): CredentialFinding[] {
+  const found = new Map<string, CredentialFinding>();
+  scanCredentialDiff(diff, (filePath, reason) => {
+    if (!found.has(filePath)) found.set(filePath, { path: filePath, reason });
+  });
+  return [...found.values()].sort((left, right) => left.path.localeCompare(right.path));
+}
+
+/** Builds the warning listing hidden paths only, never their contents. */
+export function hiddenCredentialsWarning(
+  hidden: readonly CredentialFinding[],
+): string | undefined {
+  if (hidden.length === 0) return undefined;
+  const listed = hidden
+    .slice(0, MAX_LISTED_HIDDEN)
     .map((finding) => `  ${finding.path} (${finding.reason})`)
     .join("\n");
-  const remainder = findings.length > 20 ? `\n  …and ${findings.length - 20} more` : "";
-  throw new AssayError({
-    code: "CONFIG_INVALID",
-    message:
-      `Isolated mode refuses a workspace containing credential files; they would be ` +
-      `mounted read-only into the agent container. Move these files outside the ` +
-      `workspace or use runtime.mode "embedded" on a trusted host:\n${listed}${remainder}`,
-  });
+  const remainder =
+    hidden.length > MAX_LISTED_HIDDEN
+      ? `\n  …and ${hidden.length - MAX_LISTED_HIDDEN} more`
+      : "";
+  return (
+    `Warning: isolated mode hid ${hidden.length} credential-shaped ` +
+    `${hidden.length === 1 ? "file" : "files"} from the agent view; the host ` +
+    `checkout is unchanged and matching changed-file diff content is withheld:\n` +
+    `${listed}${remainder}`
+  );
+}
+
+/**
+ * Builds a filtered workspace view without credential-shaped files. Matching
+ * files, symlinks to them and hard links to them are omitted; placeholder
+ * environment files and ordinary files are copied. Any scan or masking failure
+ * removes the partial view and fails closed with `CONFIG_INVALID`.
+ */
+export function prepareIsolatedWorkspace(
+  workspace: string,
+  options: PrepareIsolatedWorkspaceOptions = {},
+): IsolatedWorkspaceView {
+  const root = path.resolve(workspace);
+  let rootReal: string;
+  try {
+    rootReal = realpathSync(root);
+  } catch (error) {
+    throw preflightError(`Isolated workspace could not be resolved: ${root}`, error);
+  }
+  const hiddenMap = new Map<string, string>();
+  const hiddenInodes = new Map<string, string>();
+  const hiddenRealPaths = new Set<string>();
+  for (const finding of findCredentialFiles(root)) {
+    hiddenMap.set(finding.path, finding.reason);
+    const hiddenPath = path.join(root, finding.path);
+    try {
+      const stats = lstatSync(hiddenPath, { bigint: true });
+      hiddenInodes.set(`${stats.dev}:${stats.ino}`, finding.path);
+      if (!stats.isSymbolicLink()) hiddenRealPaths.add(realpathSync(hiddenPath));
+    } catch (error) {
+      throw preflightError(
+        `Isolated workspace scan could not inspect credential-shaped path: ${finding.path}`,
+        error,
+      );
+    }
+  }
+
+  let shadow: string;
+  try {
+    const tempRoot = options.tempRoot ?? tmpdir();
+    shadow = mkdtempSync(path.join(tempRoot, "assay-isolated-"));
+  } catch (error) {
+    throw preflightError(
+      "Isolated workspace masking failed: could not create a filtered workspace view",
+      error,
+    );
+  }
+
+  let cleaned = false;
+  const cleanup = (): void => {
+    if (cleaned) return;
+    cleaned = true;
+    try {
+      rmSync(shadow, { recursive: true, force: true });
+    } catch {
+    }
+  };
+
+  let copiedEntries = 0;
+
+  const copySymlink = (
+    sourcePath: string,
+    targetPath: string,
+  ): string | undefined => {
+    const link = readlinkSync(sourcePath);
+    if (path.isAbsolute(link)) return undefined;
+    const resolved = path.resolve(path.dirname(sourcePath), link);
+    if (!isInside(root, resolved)) return undefined;
+    const relativeResolved = path.relative(root, resolved);
+    const directReason = hiddenMap.get(relativeResolved);
+    if (directReason !== undefined) {
+      return `symlink to ${relativeResolved} (${directReason})`;
+    }
+    let realResolved: string;
+    try {
+      realResolved = realpathSync(resolved);
+    } catch {
+      return undefined;
+    }
+    if (!isInside(rootReal, realResolved)) return undefined;
+    const realReason = hiddenMap.get(path.relative(rootReal, realResolved));
+    if (
+      hiddenRealPaths.has(realResolved) ||
+      hiddenRealPaths.has(resolved) ||
+      realReason !== undefined
+    ) {
+      return `symlink to ${relativeResolved} (${realReason ?? "credential-shaped file"})`;
+    }
+    const targetStats = statSync(realResolved, { bigint: true });
+    const hiddenOriginal = hiddenInodes.get(`${targetStats.dev}:${targetStats.ino}`);
+    if (hiddenOriginal !== undefined) {
+      return `symlink to ${hiddenOriginal}`;
+    }
+    symlinkSync(link, targetPath);
+    return undefined;
+  };
+
+  const copyDirectory = (relativeDir: string): void => {
+    const sourceDir = relativeDir === "" ? root : path.join(root, relativeDir);
+    let entries;
+    try {
+      entries = readdirSync(sourceDir, { withFileTypes: true }).sort((left, right) =>
+        left.name.localeCompare(right.name),
+      );
+    } catch (error) {
+      throw preflightError(
+        `Isolated workspace masking failed while reading a workspace directory`,
+        error,
+      );
+    }
+    for (const entry of entries) {
+      copiedEntries += 1;
+      if (copiedEntries > MAX_SCAN_ENTRIES) {
+        throw preflightError(
+          `Isolated workspace masking scanned more than ${MAX_SCAN_ENTRIES} workspace entries without completing`,
+        );
+      }
+      const relative = path.join(relativeDir, entry.name);
+      const sourcePath = path.join(sourceDir, entry.name);
+      const targetPath = path.join(shadow, relative);
+      if (entry.isSymbolicLink()) {
+        const reason = classifyBasename(entry.name);
+        if (reason !== undefined) {
+          hiddenMap.set(relative, reason);
+          continue;
+        }
+        const hiddenReason = copySymlink(sourcePath, targetPath);
+        if (hiddenReason !== undefined) hiddenMap.set(relative, hiddenReason);
+        continue;
+      }
+      if (entry.isDirectory()) {
+        if (SKIPPED_DIRECTORIES.has(entry.name)) continue;
+        mkdirSync(targetPath);
+        copyDirectory(relative);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const reason = classifyBasename(entry.name);
+      if (reason !== undefined) {
+        hiddenMap.set(relative, reason);
+        continue;
+      }
+      let stats;
+      try {
+        stats = lstatSync(sourcePath, { bigint: true });
+      } catch (error) {
+        throw preflightError(
+          `Isolated workspace masking failed while inspecting a workspace file`,
+          error,
+        );
+      }
+      const hiddenOriginal = hiddenInodes.get(`${stats.dev}:${stats.ino}`);
+      if (hiddenOriginal !== undefined) {
+        hiddenMap.set(relative, `hard link to ${hiddenOriginal}`);
+        continue;
+      }
+      try {
+        copyFileSync(sourcePath, targetPath, constants.COPYFILE_FICLONE);
+        chmodSync(targetPath, Number(stats.mode & 0o777n));
+      } catch (error) {
+        throw preflightError(
+          `Isolated workspace masking failed while copying a workspace file`,
+          error,
+        );
+      }
+    }
+  };
+
+  try {
+    copyDirectory("");
+    for (const relative of hiddenMap.keys()) {
+      let present = false;
+      try {
+        lstatSync(path.join(shadow, relative));
+        present = true;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT" && code !== "ENOTDIR") {
+          throw preflightError(
+            `Isolated workspace masking could not verify credential-shaped path: ${relative}`,
+            error,
+          );
+        }
+      }
+      if (present) {
+        throw preflightError(
+          `Isolated workspace masking failed: credential-shaped path could not be hidden: ${relative}`,
+        );
+      }
+    }
+  } catch (error) {
+    cleanup();
+    if (error instanceof AssayError) throw error;
+    throw preflightError(
+      "Isolated workspace masking failed; refusing to start the agent",
+      error,
+    );
+  }
+
+  const hidden = [...hiddenMap.entries()]
+    .map(([relative, reason]) => ({ path: relative, reason }))
+    .sort((left, right) => left.path.localeCompare(right.path));
+  return { workspace: shadow, hidden, cleanup };
 }
 
 /**

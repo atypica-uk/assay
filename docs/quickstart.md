@@ -7,10 +7,11 @@ against a repository:
 > **Current runtime limitation:** the Foundry engine runs in **embedded mode**
 > by default. Embedded mode uses the caller's workspace and process environment
 > and is not an OS or credential sandbox. Isolated mode (`runtime.mode:
-> "isolated"`) is available on Linux with Docker/Podman with explicit per-stage
-> guard policies and optional brokered tools. Do not run the embedded engine
-> with untrusted repository content in an environment that holds unrelated
-> secrets. See
+> "isolated"`) is available on Linux with Docker/Podman with a filtered
+> read-only workspace view that hides credential-shaped files, explicit
+> per-stage guard policies and optional brokered tools. Do not run the embedded
+> engine with untrusted repository content in an environment that holds
+> unrelated secrets. See
 > [Security model and limitations](security.md).
 
 ## Prerequisites
@@ -82,7 +83,8 @@ node dist/cli.js review --config ~/shared/assay.json --workspace . \
 ```
 
 The overridden path must exist and be a directory, and isolated-mode workspace
-safety checks (`runtime.vertex.keyFilename`, credential preflight) apply to it.
+safety checks (`runtime.vertex.keyFilename`, credential masking and filtering)
+apply to it.
 For an `--github` Foundry run, it must also be a clean git checkout at the PR
 head; see below.
 
