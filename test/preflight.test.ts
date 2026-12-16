@@ -483,6 +483,18 @@ describe("isolated workspace masking", () => {
     expect(findCredentialPathsInDiff(quotedDiffOnly).map((entry) => entry.path)).toEqual([
       ".env.é",
     ]);
+
+    const quotedAstral = [
+      'diff --git "a/.env.😀" "b/.env.😀"',
+      "--- /dev/null",
+      '+++ "b/.env.😀"',
+      "@@ -0,0 +1 @@",
+      "+SECRET=astral",
+    ].join("\n");
+    expect(filterCredentialDiff(quotedAstral)).toBe("");
+    expect(findCredentialPathsInDiff(quotedAstral).map((entry) => entry.path)).toEqual([
+      ".env.😀",
+    ]);
   });
 });
 
