@@ -1,0 +1,79 @@
+diff --git a/src/fetch.ts b/src/fetch.ts
+index 1111111..2222222 100644
+--- a/src/fetch.ts
++++ b/src/fetch.ts
+@@ -18,10 +18,24 @@ export interface FetchOptions {
+ }
+ 
+ export async function fetchWithRetry(url: string, options: FetchOptions) {
+-  const response = await fetch(url, options);
+-  return response;
++  const deadline = Date.now() + (options.timeoutMs ?? 5_000);
++  const retries = options.retries ?? 2;
++  let lastError: unknown;
++  for (let attempt = 0; attempt < retries; attempt += 1) {
++    try {
++      return await fetch(url, {
++        ...options,
++        signal: options.signal,
++      });
++    } catch (error) {
++      lastError = error;
++      if (options.signal?.aborted) throw error;
++      await new Promise((resolve) => setTimeout(resolve, 50 * 2 ** attempt));
++    }
++  }
++  throw lastError ?? new Error("retry budget exhausted");
+ }
+diff --git a/src/fetch.test.ts b/src/fetch.test.ts
+new file mode 100644
+index 0000000..3333333
+--- /dev/null
++++ b/src/fetch.test.ts
+@@ -0,0 +1,31 @@
++import { describe, expect, it, vi } from "vitest";
++import { fetchWithRetry } from "./fetch";
++
++describe("fetchWithRetry", () => {
++  it("retries a transient failure", async () => {
++    const fetchMock = vi
++      .fn()
++      .mockRejectedValueOnce(new Error("network"))
++      .mockResolvedValueOnce({ ok: true });
++    vi.stubGlobal("fetch", fetchMock);
++
++    await expect(fetchWithRetry("https://example.test", {})).resolves.toEqual({
++      ok: true,
++    });
++    expect(fetchMock).toHaveBeenCalledTimes(2);
++  });
++
++  it("stops when the caller aborts", async () => {
++    const controller = new AbortController();
++    const fetchMock = vi.fn(async () => {
++      controller.abort();
++      throw new Error("aborted");
++    });
++    vi.stubGlobal("fetch", fetchMock);
++
++    await expect(
++      fetchWithRetry("https://example.test", { signal: controller.signal }),
++    ).rejects.toThrow("aborted");
++    expect(fetchMock).toHaveBeenCalledTimes(1);
++  });
++});
+diff --git a/docs/fetch.md b/docs/http.md
+similarity index 90%
+rename from docs/fetch.md
+rename to docs/http.md
+index 4444444..5555555 100644
+--- a/docs/fetch.md
++++ b/docs/http.md
+@@ -1,6 +1,6 @@
+-# Fetch helper
++# HTTP helper
+ 
+-`fetch` wraps the platform client with no retries.
++`fetch` wraps the platform client with a bounded retry loop.
+ 
+ See the source for the retry options.

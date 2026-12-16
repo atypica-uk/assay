@@ -8,6 +8,7 @@ import {
 } from "../contracts/review.js";
 import type { ReviewContext } from "../context/context.js";
 import { AssayError } from "../errors.js";
+import { parseDiffChangedLines, suggestionAnchorValid } from "../review/diff.js";
 import { boundOverview, isRepetitiveDetail } from "../review/text.js";
 import { GitHubApiError, GitHubClient, type GitHubResponse } from "./client.js";
 
@@ -289,7 +290,30 @@ function reviewBody(
   return `${truncateText(body, MAX_BODY_CHARS - marker.length - 2)}\n\n${marker}`;
 }
 
-function inlineCommentBody(finding: Finding): string {
+function longestBacktickRun(text: string): number {
+  let longest = 0;
+  let current = 0;
+  for (const character of text) {
+    if (character === "`") {
+      current += 1;
+      if (current > longest) longest = current;
+    } else {
+      current = 0;
+    }
+  }
+  return longest;
+}
+
+function suggestionFence(replacement: string, committable: boolean): string {
+  const fence = "`".repeat(Math.max(3, longestBacktickRun(replacement) + 1));
+  const opening = `${fence}${committable ? "suggestion" : ""}`;
+  return replacement === "" ? `${opening}\n${fence}` : `${opening}\n${replacement}\n${fence}`;
+}
+
+function buildInlineCommentBody(
+  finding: Finding,
+  allowCommittable: boolean,
+): { body: string; committable: boolean } {
   const marker = `${FINDING_MARKER_PREFIX}${finding.id} -->`;
   const sections: string[] = [
     `**${finding.severity}** · ${sanitizeUntrusted(finding.title)}`,
@@ -310,23 +334,42 @@ function inlineCommentBody(finding: Finding): string {
       );
     }
   }
-  if (finding.suggestion) {
-    sections.push(
-      "",
-      "**Suggested change**",
-      "",
-      "```",
-      sanitizeUntrusted(finding.suggestion.replacement),
-      "```",
-    );
+  const base = sections.join("\n");
+  const suggestion = finding.suggestion ?? null;
+  if (suggestion === null) {
+    const available = MAX_COMMENT_CHARS - marker.length - 2;
+    const body =
+      base.length <= available
+        ? base
+        : `${base.slice(0, Math.max(0, available - 12)).trimEnd()}\n[truncated]`;
+    return { body: `${body}\n\n${marker}`, committable: false };
   }
-  const body = sections.join("\n");
-  return `${truncateText(body, MAX_COMMENT_CHARS - marker.length - 2)}\n\n${marker}`;
+  const verbatim = sanitizeUntrusted(suggestion.replacement) === suggestion.replacement;
+  const committable = allowCommittable && verbatim;
+  const replacement = committable
+    ? suggestion.replacement
+    : sanitizeUntrusted(suggestion.replacement);
+  const suggestionSection = [
+    "**Suggested change**",
+    "",
+    suggestionFence(replacement, committable),
+  ].join("\n");
+  const full = `${base}\n\n${suggestionSection}`;
+  const available = MAX_COMMENT_CHARS - marker.length - 2;
+  if (full.length <= available) {
+    return { body: `${full}\n\n${marker}`, committable };
+  }
+  if (base.length <= available) {
+    return { body: `${base}\n\n${marker}`, committable: false };
+  }
+  const truncated = `${base.slice(0, Math.max(0, available - 12)).trimEnd()}\n[truncated]`;
+  return { body: `${truncated}\n\n${marker}`, committable: false };
 }
 
 function inlineComments(
   payload: ReviewPayload,
   enabled: boolean,
+  context: Pick<ReviewContext, "diff"> | undefined,
 ): InlineComment[] {
   if (!enabled) return [];
   const skipped = new Set(
@@ -337,22 +380,37 @@ function inlineComments(
   const verifications = new Map(
     payload.verifications.map((entry) => [entry.findingId, entry]),
   );
+  const parsedDiff =
+    context === undefined ? undefined : parseDiffChangedLines(context.diff);
   const comments: InlineComment[] = [];
   for (const finding of payload.findings) {
     if (finding.anchor === null || skipped.has(finding.id)) continue;
     const verification = verifications.get(finding.id);
     if (verification?.status !== "confirmed") continue;
-    const startLine = finding.anchor.startLine;
-    const endLine = finding.anchor.endLine ?? startLine;
+    const suggestion = finding.suggestion ?? null;
+    const canUseSuggestionRange =
+      suggestion !== null &&
+      parsedDiff !== undefined &&
+      finding.anchor.side === "RIGHT" &&
+      suggestion.path === finding.anchor.path &&
+      suggestionAnchorValid(parsedDiff, suggestion);
+    const built = buildInlineCommentBody(finding, canUseSuggestionRange);
+    const startLine =
+      built.committable && suggestion !== null
+        ? suggestion.startLine
+        : finding.anchor.startLine;
+    const endLine =
+      built.committable && suggestion !== null
+        ? suggestion.endLine ?? suggestion.startLine
+        : finding.anchor.endLine ?? finding.anchor.startLine;
+    const side = built.committable ? "RIGHT" : finding.anchor.side;
     const multiline = endLine > startLine;
     comments.push({
       path: finding.anchor.path,
       line: endLine,
-      side: finding.anchor.side,
-      ...(multiline
-        ? { startLine, startSide: finding.anchor.side }
-        : {}),
-      body: inlineCommentBody(finding),
+      side,
+      ...(multiline ? { startLine, startSide: side } : {}),
+      body: built.body,
       findingId: finding.id,
     });
   }
@@ -363,6 +421,7 @@ function inlineComments(
 export function planSubmission(
   payload: ReviewPayload,
   config: AssayConfig,
+  context?: Pick<ReviewContext, "diff">,
 ): SubmissionPlan {
   const key = reviewKey(payload);
   const marker = `${REVIEW_MARKER_PREFIX}${key} -->`;
@@ -376,7 +435,7 @@ export function planSubmission(
       threadIndex: outcome.threadIndex,
       body: `${outcome.reply}\n\n<!-- assay-reply:${key}:${outcome.threadIndex} -->`,
     }));
-  const comments = inlineComments(payload, config.submit.inlineComments);
+  const comments = inlineComments(payload, config.submit.inlineComments, context);
   const body = reviewBody(
     payload,
     marker,
@@ -803,7 +862,7 @@ export async function submitReview(
   const { payload, config, repository, number } = options;
   const env = options.env ?? process.env;
   const token = requiredToken(config, env);
-  const plan = planSubmission(payload, config);
+  const plan = planSubmission(payload, config, options.context);
   const client = new GitHubClient({
     baseUrl: config.github.apiUrl,
     token,

@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -124,7 +124,12 @@ describe("golden review plan fixtures", () => {
       const payload = parseReviewPayload(
         JSON.parse(readFileSync(path.join(directory, "payload.json"), "utf8")),
       );
-      const plan = planSubmission(payload, settings);
+      const diffPath = path.join(directory, "diff.patch");
+      const plan = planSubmission(
+        payload,
+        settings,
+        existsSync(diffPath) ? { diff: readFileSync(diffPath, "utf8") } : undefined,
+      );
       const expectedPath = path.join(directory, "expected", "plan.json");
       if (update) {
         writeFileSync(expectedPath, `${JSON.stringify(plan, null, 2)}\n`, "utf8");

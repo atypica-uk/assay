@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { assayConfigSchema } from "../src/config/config.js";
 import { REVIEW_PAYLOAD_EXAMPLE } from "../src/contracts/examples.js";
@@ -6,6 +8,10 @@ import { AssayError } from "../src/errors.js";
 import { planSubmission, submitReview } from "../src/github/submit.js";
 
 const token = "ghp_write_token";
+const fixtureDiff = readFileSync(
+  fileURLToPath(new URL("../fixtures/pr-basic/diff.patch", import.meta.url)),
+  "utf8",
+);
 
 function config(overrides: {
   submit?: Record<string, unknown>;
@@ -499,6 +505,141 @@ describe("submission plan", () => {
     expect(compactPlan.body).toContain("prefetch degraded: issues");
   });
 
+  it("posts accepted suggestions as committable suggestion blocks on the suggestion range", () => {
+    const source = payload();
+    const suggestion = source.findings[0]!.suggestion!;
+    const plan = planSubmission(source, config(), { diff: fixtureDiff });
+    expect(plan.comments[0]).toMatchObject({
+      path: "src/fetch.ts",
+      line: 27,
+      startLine: 24,
+      startSide: "RIGHT",
+      side: "RIGHT",
+    });
+    expect(plan.comments[0]!.body).toContain(
+      `\`\`\`suggestion\n${suggestion.replacement}\n\`\`\``,
+    );
+
+    const differing = payload();
+    const finding = differing.findings[0]!;
+    finding.suggestion = { ...finding.suggestion!, startLine: 25, endLine: 26 };
+    const differingPlan = planSubmission(differing, config(), { diff: fixtureDiff });
+    expect(differingPlan.comments[0]).toMatchObject({
+      line: 26,
+      startLine: 25,
+      startSide: "RIGHT",
+      side: "RIGHT",
+    });
+    expect(differingPlan.comments[0]!.body).toContain("```suggestion");
+
+    const singleLine = payload();
+    const singleFinding = singleLine.findings[0]!;
+    singleFinding.suggestion = { ...singleFinding.suggestion!, startLine: 24, endLine: 24 };
+    const singlePlan = planSubmission(singleLine, config(), { diff: fixtureDiff });
+    expect(singlePlan.comments[0]).toMatchObject({ line: 24, side: "RIGHT" });
+    expect(singlePlan.comments[0]!.startLine).toBeUndefined();
+    expect(singlePlan.comments[0]!.body).toContain("```suggestion");
+  });
+
+  it("uses a fence longer than backtick runs and preserves indentation and deletion blocks", () => {
+    const backticks = payload();
+    const replacement = "```\n  const marker = `tick`;\n  return marker;\n```";
+    backticks.findings[0]!.suggestion = {
+      ...backticks.findings[0]!.suggestion!,
+      replacement,
+    };
+    const backtickPlan = planSubmission(backticks, config(), { diff: fixtureDiff });
+    expect(backtickPlan.comments[0]!.body).toContain(
+      `\`\`\`\`suggestion\n${replacement}\n\`\`\`\``,
+    );
+
+    const indented = payload();
+    const indentedReplacement = "    if (retry) {\n      return wait();\n    }";
+    indented.findings[0]!.suggestion = {
+      ...indented.findings[0]!.suggestion!,
+      replacement: indentedReplacement,
+    };
+    const indentedPlan = planSubmission(indented, config(), { diff: fixtureDiff });
+    expect(indentedPlan.comments[0]!.body).toContain(
+      `\`\`\`suggestion\n${indentedReplacement}\n\`\`\``,
+    );
+
+    const deletion = payload();
+    deletion.findings[0]!.suggestion = {
+      ...deletion.findings[0]!.suggestion!,
+      startLine: 24,
+      endLine: 25,
+      replacement: "",
+    };
+    const deletionPlan = planSubmission(deletion, config(), { diff: fixtureDiff });
+    expect(deletionPlan.comments[0]).toMatchObject({
+      line: 25,
+      startLine: 24,
+      startSide: "RIGHT",
+      side: "RIGHT",
+    });
+    expect(deletionPlan.comments[0]!.body).toContain("```suggestion\n```");
+  });
+
+  it("falls back to a non-committable block when a suggestion cannot be posted verbatim", () => {
+    const invalidRange = payload();
+    invalidRange.findings[0]!.suggestion = {
+      ...invalidRange.findings[0]!.suggestion!,
+      startLine: 900,
+      endLine: 901,
+    };
+    const invalidPlan = planSubmission(invalidRange, config(), { diff: fixtureDiff });
+    expect(invalidPlan.comments[0]).toMatchObject({
+      line: 27,
+      startLine: 24,
+      side: "RIGHT",
+    });
+    expect(invalidPlan.comments[0]!.body).not.toContain("```suggestion");
+    expect(invalidPlan.comments[0]!.body).toContain("**Suggested change**");
+    expect(invalidPlan.comments[0]!.body).toContain(
+      invalidRange.findings[0]!.suggestion!.replacement,
+    );
+
+    const markerText = "  const spoof = '<!-- assay-finding:fake -->';";
+    const marker = payload();
+    marker.findings[0]!.suggestion = {
+      ...marker.findings[0]!.suggestion!,
+      startLine: 25,
+      endLine: 26,
+      replacement: markerText,
+    };
+    const markerPlan = planSubmission(marker, config(), { diff: fixtureDiff });
+    expect(markerPlan.comments[0]).toMatchObject({ line: 27, startLine: 24 });
+    expect(markerPlan.comments[0]!.body).not.toContain("```suggestion");
+    expect(markerPlan.comments[0]!.body).not.toContain("<!-- assay-finding:fake -->");
+    expect(markerPlan.comments[0]!.body).toContain("&lt;!-- assay-finding:fake -->");
+
+    const noContext = planSubmission(payload(), config());
+    expect(noContext.comments[0]!.body).not.toContain("```suggestion");
+    expect(noContext.comments[0]!.body).toContain("**Suggested change**");
+  });
+
+  it("never leaves a partial suggestion block in a truncated comment", () => {
+    const source = payload();
+    const finding = source.findings[0]!;
+    finding.body = "x".repeat(20_000);
+    finding.evidence = Array.from({ length: 16 }, (_, index) => ({
+      kind: "code" as const,
+      detail: `evidence-${index}-${"y".repeat(4_000)}`,
+      path: "src/fetch.ts",
+      line: 24,
+    }));
+    const plan = planSubmission(source, config(), { diff: fixtureDiff });
+    const comment = plan.comments[0]!;
+    expect(comment.body).toContain("[truncated]");
+    expect(comment.body).toContain("<!-- assay-finding:");
+    expect(comment.body).not.toContain("```suggestion");
+    expect(comment.body).not.toContain("**Suggested change**");
+    expect(comment.body).not.toContain("```");
+    expect(comment.line).toBe(27);
+    expect(comment.body.length).toBeLessThanOrEqual(60_000);
+  });
+
   it("omits inline comments when disabled and only posts confirmed anchored findings", () => {
     const settings = config({ submit: { inlineComments: false } });
     expect(planSubmission(payload(), settings).comments).toEqual([]);
@@ -598,6 +739,34 @@ describe("submitReview", () => {
     expect(replay.created).toBe(false);
     expect(replay.reviewId).toBe(result.reviewId);
     expect(api.state.posts).toHaveLength(1);
+  });
+
+  it("submits committable suggestions on the suggestion range", async () => {
+    const api = makeApi();
+    const source = payload();
+    source.findings[0]!.suggestion = {
+      ...source.findings[0]!.suggestion!,
+      startLine: 25,
+      endLine: 26,
+    };
+    await submitReview({
+      payload: source,
+      config: config({ submit: { labels: [], reviewers: [], teams: [], resolveThreads: false } }),
+      repository: "o/r",
+      number: 7,
+      context: { diff: fixtureDiff } as never,
+      env: { GH_TOKEN: token },
+      fetch: api.fetch,
+    });
+    const posted = api.state.posts[0]!.comments[0] as Record<string, unknown>;
+    expect(posted).toMatchObject({
+      path: "src/fetch.ts",
+      line: 26,
+      side: "RIGHT",
+      start_line: 25,
+      start_side: "RIGHT",
+    });
+    expect(String(posted.body)).toContain("```suggestion");
   });
 
   it("skips duplicate inline comments and posts resolved thread replies idempotently", async () => {
