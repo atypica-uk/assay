@@ -161,10 +161,17 @@ configured per stage in isolated mode (`brokeredTools`). Other Vertex families
 effort logging and token-accounting differences are tracked in Foundry #216 and
 #217.
 
-The embedded runtime shares the host environment, so ADC files and host
-OpenCode plugins are readable by the agent; the isolated mode credential
-boundary ships with isolated mode, and optional brokered tools use the
-host-side plugin broker. See [Troubleshooting](troubleshooting.md#model-errors)
+In GitHub Actions, `google-github-actions/auth` writes its credential file
+(usually `gha-creds-*.json`) into the workspace and exports standard Google
+credential environment variables; run it after checkout and before Assay.
+Isolated mode hides those files and any workspace file referenced by
+`GOOGLE_APPLICATION_CREDENTIALS`, `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE` or
+`GOOGLE_GHA_CREDS_PATH` from the agent while keeping them on the host for
+Vertex token minting. See [Action](action.md#google-authentication-with-google-github-actionsauth)
+for the workflow order and permissions. The embedded runtime shares the host
+environment, so ADC files and host OpenCode plugins are readable by the agent;
+the isolated mode credential boundary ships with isolated mode, and optional
+brokered tools use the host-side plugin broker. See [Troubleshooting](troubleshooting.md#model-errors)
 for `REVIEW_FAILED` diagnostics and [Security](security.md) for the credential
 boundary.
 

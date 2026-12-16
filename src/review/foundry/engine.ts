@@ -188,15 +188,17 @@ export function createFoundryReviewEngine(
         let hiddenFiles: CredentialFinding[] = [];
         if (effective.runtime.mode === "isolated") {
           assertIsolatedHost();
-          isolated = prepareIsolatedWorkspace(engineOptions.workspace);
+          isolated = prepareIsolatedWorkspace(engineOptions.workspace, { env });
           agentWorkspace = isolated.workspace;
+          const knownHidden = isolated.hidden.map((finding) => finding.path);
           const changedHidden = findCredentialPaths(
             context.files.flatMap((file) => [
               file.path,
               ...(file.previousPath === undefined ? [] : [file.previousPath]),
             ]),
+            knownHidden,
           );
-          const diffHidden = findCredentialPathsInDiff(context.diff);
+          const diffHidden = findCredentialPathsInDiff(context.diff, knownHidden);
           const merged = new Map<string, CredentialFinding>();
           for (const finding of [...isolated.hidden, ...changedHidden, ...diffHidden]) {
             if (!merged.has(finding.path)) merged.set(finding.path, finding);
@@ -206,7 +208,7 @@ export function createFoundryReviewEngine(
           );
           const warning = hiddenCredentialsWarning(hiddenFiles);
           if (warning !== undefined) engineOptions.onWarning?.(warning);
-          agentContext = { ...context, diff: filterCredentialDiff(context.diff) };
+          agentContext = { ...context, diff: filterCredentialDiff(context.diff, knownHidden) };
         }
         if (options.skipProviderChecks !== true) {
           if (effective.provider?.baseUrl !== undefined) {

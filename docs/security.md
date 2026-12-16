@@ -35,10 +35,14 @@ workspace.
 Isolated mode hides credential-shaped files instead of refusing the run. Before
 any model call it builds a filtered workspace view without files matching the
 name rules (`.env`, `.env.development`, `.env.local`, `.git-credentials`,
-`.netrc`, Google application-default/OAuth/service-account credential JSON and
-similar high-confidence names), plus symlinks and hard links to them. The host
-checkout is left unchanged, so a clean checkout can contain committed files
-such as `.env.development` and still be reviewed. Conventional placeholders
+`.netrc`, Google application-default/OAuth/service-account credential JSON,
+`gha-creds-*.json` from `google-github-actions/auth` and similar high-confidence
+names), plus any workspace file referenced by `GOOGLE_APPLICATION_CREDENTIALS`,
+`CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE` or `GOOGLE_GHA_CREDS_PATH`, and
+symlinks and hard links to them. The host checkout is left unchanged, so a
+clean checkout can contain committed files such as `.env.development` and still
+be reviewed, and host-side Vertex authentication can keep using a Google
+credential file in the checkout. Conventional placeholders
 such as `.env.example`, `.env.sample`, `.env.template`, `.env.dist` and
 `.env.defaults` remain visible. Dependency and cache directories skipped by the
 scan are omitted from the filtered view. Every isolated agent stage (finder,
@@ -150,8 +154,10 @@ only with labels, `issues: write` for submission.
 - Restrict organization/team membership access with least privilege; a missing
   permission fails closed with `PERMISSION_DENIED`.
 - Never commit `.env` files or credential files into the workspace Assay reads.
-  Isolated mode hides name-matched files in its filtered view, but embedded
-  mode does not, and name-based hiding can miss renamed files or inline secrets.
+  Isolated mode hides name-matched and Google env-referenced files in its
+  filtered view, but embedded mode does not, and hiding can still miss
+  ordinary-named files not referenced by a credential environment variable or
+  inline secrets.
 - Treat `assay.json` as trusted repository configuration: it controls access
   policy, GitHub origin/token environment names, provider environment names
   and brokered tool scopes. A pull request that can change it can change review
@@ -171,11 +177,13 @@ only with labels, `issues: write` for submission.
   withholds matching changed-file diff blocks, keeps the host checkout
   unchanged, and fails closed on scan or masking errors; it also adds the
   host-side Vertex token boundary, explicit per-stage guard policies and
-  optional audited brokered tools. Credential hiding is name-based, so it does
-  not detect secrets in ordinary-named files or metadata; a hidden-named
-  symlink is omitted, but an ordinary-named target it pointed to remains
-  visible unless separately matched. Caller-supplied Foundry plugins execute
-  trusted host code; review and pin them like any host dependency.
+  optional audited brokered tools. Credential hiding is name- and
+  env-reference-based, so it does not detect secrets in arbitrary
+  ordinary-named files or metadata; a hidden-named symlink is omitted, but an
+  ordinary-named target it pointed to remains visible unless separately
+  matched or referenced by a credential environment variable. Caller-supplied
+  Foundry plugins execute trusted host code; review and pin them like any host
+  dependency.
 - A single in-flight model turn can overshoot a budget before the next event.
 - Model-provider availability, pricing and rate limits are outside Assay's
   control; usage/cost can be zero when a provider does not report it.

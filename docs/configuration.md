@@ -79,10 +79,13 @@ See [Provider setup](providers.md) for credentials and current provider limits.
 | `runtime.vertex.keyFilename` | no | application default credentials | Optional service-account key file. Must be an absolute host path outside the configured workspace; application default credentials are preferred. |
 
 In isolated mode, credential-shaped files matching the name rules (`.env`,
-`.env.development`, `.git-credentials`, `.netrc`, Google credential JSON and
-similar high-confidence names) are omitted from the filtered workspace view
-along with symlinks and hard links to them; placeholder files such as
-`.env.example` remain. The host checkout is left unchanged, every agent stage
+`.env.development`, `.git-credentials`, `.netrc`, Google credential JSON,
+`gha-creds-*.json` and similar high-confidence names) are omitted from the
+filtered workspace view along with symlinks and hard links to them; workspace
+files pointed to by `GOOGLE_APPLICATION_CREDENTIALS`,
+`CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE` or `GOOGLE_GHA_CREDS_PATH` are also
+omitted regardless of filename, while placeholder files such as `.env.example`
+remain. The host checkout is left unchanged, every agent stage
 reads the filtered view, matching changed-file diff blocks are withheld, and a
 warning lists hidden paths (never contents). Scan or masking failures fail
 closed with `CONFIG_INVALID` before any model call. Dependency and cache
