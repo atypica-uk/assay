@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { limitsSchema } from "../src/config/config.js";
 import { loadContext } from "../src/context/context.js";
 import { AssayError } from "../src/errors.js";
+import { readGitHubEvent } from "../src/github/event.js";
 
 const fixture = fileURLToPath(new URL("../fixtures/pr-basic", import.meta.url));
 const limits = limitsSchema.parse({});
@@ -119,6 +120,30 @@ describe("context", () => {
     });
     expect(context.files).toEqual([]);
     expect(context.diff).toBe("");
+  });
+
+  it("preserves top-level label data and accepts a null label", () => {
+    const dir = temp();
+    const event = path.join(dir, "event.json");
+    const base = {
+      action: "labeled",
+      repository: { full_name: "o/r" },
+      pull_request: {
+        number: 7,
+        title: "Fix",
+        user: { login: "alice" },
+        base: { sha: "a".repeat(40), ref: "main" },
+        head: { sha: "b".repeat(40), ref: "fix" },
+      },
+    };
+    write(event, JSON.stringify({ ...base, label: { name: "review:assay" } }));
+    expect(readGitHubEvent({ event })?.label).toEqual({ name: "review:assay" });
+
+    write(event, JSON.stringify({ ...base, label: null }));
+    expect(readGitHubEvent({ event })?.label).toBeNull();
+
+    write(event, JSON.stringify({ ...base, label: { name: "" } }));
+    expectCode(() => readGitHubEvent({ event }), "CONTEXT_INVALID");
   });
 
   it("uses GITHUB_EVENT_PATH when no source is given", () => {

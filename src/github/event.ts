@@ -13,6 +13,12 @@ const eventSchema = z.looseObject({
       fork: z.boolean().optional(),
     })
     .optional(),
+  label: z
+    .looseObject({
+      name: z.string().min(1).max(100),
+    })
+    .nullable()
+    .optional(),
   pull_request: z
     .looseObject({
       number: z.number().int().positive(),

@@ -305,6 +305,16 @@ const accessSchema = z.strictObject({
   privateRepositories: z.boolean().default(true),
   forkPullRequests: z.boolean().default(false),
   dependabot: z.boolean().default(false),
+  triggerLabels: z
+    .array(
+      z
+        .string()
+        .min(1)
+        .max(100)
+        .refine((value) => value.trim().length > 0, "must not be blank"),
+    )
+    .max(50)
+    .default([]),
   allowedAssociations: z.array(associationSchema).max(10).default([
     "OWNER",
     "MEMBER",

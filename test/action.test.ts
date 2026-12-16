@@ -160,6 +160,43 @@ describe("action metadata", () => {
     });
   });
 
+  it("ships a label-triggered example workflow keyed by label and PR", () => {
+    const workflow = parse(
+      readFileSync(path.join(repoRoot, "examples/workflows/assay-review-label.yml"), "utf8"),
+    ) as {
+      on: { pull_request: { types: string[] } };
+      permissions: Record<string, string>;
+      concurrency: { group: string; "cancel-in-progress": boolean };
+      jobs: {
+        review: {
+          if: string;
+          env: Record<string, string>;
+          steps: Array<{ uses?: string; with?: Record<string, unknown> }>;
+        };
+      };
+    };
+    expect(workflow.on.pull_request.types).toEqual(["labeled"]);
+    expect(workflow.permissions).toEqual({
+      contents: "read",
+      "pull-requests": "read",
+      issues: "read",
+    });
+    expect(workflow.concurrency.group).toContain("github.event.label.name");
+    expect(workflow.concurrency.group).toContain("github.event.pull_request.number");
+    expect(workflow.concurrency["cancel-in-progress"]).toBe(true);
+    expect(workflow.jobs.review.if).toContain("github.event.label.name");
+    expect(workflow.jobs.review.if).toContain("review:assay");
+    const steps = workflow.jobs.review.steps;
+    const checkout = steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+    expect(checkout?.with?.["persist-credentials"]).toBe(false);
+    expect(checkout?.with?.ref).toContain("github.event.pull_request.head.sha");
+    expect(steps.some((step) => step.uses?.startsWith("atypica-uk/assay@"))).toBe(true);
+    expect(workflow.jobs.review.env).toEqual({
+      ANTHROPIC_API_KEY: "${{ secrets.ANTHROPIC_API_KEY }}",
+      GITHUB_TOKEN: "${{ github.token }}",
+    });
+  });
+
   it("pins the Node floor it runs on", () => {
     const version = readFileSync(path.join(repoRoot, ".node-version"), "utf8").trim();
     expect(version).toMatch(/^26\.\d+/);

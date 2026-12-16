@@ -332,6 +332,7 @@ check.
 | `access.privateRepositories` | no | `true` | Boolean. Allow reviews in private repositories. |
 | `access.forkPullRequests` | no | `false` | Boolean. Allow pull requests from forks. |
 | `access.dependabot` | no | `false` | Boolean. Allow Dependabot pull requests through the normal identity rules; without an allowlist, `true` matches Dependabot directly. With a strict allowlist, include `dependabot[bot]` in `access.authors` to allow it. |
+| `access.triggerLabels` | no | `[]` | Up to 50 label names, each 1–100 non-blank chars; matched case-insensitively against the label just added. A `pull_request` `labeled` event is accepted only when this list is non-empty and contains that label; all visibility, fork, Dependabot and identity rules still apply to the PR author. Default empty rejects `labeled` events. |
 | `access.allowedAssociations` | no | `["OWNER", "MEMBER", "COLLABORATOR"]` | Up to 10 values from `OWNER`, `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, `NONE`, `MANNEQUIN`. Used only when no allowlist is configured. |
 | `access.authors` | no | `[]` | Up to 200 logins, each 1–100 chars; matched case-insensitively. Any non-empty list switches to strict allowlist mode. |
 | `access.organizations` | no | `[]` | Up to 50 organization logins, each matching `^[A-Za-z0-9-]+$`; requires organization membership read permission. |
@@ -374,7 +375,7 @@ Every leaf field accepted by the strict schema, in `path` notation for search
 and review tooling (`<level>` is `quick`, `standard` or `deep`; `<stage>` is
 `find`, `verify` or `summarize`; `<provider>` is a provider id):
 
-- **access:** `access.allowedAssociations[]`, `access.authors[]`, `access.dependabot`, `access.forkPullRequests`, `access.organizations[]`, `access.privateRepositories`, `access.publicRepositories`, `access.teams[]`
+- **access:** `access.allowedAssociations[]`, `access.authors[]`, `access.dependabot`, `access.forkPullRequests`, `access.organizations[]`, `access.privateRepositories`, `access.publicRepositories`, `access.teams[]`, `access.triggerLabels[]`
 - **brokeredTools:** `brokeredTools.github.stages.find.repositories[]`, `brokeredTools.github.stages.suggest.repositories[]`, `brokeredTools.github.stages.verify.repositories[]`, `brokeredTools.httpGet.stages.find.hosts[]`, `brokeredTools.httpGet.stages.suggest.hosts[]`, `brokeredTools.httpGet.stages.verify.hosts[]`
 - **github:** `github.apiUrl`, `github.graphqlUrl`, `github.prefetch.linkedIssues`, `github.prefetch.priorThreads`, `github.prefetch.template`, `github.tokenEnv`
 - **limits:** `limits.maxCostUsd`, `limits.maxDiffBytes`, `limits.maxFiles`, `limits.maxTokens`, `limits.maxTurns`, `limits.timeoutMs`

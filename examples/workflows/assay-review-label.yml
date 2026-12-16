@@ -1,0 +1,35 @@
+name: Assay label review
+
+on:
+  pull_request:
+    types: [labeled]
+
+# Label-triggered dry run only. Configure access.triggerLabels: ["review:assay"]
+# in assay.json. For submission set dry-run to "false" and add
+# pull-requests: write (plus issues: write when submit.labels is configured).
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: assay-review-label-${{ github.event.label.name }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: github.event.label.name == 'review:assay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: atypica-uk/assay@v0
+        with:
+          config: assay.json
+          dry-run: "true"
