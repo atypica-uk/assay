@@ -76,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           (cd release && sha256sum -c SHA256SUMS)
-          tarball="$(ls release/atypica-assay-*.tgz)"
+          tarball="$(ls "$PWD"/release/atypica-assay-*.tgz)"
           npm publish "$tarball" --provenance --access public
 
       - name: Create GitHub release
