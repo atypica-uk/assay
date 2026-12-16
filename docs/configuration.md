@@ -69,7 +69,7 @@ See [Provider setup](providers.md) for credentials and current provider limits.
 
 | Field | Required | Default | Validation and current behaviour |
 | --- | --- | --- | --- |
-| `runtime.mode` | no | `embedded` | `embedded` or `isolated`. Isolated mode runs Foundry's read-only executor and mounts the workspace read-only; Linux with Docker/Podman is required. |
+| `runtime.mode` | no | `embedded` | `embedded` or `isolated`. Isolated mode runs Foundry's read-only executor and mounts a filtered read-only workspace view for the agent; Linux with Docker/Podman is required. |
 | `runtime.containerCommand` | no | `docker` | Container CLI executable used by isolated mode (for example `podman`). Requires `runtime.mode: "isolated"`. |
 | `runtime.vertex` | no | omitted | Enables the `@atypica/foundry-plugin-vertex` provider route. Requires `runtime.mode: "isolated"`. |
 | `runtime.vertex.project` | no | `GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT` | GCP project id. |
@@ -77,6 +77,16 @@ See [Provider setup](providers.md) for credentials and current provider limits.
 | `runtime.vertex.providerID` | no | `vertex` | Provider id used by model references for the isolated route. Embedded mode uses OpenCode's `google-vertex` provider id natively. |
 | `runtime.vertex.canonical` | no | `google-vertex` | OpenCode catalog provider id inherited for model metadata, limits and pricing. |
 | `runtime.vertex.keyFilename` | no | application default credentials | Optional service-account key file. Must be an absolute host path outside the configured workspace; application default credentials are preferred. |
+
+In isolated mode, credential-shaped files matching the name rules (`.env`,
+`.env.development`, `.git-credentials`, `.netrc`, Google credential JSON and
+similar high-confidence names) are omitted from the filtered workspace view
+along with symlinks and hard links to them; placeholder files such as
+`.env.example` remain. The host checkout is left unchanged, every agent stage
+reads the filtered view, matching changed-file diff blocks are withheld, and a
+warning lists hidden paths (never contents). Scan or masking failures fail
+closed with `CONFIG_INVALID` before any model call. Dependency and cache
+directories skipped by the scan are also omitted from the filtered view.
 
 ## Provider fields
 

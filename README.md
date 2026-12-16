@@ -19,11 +19,15 @@ GitHub review.
 > by default, in-process with the caller's workspace and environment. Embedded
 > mode is not an OS or credential sandbox. Isolated mode (`runtime.mode:
 > "isolated"`, with the Vertex provider plugin) can be enabled on a Linux host
-> with Docker/Podman; it refuses workspaces containing credential files before
-> the agent starts. Per-stage guard allowlists, per-turn capabilities and
-> optional plugin-based brokered `github_api`/`http_get` tools are configured
-> per stage; brokered tools require isolated mode. Caller-supplied Foundry
-> plugins are also accepted by the engine.
+> with Docker/Podman; it mounts a filtered read-only workspace view that omits
+> credential-shaped files (including tracked `.env.development` and untracked
+> files), symlinks and hard links to them, and withholds matching changed-file
+> diff blocks. The host checkout stays unchanged, a warning lists hidden paths,
+> and scan or masking failures stop the run before any model call. Per-stage
+> guard allowlists, per-turn capabilities and optional plugin-based brokered
+> `github_api`/`http_get` tools are configured per stage; brokered tools require
+> isolated mode. Caller-supplied Foundry plugins are also accepted by the
+> engine.
 > Run embedded mode only in a trusted development environment or a
 > least-privilege CI job. See [Security model and limitations](docs/security.md)
 > and the [threat model](docs/threat-model.md).

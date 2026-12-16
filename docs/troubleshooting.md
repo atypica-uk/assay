@@ -11,9 +11,11 @@ aborts to `130` (`SIGINT`) or `143` (`SIGTERM`).
   current directory. Pass the path explicitly or run from the config directory.
 - **`[CONFIG_INVALID]`** — the file is malformed JSON/YAML, has an unknown key,
   wrong type, out-of-range value, duplicate model in a chain, missing workspace
-  directory or unknown variant. The message includes field locations; run
-  `node dist/cli.js validate-config --config assay.json`. Every field and bound
-  is listed in [Configuration](configuration.md).
+  directory or unknown variant. In isolated mode, credential-scan or masking
+  failures before model calls also use `CONFIG_INVALID` (see
+  [Docker and isolated mode](#docker-and-isolated-mode)). The message includes
+  field locations; run `node dist/cli.js validate-config --config assay.json`.
+  Every field and bound is listed in [Configuration](configuration.md).
 - **`Configuration must be a .json, .yaml or .yml file`** — rename the config
   to one of the accepted extensions.
 - **`Configured workspace does not exist` / `Workspace does not exist`** —
@@ -148,9 +150,14 @@ Isolated mode host requirements:
 - read-only checkout mount and no provider/GitHub credentials inside the agent
   container;
 - optional brokered tools and host-side provider proxying;
-- credential-file preflight refuses a workspace containing credential-shaped
-  files (`.env`, `.git-credentials`, `.netrc`, Google credential JSON) before
-  the agent starts;
+- credential-shaped files (`.env`, `.env.development`, `.git-credentials`,
+  `.netrc`, Google credential JSON and similar names) are hidden from every
+  agent stage through a filtered workspace view, including tracked and untracked
+  files and symlinks or hard links to them; placeholders such as
+  `.env.example` stay visible. The host checkout is unchanged, matching
+  changed-file diff blocks are withheld, and a warning lists hidden paths (never
+  contents). Scan or masking failures stop the run with `CONFIG_INVALID` before
+  any model call;
 - explicit per-stage guard allowlists and per-turn capabilities (tools
   `read`/`glob`/`grep` plus any configured `github_api`/`http_get`, workspace
   path root, `allowShell: false`, none for the summarizer).

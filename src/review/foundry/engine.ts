@@ -15,7 +15,16 @@ import type { ReviewContext } from "../../context/context.js";
 import { AssayError } from "../../errors.js";
 import { resolveCriteria } from "../criteria/index.js";
 import { checkWorkspaceHead } from "../workspace.js";
-import { assertCleanWorkspace, assertIsolatedHost } from "../preflight.js";
+import {
+  assertIsolatedHost,
+  filterCredentialDiff,
+  findCredentialPaths,
+  findCredentialPathsInDiff,
+  hiddenCredentialsWarning,
+  prepareIsolatedWorkspace,
+  type CredentialFinding,
+  type IsolatedWorkspaceView,
+} from "../preflight.js";
 import { resolveReviewProfile, type ResolvedAssayConfig } from "../profile.js";
 import { reconcileCompiled } from "../reconcile.js";
 import type { ReviewTelemetry } from "../../telemetry/collector.js";
@@ -172,71 +181,96 @@ export function createFoundryReviewEngine(
       const effective = profile.config;
       resolveCriteria(effective);
       const env = engineOptions.env ?? process.env;
-      if (effective.runtime.mode === "isolated") {
-        // Fail closed before Foundry starts: the isolated executor needs a
-        // Linux host with a container daemon, and the workspace must not
-        // carry credential files into the agent container.
-        assertIsolatedHost();
-        assertCleanWorkspace(engineOptions.workspace);
-      }
-      if (options.skipProviderChecks !== true) {
-        if (effective.provider?.baseUrl !== undefined) {
-          throw new AssayError({
-            code: "REVIEW_FAILED",
-            message:
-              "provider.baseUrl is not supported yet; use a built-in provider or the isolated Vertex route",
-          });
-        }
-        const keyEnv = effective.provider?.apiKeyEnv;
-        if (keyEnv !== undefined && (env[keyEnv] ?? "").trim() === "") {
-          throw new AssayError({
-            code: "REVIEW_FAILED",
-            message: `Missing provider credential: set ${keyEnv}`,
-          });
-        }
-      }
-
-      let foundry: Foundry | undefined;
+      let isolated: IsolatedWorkspaceView | undefined;
       try {
-        const configuredPlugins = await createConfiguredBrokeredPlugins(
-          effective,
-          env,
-          engineOptions.telemetry,
-        );
-        const plugins: FoundryPlugin[] = [
-          ...(engineOptions.telemetry === undefined
-            ? []
-            : [createTelemetryPlugin(engineOptions.telemetry)]),
-          ...(options.plugins ?? []),
-          ...configuredPlugins,
-        ];
-        const foundryConfig = buildFoundryConfig(effective, plugins, {
-          workspace: engineOptions.workspace,
-        });
-        assertUniquePluginIds(foundryConfig.plugins ?? []);
-        foundry = await (options.create?.(effective, foundryConfig) ??
-          createFoundry(foundryConfig));
-        return await reviewWithFoundry(
-          foundry,
-          context,
-          effective,
-          engineOptions,
-          engineOptions.telemetry,
-        );
-      } catch (error) {
-        if (error instanceof AssayError) {
-          engineOptions.telemetry?.recordFailure(error.code);
-          throw error;
+        let agentWorkspace = engineOptions.workspace;
+        let agentContext = context;
+        let hiddenFiles: CredentialFinding[] = [];
+        if (effective.runtime.mode === "isolated") {
+          assertIsolatedHost();
+          isolated = prepareIsolatedWorkspace(engineOptions.workspace);
+          agentWorkspace = isolated.workspace;
+          const changedHidden = findCredentialPaths(
+            context.files.flatMap((file) => [
+              file.path,
+              ...(file.previousPath === undefined ? [] : [file.previousPath]),
+            ]),
+          );
+          const diffHidden = findCredentialPathsInDiff(context.diff);
+          const merged = new Map<string, CredentialFinding>();
+          for (const finding of [...isolated.hidden, ...changedHidden, ...diffHidden]) {
+            if (!merged.has(finding.path)) merged.set(finding.path, finding);
+          }
+          hiddenFiles = [...merged.values()].sort((left, right) =>
+            left.path.localeCompare(right.path),
+          );
+          const warning = hiddenCredentialsWarning(hiddenFiles);
+          if (warning !== undefined) engineOptions.onWarning?.(warning);
+          agentContext = { ...context, diff: filterCredentialDiff(context.diff) };
         }
-        engineOptions.telemetry?.recordFailure("REVIEW_FAILED");
-        const message = error instanceof Error ? error.message : String(error);
-        throw new AssayError({
-          code: "REVIEW_FAILED",
-          message: `Review failed: ${message}`,
-          cause: error,
-        });
+        if (options.skipProviderChecks !== true) {
+          if (effective.provider?.baseUrl !== undefined) {
+            throw new AssayError({
+              code: "REVIEW_FAILED",
+              message:
+                "provider.baseUrl is not supported yet; use a built-in provider or the isolated Vertex route",
+            });
+          }
+          const keyEnv = effective.provider?.apiKeyEnv;
+          if (keyEnv !== undefined && (env[keyEnv] ?? "").trim() === "") {
+            throw new AssayError({
+              code: "REVIEW_FAILED",
+              message: `Missing provider credential: set ${keyEnv}`,
+            });
+          }
+        }
+
+        let foundry: Foundry | undefined;
+        try {
+          const configuredPlugins = await createConfiguredBrokeredPlugins(
+            effective,
+            env,
+            engineOptions.telemetry,
+          );
+          const plugins: FoundryPlugin[] = [
+            ...(engineOptions.telemetry === undefined
+              ? []
+              : [createTelemetryPlugin(engineOptions.telemetry)]),
+            ...(options.plugins ?? []),
+            ...configuredPlugins,
+          ];
+          const foundryConfig = buildFoundryConfig(effective, plugins, {
+            workspace: agentWorkspace,
+          });
+          assertUniquePluginIds(foundryConfig.plugins ?? []);
+          foundry = await (options.create?.(effective, foundryConfig) ??
+            createFoundry(foundryConfig));
+          return await reviewWithFoundry(
+            foundry,
+            agentContext,
+            effective,
+            engineOptions,
+            engineOptions.telemetry,
+            agentWorkspace,
+            hiddenFiles,
+          );
+        } catch (error) {
+          if (error instanceof AssayError) {
+            engineOptions.telemetry?.recordFailure(error.code);
+            throw error;
+          }
+          engineOptions.telemetry?.recordFailure("REVIEW_FAILED");
+          const message = error instanceof Error ? error.message : String(error);
+          throw new AssayError({
+            code: "REVIEW_FAILED",
+            message: `Review failed: ${message}`,
+            cause: error,
+          });
+        } finally {
+          if (foundry !== undefined) await foundry.close();
+        }
       } finally {
-        if (foundry !== undefined) await foundry.close();
+        isolated?.cleanup();
       }
     },
   };
@@ -248,6 +282,8 @@ async function reviewWithFoundry(
   config: ResolvedAssayConfig,
   engineOptions: ReviewEngineOptions,
   telemetry: ReviewTelemetry | undefined,
+  workspace: string,
+  hiddenFiles: readonly CredentialFinding[],
 ): Promise<ReturnType<typeof buildPayload>> {
   const forward = (event: unknown): void => {
     try {
@@ -259,14 +295,14 @@ async function reviewWithFoundry(
   };
   const input = {
     prompt: `Review pull request #${context.pr.number}`,
-    directory: engineOptions.workspace,
+    directory: workspace,
     budget: budgetFromLimits(config),
     ...(engineOptions.signal === undefined ? {} : { signal: engineOptions.signal }),
   };
   const findResult = await runToResult(
     foundry,
-    buildFindWorkflow(config, engineOptions.workspace),
-    { ...input, artifacts: { context: contextForPrompt(context) } },
+    buildFindWorkflow(config, workspace, hiddenFiles),
+    { ...input, artifacts: { context: contextForPrompt(context, hiddenFiles) } },
     forward,
   );
   if (engineOptions.signal?.aborted || findResult.status === "aborted") {
@@ -321,7 +357,7 @@ async function reviewWithFoundry(
       try {
         const suggestionResult = await runToResult(
           foundry,
-          buildSuggestionWorkflow(config),
+          buildSuggestionWorkflow(config, hiddenFiles),
           {
             ...input,
             budget: suggestionBudgetFromLimits(config),

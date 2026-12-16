@@ -113,9 +113,11 @@ npm test -- test/live/github.live.test.ts
 environment. `test/live/injection.live.test.ts` runs a longer placement sweep
 and is intended for release/security checks rather than every change.
 `test/live/isolated.live.test.ts` (`#16`) additionally requires a Linux host
-with a Docker/Podman daemon and runs a fixture review in isolated mode,
-asserting the read-only workspace is left byte-identical and no executor
-resources remain after the run.
+with a Docker/Podman daemon and runs a fixture review in isolated mode with
+tracked and untracked credential files plus a symlink to one, asserting the
+filtered workspace mount omits them (including container read/grep/symlink
+probes), a warning lists hidden paths without contents, the host checkout is
+left byte-identical and no executor resources remain after the run.
 
 The GitHub live check is read-only and uses a static token for local use. Live
 checks for the GitHub App installation-token source (`#12`) land with that

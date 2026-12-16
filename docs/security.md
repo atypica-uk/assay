@@ -26,21 +26,38 @@ boundary. Specifically:
   environment with unrelated secrets.
 
 **Isolated mode** (`runtime.mode: "isolated"`) runs Foundry's isolated executor
-on Linux with Docker/Podman and mounts the workspace read-only. With
-`runtime.vertex`, the Vertex plugin mints provider tokens on the host and the
-agent container receives no provider credential. `runtime.vertex.keyFilename`
-is rejected if it points inside the configured workspace. Isolated mode also
-runs a credential-file preflight that refuses a workspace containing
-credential-shaped files (`.env`, `.git-credentials`, `.netrc`, Google
-credential JSON) before the agent starts. Every agent descriptor declares an
-explicit deny-all permission list plus read/glob/grep allows (or deny-all only
-for the summarizer), and isolated workflow steps carry per-stage capability
-sets (`tools`, workspace path root, `allowShell: false`). Optional isolated-only
-brokered tools use the first-party Foundry plugins: `github_api` keeps the
-GitHub token host-side and allows reads under per-stage repository scope (writes
-disabled), while `http_get` enforces an exact per-stage host allowlist,
-SSRF guards, redirect refusal and bounded text responses. Both are
-policy-checked per stage and audited in the telemetry snapshot.
+on Linux with Docker/Podman and mounts a filtered read-only workspace view for
+the agent. With `runtime.vertex`, the Vertex plugin mints provider tokens on
+the host and the agent container receives no provider credential.
+`runtime.vertex.keyFilename` is rejected if it points inside the configured
+workspace.
+
+Isolated mode hides credential-shaped files instead of refusing the run. Before
+any model call it builds a filtered workspace view without files matching the
+name rules (`.env`, `.env.development`, `.env.local`, `.git-credentials`,
+`.netrc`, Google application-default/OAuth/service-account credential JSON and
+similar high-confidence names), plus symlinks and hard links to them. The host
+checkout is left unchanged, so a clean checkout can contain committed files
+such as `.env.development` and still be reviewed. Conventional placeholders
+such as `.env.example`, `.env.sample`, `.env.template`, `.env.dist` and
+`.env.defaults` remain visible. Dependency and cache directories skipped by the
+scan are omitted from the filtered view. Every isolated agent stage (finder,
+verifier, suggestion author/vetter and summarizer) uses the same filtered
+view; matching changed-file diff blocks are withheld from isolated-mode
+prompts. A warning lists hidden paths (never contents), and prompts tell
+agents which paths are hidden so they do not report them as missing. If the
+scan cannot complete or masking fails, the run fails closed with
+`CONFIG_INVALID` before any model call.
+
+Every agent descriptor declares an explicit deny-all permission list plus
+read/glob/grep allows (or deny-all only for the summarizer), and isolated
+workflow steps carry per-stage capability sets (`tools`, workspace path root,
+`allowShell: false`). Optional isolated-only brokered tools use the first-party
+Foundry plugins: `github_api` keeps the GitHub token host-side and allows reads
+under per-stage repository scope (writes disabled), while `http_get` enforces an
+exact per-stage host allowlist, SSRF guards, redirect refusal and bounded text
+responses. Both are policy-checked per stage and audited in the telemetry
+snapshot.
 
 ## Trust boundaries
 
@@ -133,6 +150,8 @@ only with labels, `issues: write` for submission.
 - Restrict organization/team membership access with least privilege; a missing
   permission fails closed with `PERMISSION_DENIED`.
 - Never commit `.env` files or credential files into the workspace Assay reads.
+  Isolated mode hides name-matched files in its filtered view, but embedded
+  mode does not, and name-based hiding can miss renamed files or inline secrets.
 - Treat `assay.json` as trusted repository configuration: it controls access
   policy, GitHub origin/token environment names, provider environment names
   and brokered tool scopes. A pull request that can change it can change review
@@ -148,10 +167,15 @@ only with labels, `issues: write` for submission.
   models degrade or fail closed as documented, not into approval.
 - Embedded mode has no OS sandbox, no network namespace isolation and no
   credential separation; treat it as a development surface. Isolated mode adds
-  the read-only workspace, host-side Vertex token boundary, credential-file
-  preflight, explicit per-stage guard policies and optional audited brokered
-  tools. Caller-supplied Foundry plugins execute trusted host code; review and
-  pin them like any host dependency.
+  the filtered read-only workspace view that hides credential-shaped files,
+  withholds matching changed-file diff blocks, keeps the host checkout
+  unchanged, and fails closed on scan or masking errors; it also adds the
+  host-side Vertex token boundary, explicit per-stage guard policies and
+  optional audited brokered tools. Credential hiding is name-based, so it does
+  not detect secrets in ordinary-named files or metadata; a hidden-named
+  symlink is omitted, but an ordinary-named target it pointed to remains
+  visible unless separately matched. Caller-supplied Foundry plugins execute
+  trusted host code; review and pin them like any host dependency.
 - A single in-flight model turn can overshoot a budget before the next event.
 - Model-provider availability, pricing and rate limits are outside Assay's
   control; usage/cost can be zero when a provider does not report it.
