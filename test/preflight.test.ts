@@ -675,6 +675,7 @@ describe("tracked files in dependency directories", () => {
     write(path.join(dir, "src", "index.ts"), "export const app = true;\n");
     write(path.join(dir, "vendor", "lib.js"), "export const vendor = true;\n");
     write(path.join(dir, "vendor", ".env"), "VENDOR_SECRET=vendor-secret-value\n");
+    write(path.join(dir, "vendor", "env-creds.json"), "ENV_SECRET=env-secret-value\n");
     write(path.join(dir, "target", "generated.txt"), "tracked target\n");
     write(path.join(dir, "src", "vendor", "nested.js"), "export const nested = true;\n");
     write(path.join(dir, "target", "node_modules", "tracked.js"), "export const tracked = true;\n");
@@ -685,6 +686,7 @@ describe("tracked files in dependency directories", () => {
       "src/index.ts",
       "vendor/lib.js",
       "vendor/.env",
+      "vendor/env-creds.json",
       "target/generated.txt",
       "src/vendor/nested.js",
       "target/node_modules/tracked.js",
@@ -695,7 +697,9 @@ describe("tracked files in dependency directories", () => {
     expect(findCredentialFiles(dir).map((entry) => entry.path)).toEqual([
       path.join("vendor", ".env"),
     ]);
-    const view = prepareIsolatedWorkspace(dir, { env: {} });
+    const view = prepareIsolatedWorkspace(dir, {
+      env: { GOOGLE_APPLICATION_CREDENTIALS: path.join(dir, "vendor", "env-creds.json") },
+    });
     try {
       expect(readFileSync(path.join(view.workspace, "vendor", "lib.js"), "utf8")).toBe(
         "export const vendor = true;\n",
@@ -713,7 +717,12 @@ describe("tracked files in dependency directories", () => {
         ),
       ).toBe("export const tracked = true;\n");
       expect(existsSync(path.join(view.workspace, "vendor", ".env"))).toBe(false);
-      expect(view.hidden.map((entry) => entry.path)).toEqual([path.join("vendor", ".env")]);
+      expect(existsSync(path.join(view.workspace, "vendor", "env-creds.json"))).toBe(false);
+      const hidden = new Map(view.hidden.map((entry) => [entry.path, entry.reason]));
+      expect(hidden.get(path.join("vendor", ".env"))).toBe("environment file");
+      expect(hidden.get(path.join("vendor", "env-creds.json"))).toContain(
+        "GOOGLE_APPLICATION_CREDENTIALS",
+      );
       expect(view.omittedDirectories).toEqual([]);
       expect(snapshot(dir)).toEqual(before);
     } finally {
@@ -769,6 +778,83 @@ describe("tracked files in dependency directories", () => {
       expect(view.omittedDirectories).toContain("vendor");
       const warning = hiddenCredentialsWarning(view.hidden, view.omittedDirectories);
       expect(warning).toContain("vendor");
+    } finally {
+      view.cleanup();
+    }
+  });
+
+  it("keeps tracked skipped files for workspace subdirectories and symlinked roots", () => {
+    const repo = temp();
+    write(path.join(repo, "src", "root.ts"), "root\n");
+    write(path.join(repo, "packages", "app", "src", "index.ts"), "app\n");
+    write(path.join(repo, "packages", "app", "vendor", "lib.js"), "tracked vendor\n");
+    write(path.join(repo, "packages", "app", "vendor", "untracked.js"), "untracked vendor\n");
+    git(repo, "init", "-q");
+    git(
+      repo,
+      "add",
+      "src/root.ts",
+      "packages/app/src/index.ts",
+      "packages/app/vendor/lib.js",
+    );
+    git(repo, "commit", "-qm", "commit nested workspace files");
+    const workspace = path.join(repo, "packages", "app");
+    const before = snapshot(workspace);
+
+    const view = prepareIsolatedWorkspace(workspace, { env: {} });
+    try {
+      expect(readFileSync(path.join(view.workspace, "vendor", "lib.js"), "utf8")).toBe(
+        "tracked vendor\n",
+      );
+      expect(existsSync(path.join(view.workspace, "vendor", "untracked.js"))).toBe(false);
+      expect(view.omittedDirectories).toContain("vendor");
+      expect(snapshot(workspace)).toEqual(before);
+    } finally {
+      view.cleanup();
+    }
+
+    const alias = path.join(repo, "workspace-link");
+    symlinkSync(workspace, alias, "dir");
+    const aliasView = prepareIsolatedWorkspace(alias, { env: {} });
+    try {
+      expect(readFileSync(path.join(aliasView.workspace, "vendor", "lib.js"), "utf8")).toBe(
+        "tracked vendor\n",
+      );
+      expect(aliasView.omittedDirectories).toContain("vendor");
+    } finally {
+      aliasView.cleanup();
+    }
+  });
+
+  it("reports tracked symlinks omitted from skipped directories", () => {
+    const dir = temp();
+    write(path.join(dir, "src", "index.ts"), "app\n");
+    write(path.join(dir, "vendor", "lib.js"), "tracked vendor\n");
+    symlinkSync("/outside/absolute-target", path.join(dir, "vendor", "absolute-link"));
+    symlinkSync("missing-target", path.join(dir, "vendor", "dangling-link"));
+    git(dir, "init", "-q");
+    git(
+      dir,
+      "add",
+      "src/index.ts",
+      "vendor/lib.js",
+      "vendor/absolute-link",
+      "vendor/dangling-link",
+    );
+    git(dir, "commit", "-qm", "commit tracked symlinks");
+    const before = snapshot(dir);
+
+    const view = prepareIsolatedWorkspace(dir, { env: {} });
+    try {
+      expect(readFileSync(path.join(view.workspace, "vendor", "lib.js"), "utf8")).toBe(
+        "tracked vendor\n",
+      );
+      expect(existsSync(path.join(view.workspace, "vendor", "absolute-link"))).toBe(false);
+      expect(existsSync(path.join(view.workspace, "vendor", "dangling-link"))).toBe(false);
+      expect(view.omittedDirectories).toContain("vendor");
+      const warning = hiddenCredentialsWarning(view.hidden, view.omittedDirectories);
+      expect(warning).toContain("vendor");
+      expect(snapshot(dir)).toEqual(before);
     } finally {
       view.cleanup();
     }
