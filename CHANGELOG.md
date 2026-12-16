@@ -4,6 +4,28 @@ All notable changes are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-16
+
+### Added
+
+- Label-triggered reviews via `access.triggerLabels`: `pull_request` `labeled`
+  events are accepted only when the added label matches the configured list
+  (case-insensitive), while visibility, fork, Dependabot, author, organization,
+  team and association rules still apply to the pull-request author. Added
+  `examples/workflows/assay-review-label.yml` with a label-specific condition
+  and concurrency keyed by label name and PR number so unrelated labels do not
+  cancel an in-flight review. `review_requested` triggers remain unsupported
+  and are tracked as FUP-6.
+- Isolated mode now hides credential-shaped workspace files instead of refusing
+  the run. A filtered read-only workspace view omits matching tracked and
+  untracked files (including high-confidence names and symlinks or hard links
+  to them), keeps placeholders such as `.env.example`, leaves the host checkout
+  unchanged, warns with hidden paths only and tells finder, verifier and
+  suggester prompts which paths are hidden. Matching changed-file diff blocks,
+  including Git C-quoted and escaped paths, are withheld from isolated prompts.
+  Scan or masking failures fail closed with `CONFIG_INVALID` before any model
+  call; the residual concurrent directory-swap race is tracked as FUP-5.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added
@@ -102,6 +124,7 @@ All notable changes are documented in this file. The format follows
   per-stage allowlists; broker-sidecar egress enforcement remains tracked in
   Foundry #128.
 
+[0.3.0]: https://github.com/atypica-uk/assay/releases/tag/v0.3.0
 [0.2.0]: https://github.com/atypica-uk/assay/releases/tag/v0.2.0
 [0.1.2]: https://github.com/atypica-uk/assay/releases/tag/v0.1.2
 [0.1.1]: https://github.com/atypica-uk/assay/releases/tag/v0.1.1
