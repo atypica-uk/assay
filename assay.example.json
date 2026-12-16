@@ -52,6 +52,7 @@
     "privateRepositories": true,
     "forkPullRequests": false,
     "dependabot": false,
+    "triggerLabels": [],
     "allowedAssociations": ["OWNER", "MEMBER", "COLLABORATOR"],
     "authors": [],
     "organizations": [],

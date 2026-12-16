@@ -161,9 +161,25 @@ export async function evaluateAccess(
     headRepository.toLowerCase() !== baseRepository.toLowerCase();
   const dependabot = isDependabot(login, pull.user.type);
   const reasons: string[] = [];
+  const triggerLabels = policy.triggerLabels.map((label) => label.toLowerCase());
+  const isLabeled = event.action === "labeled";
 
-  if (!REVIEW_ACTIONS.has(event.action)) {
+  if (!REVIEW_ACTIONS.has(event.action) && !isLabeled) {
     reasons.push(`pull_request action "${event.action}" is not reviewed`);
+  }
+  if (isLabeled) {
+    const addedLabel = event.label?.name;
+    if (policy.triggerLabels.length === 0) {
+      reasons.push(
+        `pull_request action "labeled" is not reviewed because access.triggerLabels is empty`,
+      );
+    } else if (addedLabel === undefined) {
+      reasons.push(
+        `pull_request action "labeled" is missing the added label name needed for access.triggerLabels`,
+      );
+    } else if (!triggerLabels.includes(addedLabel.toLowerCase())) {
+      reasons.push(`label ${JSON.stringify(addedLabel)} is not configured in access.triggerLabels`);
+    }
   }
   if (isPrivate ? !policy.privateRepositories : !policy.publicRepositories) {
     reasons.push(

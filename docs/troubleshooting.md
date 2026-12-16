@@ -73,6 +73,12 @@ aborts to `130` (`SIGINT`) or `143` (`SIGTERM`).
   organization or team membership needs organization read permission
   (`read:org` or equivalent) on the token, or use `access.authors` as an
   allowlist.
+- **`[ACCESS_DENIED] ... pull_request action "labeled" ...`** — label-triggered
+  reviews are disabled by default. Add the added label to
+  `access.triggerLabels` and use a `pull_request` workflow with
+  `types: [labeled]` as in [Action](action.md#label-triggered-reviews).
+  Unrelated labels report `label "..." is not configured in
+  access.triggerLabels`; a `labeled` event without label data is also denied.
 - **`[PERMISSION_DENIED]` during submission** — grant `pull-requests: write`
   for reviews, inline comments, dismissals, thread resolution and reviewer
   requests, and `issues: write` only when `submit.labels` is configured.

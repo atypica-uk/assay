@@ -388,6 +388,60 @@ describe("cli", () => {
     expect(allowed.stderr()).toContain("GITHUB_TOKEN");
   });
 
+  it("allows configured label triggers and denies other labels through the CLI", async () => {
+    root = mkdtempSync(path.join(tmpdir(), "assay-cli-label-"));
+    const configFile = path.join(root, "assay.json");
+    writeFileSync(
+      configFile,
+      JSON.stringify({
+        version: 1,
+        model: { provider: "test", model: "test-model" },
+        access: { triggerLabels: ["review:assay"] },
+      }),
+    );
+    const eventFile = path.join(root, "event.json");
+    const makeLabeledEvent = (label: string) => ({
+      action: "labeled",
+      label: { name: label },
+      repository: { full_name: "o/r", private: false },
+      pull_request: {
+        number: 7,
+        title: "Improve fetch",
+        user: { login: "alice" },
+        author_association: "MEMBER",
+        head: { sha: "b".repeat(40), ref: "feature", repo: { full_name: "o/r" } },
+        base: { sha: "a".repeat(40), ref: "main", repo: { full_name: "o/r" } },
+      },
+    });
+    const args = [
+      "review",
+      "--config",
+      configFile,
+      "--github",
+      "--event",
+      eventFile,
+      "--repo",
+      "o/r",
+      "--pr",
+      "7",
+      "--engine",
+      "noop",
+      "--dry-run",
+    ];
+    writeFileSync(eventFile, JSON.stringify(makeLabeledEvent("review:assay")));
+    const allowed = capture();
+    expect(await runCli(args, allowed.io)).toBe(1);
+    expect(allowed.stderr()).toContain("CONTEXT_INVALID");
+    expect(allowed.stderr()).not.toContain("ACCESS_DENIED");
+
+    writeFileSync(eventFile, JSON.stringify(makeLabeledEvent("bug")));
+    const denied = capture();
+    expect(await runCli(args, denied.io)).toBe(1);
+    expect(denied.stderr()).toContain("ACCESS_DENIED");
+    expect(denied.stderr()).toContain('"bug"');
+    expect(denied.stderr()).toContain("triggerLabels");
+  });
+
   it("requires a token before GitHub prefetch", async () => {
     const run = capture();
     const code = await runCli(

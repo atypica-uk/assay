@@ -33,7 +33,7 @@ Each stage has at least one happy-path and one failure-path test:
 | Stage | Happy path | Failure paths |
 | --- | --- | --- |
 | Context load | Fixture and `pull_request` event loading (`test/context.test.ts`) | Missing/ambiguous source, malformed JSON/schema, traversal paths, truncation limits |
-| Access and policy | Allowed collaborators, configured forks, classifiers/conditions, gate precedence (`test/access.test.ts`, `test/policy.test.ts`) | Denied associations/visibility, failed membership check, invalid/truncated/cyclic policy, missing base policy, safety clamps |
+| Access and policy | Allowed collaborators, configured forks, label triggers and classifiers/conditions, gate precedence (`test/access.test.ts`, `test/policy.test.ts`) | Denied associations/visibility, unrelated/missing label triggers, failed membership check, invalid/truncated/cyclic policy, missing base policy, safety clamps |
 | GitHub prefetch | Bounded PR, files, diff, commits, issues, template, policy files and prior threads (`test/github.test.ts`) | Optional-read degradation, required 403/missing token, rate limit, malformed required/optional JSON, oversized body, timeout/network error, redirect and secret-redaction checks |
 | Find | Concurrent finders, retry of transient failure, partial coverage (`test/foundry.test.ts`) | All finders fail, malformed output, budget exhaustion, abort before and between stages |
 | Verify / refute | Independent confirm/refute verdicts with evidence and confidence (`test/foundry.test.ts`) | Malformed, empty, failed and conflicting verdicts become `unknown`; refuted stays refuted regardless of confidence; low-confidence confirmations get `low_confidence` and cannot block |

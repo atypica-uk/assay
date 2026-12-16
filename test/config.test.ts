@@ -98,6 +98,7 @@ describe("config", () => {
       privateRepositories: true,
       forkPullRequests: false,
       dependabot: false,
+      triggerLabels: [],
       allowedAssociations: ["OWNER", "MEMBER", "COLLABORATOR"],
       authors: [],
       organizations: [],
@@ -235,6 +236,10 @@ describe("config", () => {
         JSON.stringify({ ...MINIMAL, access: { allowedAssociations: ["ADMIN"] } }),
       ],
       ["team.json", JSON.stringify({ ...MINIMAL, access: { teams: ["not-a-team"] } })],
+      [
+        "trigger-label.json",
+        JSON.stringify({ ...MINIMAL, access: { triggerLabels: ["   "] } }),
+      ],
       [
         "policy-path.json",
         JSON.stringify({ ...MINIMAL, review: { policyFile: "../outside.json" } }),

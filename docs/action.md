@@ -1,8 +1,10 @@
 # Running Assay as a GitHub Action
 
 [`examples/workflows/assay-review.yml`](../examples/workflows/assay-review.yml)
-is the reference workflow. It is designed to run on `pull_request` events with a
+is the reference workflow, designed to run on `pull_request` events with a
 read-only token and no persisted checkout credentials.
+[`examples/workflows/assay-review-label.yml`](../examples/workflows/assay-review-label.yml)
+is the label-triggered example for opt-in reviews via `access.triggerLabels`.
 
 ## Inputs
 
@@ -157,6 +159,7 @@ Defaults:
     "privateRepositories": true,
     "forkPullRequests": false,
     "dependabot": false,
+    "triggerLabels": [],
     "allowedAssociations": ["OWNER", "MEMBER", "COLLABORATOR"],
     "authors": [],
     "organizations": [],
@@ -167,7 +170,11 @@ Defaults:
 
 How it decides:
 
-- Non-open actions such as `closed` are denied.
+- Non-open actions such as `closed` are denied. A `pull_request` `labeled`
+  event is reviewed only when `access.triggerLabels` is non-empty and the label
+  just added matches one entry (case-insensitively); unrelated labels and
+  `labeled` events with no configured trigger labels are denied with a clear
+  reason.
 - Public/private repository visibility and fork PRs are checked first.
 - `dependabot: false` denies Dependabot PRs by default. Set `dependabot: true`
   to allow them through the normal identity rules, or add `dependabot[bot]` to
@@ -186,6 +193,34 @@ Fork and Dependabot PRs do not receive ordinary repository secrets. Enabling
 them only helps when the provider credential is still available; otherwise the
 review fails before any model call with the missing provider environment name.
 Denials fail with `ACCESS_DENIED` and a reason.
+
+## Label-triggered reviews
+
+Use [`examples/workflows/assay-review-label.yml`](../examples/workflows/assay-review-label.yml)
+to start a review when a maintainer adds a configured label. Add the trigger
+labels to `access.triggerLabels` in `assay.json`, and match the label in the
+workflow's `if:` condition:
+
+```json
+{
+  "access": {
+    "triggerLabels": ["review:assay"]
+  }
+}
+```
+
+The example listens for `pull_request` `labeled` events, runs only when the
+added label is `review:assay`, and includes `github.event.label.name` and the
+pull-request number in its concurrency group, so adding an unrelated label does
+not cancel an in-flight review. Label matching is case-insensitive.
+
+The trigger label only unlocks the `labeled` event action. Public/private
+visibility, fork, Dependabot, author/association and organization/team rules
+continue to apply to the pull-request author. The label adder is not checked
+separately: GitHub's permission to apply labels controls who can request a
+review, and a label added by someone other than the PR author does not bypass
+the PR author's access rules. `review_requested` event triggers are not
+supported yet; see [follow-ups](followups.md).
 
 ## Token source
 

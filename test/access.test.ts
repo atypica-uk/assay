@@ -12,6 +12,7 @@ function event(overrides: {
   type?: string;
   association?: string;
   fork?: boolean;
+  label?: string | null;
 } = {}) {
   const login = overrides.login ?? "alice";
   const fork = overrides.fork ?? false;
@@ -19,6 +20,9 @@ function event(overrides: {
   return {
     action: overrides.action ?? "opened",
     repository: { full_name: "o/r", private: overrides.private ?? false },
+    ...(overrides.label === undefined || overrides.label === null
+      ? {}
+      : { label: { name: overrides.label } }),
     pull_request: {
       number: 7,
       title: "Improve fetch",
@@ -196,5 +200,103 @@ describe("access policy", () => {
     });
     expect(decision.allowed).toBe(false);
     expect(decision.reasons.join(" ")).toContain("does not match");
+  });
+
+  it("allows labeled events only for configured trigger labels", async () => {
+    const settings = config({ triggerLabels: ["review:assay"] });
+    const allowed = await evaluateAccess({
+      config: settings,
+      event: event({ action: "labeled", label: "review:assay" }),
+    });
+    expect(allowed.allowed).toBe(true);
+    expect(allowed.matchedBy).toBe("association:MEMBER");
+
+    const caseInsensitive = await evaluateAccess({
+      config: settings,
+      event: event({ action: "labeled", label: "Review:Assay" }),
+    });
+    expect(caseInsensitive.allowed).toBe(true);
+
+    const unrelated = await evaluateAccess({
+      config: settings,
+      event: event({ action: "labeled", label: "bug" }),
+    });
+    expect(unrelated.allowed).toBe(false);
+    expect(unrelated.reasons.join(" ")).toContain('"bug"');
+    expect(unrelated.reasons.join(" ")).toContain("access.triggerLabels");
+
+    const missingLabel = await evaluateAccess({
+      config: settings,
+      event: event({ action: "labeled", label: null }),
+    });
+    expect(missingLabel.allowed).toBe(false);
+    expect(missingLabel.reasons.join(" ")).toContain("missing the added label name");
+
+    const defaultEmpty = await evaluateAccess({
+      config: config(),
+      event: event({ action: "labeled", label: "review:assay" }),
+    });
+    expect(defaultEmpty.allowed).toBe(false);
+    expect(defaultEmpty.reasons.join(" ")).toContain('action "labeled"');
+    expect(defaultEmpty.reasons.join(" ")).toContain("access.triggerLabels is empty");
+  });
+
+  it("keeps visibility, fork, Dependabot and identity rules for label triggers", async () => {
+    const base = {
+      triggerLabels: ["review:assay"],
+      authors: ["alice"],
+      privateRepositories: true,
+      forkPullRequests: false,
+      dependabot: false,
+    };
+    const matched = { action: "labeled", label: "review:assay" };
+    expect(
+      (await evaluateAccess({
+        config: config({ ...base, privateRepositories: false }),
+        event: event({ ...matched, private: true }),
+      })).reasons.join(" "),
+    ).toContain("private repositories");
+    expect(
+      (await evaluateAccess({
+        config: config(base),
+        event: event({ ...matched, fork: true, association: "MEMBER" }),
+      })).reasons.join(" "),
+    ).toContain("fork pull requests");
+    expect(
+      (await evaluateAccess({
+        config: config(base),
+        event: event({
+          ...matched,
+          login: "dependabot[bot]",
+          type: "Bot",
+          association: "NONE",
+        }),
+      })).reasons.join(" "),
+    ).toContain("Dependabot");
+    expect(
+      (await evaluateAccess({
+        config: config(base),
+        event: event({ ...matched, login: "bob", association: "MEMBER" }),
+      })).reasons.join(" "),
+    ).toContain("does not match");
+    expect(
+      (await evaluateAccess({
+        config: config(base),
+        event: event({ ...matched, login: "alice", association: "NONE" }),
+      })).allowed,
+    ).toBe(true);
+  });
+
+  it("keeps other pull request actions unchanged when trigger labels are configured", async () => {
+    const settings = config({ triggerLabels: ["review:assay"] });
+    expect(
+      (await evaluateAccess({ config: settings, event: event({ action: "opened" }) })).allowed,
+    ).toBe(true);
+    const closed = await evaluateAccess({
+      config: settings,
+      event: event({ action: "closed", label: "review:assay" }),
+    });
+    expect(closed.allowed).toBe(false);
+    expect(closed.reasons.join(" ")).toContain('action "closed"');
   });
 });
