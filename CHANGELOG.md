@@ -4,7 +4,7 @@ All notable changes are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - 2026-12-15
+## [0.1.0] - 2026-12-16
 
 ### Added
 
@@ -16,6 +16,10 @@ All notable changes are documented in this file. The format follows
 - Isolated read-only runtime mode with Vertex provider route, credential-file
   preflight, explicit per-stage guard allowlists/per-turn capabilities and host
   platform checks.
+- Optional isolated-only brokered `github_api` and `http_get` tools with
+  per-stage repository/host allowlists, credential isolation, redirect refusal
+  and bounded audit telemetry.
+- Typed caller-supplied Foundry plugin passthrough for the review engine.
 - Evaluation harness with deterministic replay corpus, thresholds and baselines.
 - CLI signal abort handling (`130`/`143`) and explicit flushed exit for
   embedded runs.
@@ -26,7 +30,9 @@ All notable changes are documented in this file. The format follows
 
 - Embedded mode remains a trusted development surface; isolated mode adds a
   read-only workspace, host-side provider token boundary, credential preflight
-  and per-stage capability enforcement. Brokered GitHub/HTTP tools remain
-  tracked in #48.
+  and per-stage capability enforcement. Optional brokered GitHub/HTTP tools are
+  restricted to isolated mode with host-held credentials and explicit
+  per-stage allowlists; broker-sidecar egress enforcement remains tracked in
+  Foundry #128.
 
 [0.1.0]: https://github.com/atypica-uk/assay/releases/tag/v0.1.0
