@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +23,10 @@ afterEach(() => {
   root = undefined;
 });
 
-function capture(env: NodeJS.ProcessEnv = {}): {
+function capture(
+  env: NodeJS.ProcessEnv = {},
+  cwd: string = repoRoot,
+): {
   io: CliIO;
   stdout: () => string;
   stderr: () => string;
@@ -38,7 +41,7 @@ function capture(env: NodeJS.ProcessEnv = {}): {
       stderr: (text) => {
         err += text;
       },
-      cwd: repoRoot,
+      cwd,
       env,
     },
     stdout: () => out,
@@ -52,6 +55,7 @@ describe("cli", () => {
     expect(await runCli([], help.io)).toBe(0);
     expect(help.stdout()).toContain("assay review");
     expect(help.stdout()).toContain("--dry-run");
+    expect(help.stdout()).toContain("--workspace <path>");
 
     const version = capture();
     expect(await runCli(["version"], version.io)).toBe(0);
@@ -66,6 +70,88 @@ describe("cli", () => {
     expect(run.stdout()).toContain("Configuration valid:");
     expect(run.stdout()).toContain("anthropic/claude-sonnet-5-5");
     expect(run.stderr()).toBe("");
+  });
+
+  it("applies --workspace overrides for review and validate-config", async () => {
+    root = mkdtempSync(path.join(tmpdir(), "assay-cli-workspace-"));
+    const configDir = path.join(root, "configs");
+    const cwd = path.join(root, "work");
+    const checkout = path.join(cwd, "checkout");
+    mkdirSync(configDir, { recursive: true });
+    mkdirSync(checkout, { recursive: true });
+    const configFile = path.join(configDir, "assay.json");
+    writeFileSync(
+      configFile,
+      JSON.stringify({
+        version: 1,
+        model: { provider: "test", model: "test-model" },
+        paths: { workspace: "missing-workspace" },
+      }),
+    );
+
+    const validated = capture({}, cwd);
+    expect(
+      await runCli(
+        ["validate-config", "--config", configFile, "--workspace", "checkout"],
+        validated.io,
+      ),
+    ).toBe(0);
+    expect(validated.stdout()).toContain(`Workspace: ${checkout}`);
+
+    const reviewed = capture({}, cwd);
+    expect(
+      await runCli(
+        [
+          "review",
+          "--config",
+          configFile,
+          "--workspace=checkout",
+          "--fixture",
+          path.join(repoRoot, "fixtures/pr-basic"),
+          "--engine",
+          "noop",
+          "--dry-run",
+        ],
+        reviewed.io,
+      ),
+    ).toBe(10);
+
+    const missing = capture({}, cwd);
+    expect(
+      await runCli(
+        ["validate-config", "--config", configFile, "--workspace", "missing-override"],
+        missing.io,
+      ),
+    ).toBe(1);
+    expect(missing.stderr()).toContain("[CONFIG_INVALID]");
+    expect(missing.stderr()).toContain("Workspace does not exist");
+    expect(missing.stderr()).toContain(path.join(cwd, "missing-override"));
+
+    const duplicate = capture({}, cwd);
+    expect(
+      await runCli(
+        [
+          "validate-config",
+          "--config",
+          configFile,
+          "--workspace",
+          "checkout",
+          "--workspace",
+          "checkout",
+        ],
+        duplicate.io,
+      ),
+    ).toBe(2);
+    expect(duplicate.stderr()).toContain("provided more than once");
+
+    const blank = capture({}, cwd);
+    expect(
+      await runCli(
+        ["review", "--config", configFile, "--workspace", "", "--dry-run"],
+        blank.io,
+      ),
+    ).toBe(2);
+    expect(blank.stderr()).toContain("--workspace requires a value");
   });
 
   it("validates model variants during validate-config", async () => {
