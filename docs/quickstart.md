@@ -26,6 +26,44 @@ against a repository:
   (`runtime.mode: "isolated"`) requires Linux Docker/Podman; see
   [Troubleshooting](troubleshooting.md#docker-and-isolated-mode).
 
+## Install from npm
+
+The published package is [`@atypica/assay`](https://www.npmjs.com/package/@atypica/assay)
+(Node 26.4+). It provides the `assay` CLI and typed library imports.
+
+```sh
+npm install @atypica/assay
+npx assay version
+
+# Or install the CLI globally
+npm install -g @atypica/assay
+assay version
+```
+
+Create a configuration and run a keyless dry run against a GitHub pull request:
+
+```sh
+cat > assay.json <<'JSON'
+{
+  "version": 1,
+  "model": { "provider": "anthropic", "model": "claude-sonnet-5-5" },
+  "provider": { "apiKeyEnv": "ANTHROPIC_API_KEY" }
+}
+JSON
+npx assay validate-config --config assay.json
+GITHUB_TOKEN=... npx assay review --config assay.json \
+  --github --repo owner/name --pr 123 --engine noop --dry-run
+```
+
+Omit `--engine noop` for a model review after checking out the PR head in the
+configured `paths.workspace`; see [Configuration](configuration.md) and
+[Provider setup](providers.md). The programmatic API is also exported from
+`@atypica/assay` (`loadConfig`, `runReview`, and other types/helpers).
+
+For reproducible CI installs, pin an exact version with
+`npm install --save-exact @atypica/assay@<version>` and use the matching GitHub
+Action tag (or `@v0` for the moving compatible major tag).
+
 ## Local run from a clean checkout
 
 From the repository root:
