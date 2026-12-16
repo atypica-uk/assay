@@ -30,6 +30,7 @@ export function parseDiffChangedLines(diff: string): ParsedDiff {
   let newLines = new Set<number>();
   let addedLines = new Set<number>();
   let inHunk = false;
+  let sawHunk = false;
   let nextNewLine = 0;
 
   const flush = (): void => {
@@ -49,6 +50,7 @@ export function parseDiffChangedLines(diff: string): ParsedDiff {
     newLines = new Set<number>();
     addedLines = new Set<number>();
     inHunk = false;
+    sawHunk = false;
   };
 
   for (const line of diff.split("\n")) {
@@ -61,7 +63,7 @@ export function parseDiffChangedLines(diff: string): ParsedDiff {
       continue;
     }
     blockLines.push(line);
-    if (line.startsWith("+++ ")) {
+    if (!sawHunk && line.startsWith("+++ ")) {
       blockPath = parseNewPath(line);
       inHunk = false;
       continue;
@@ -71,6 +73,7 @@ export function parseDiffChangedLines(diff: string): ParsedDiff {
       if (match?.[1] !== undefined) {
         nextNewLine = Number(match[1]);
         inHunk = true;
+        sawHunk = true;
       }
       continue;
     }

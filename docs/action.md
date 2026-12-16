@@ -69,7 +69,12 @@ The host owns all writes:
   the bounded overview, counts, coverage and usage.
 - Confirmed anchored findings become concise inline comments (severity, title,
   explanation and suggestion, without verifier reasoning or repetitive
-  evidence); confirmed unanchored findings are listed in the body. Refuted,
+  evidence); accepted suggestions become committable GitHub `suggestion`
+  blocks on the suggestion's exact new-side range only when the diff validates
+  that range and the replacement can be posted verbatim with a longer fence.
+  Invalid ranges, marker sanitization or truncation fall back safely, and a
+  truncated comment never contains a partial suggestion block. Confirmed
+  unanchored findings are listed in the body. Refuted,
   unverified and low-confidence confirmation candidates stay in the
   payload/telemetry but are not published. If any candidate could not be
   verified, one line reports the count and the verdict cannot approve;

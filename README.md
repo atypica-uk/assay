@@ -300,6 +300,12 @@ host. The model never chooses the review event, comments or labels:
 - Confirmed anchored findings become concise inline comments with severity,
   title, explanation and suggestion; verifier reasoning, repetitive evidence
   and suggestion rationale stay in the payload.
+- Accepted suggestions are posted as GitHub `suggestion` blocks attached to the
+  suggestion's exact new-side line range when that range is valid in the diff
+  and the replacement can be posted verbatim, including indentation. The fence
+  is longer than any backtick run in the replacement; invalid ranges, marker
+  sanitization or comment truncation prevent a committable block, and truncated
+  comments never contain a partial suggestion block.
 - Confirmed unanchored findings are listed in the review body. Refuted,
   unverified and low-confidence confirmation candidates stay in the payload for
   debugging and evaluation but are not published; unknown candidates and

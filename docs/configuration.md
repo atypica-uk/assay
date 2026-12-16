@@ -172,6 +172,12 @@ as `review.modelChains`.
 | `review.suggestions.maxReplacementChars` | no | `4000` | Integer 1–20000. Maximum replacement text length. |
 | `review.suggestions.concurrency` | no | `4` | Integer 1–16. Maximum concurrent suggestion steps. |
 
+Accepted/verbatim replacements for confirmed anchored findings are posted as
+committable GitHub `suggestion` blocks on the suggestion's exact new-side line
+range when the diff validates it. Invalid ranges, marker sanitization or
+comment truncation prevent a committable block; full suggestion text stays in
+the payload.
+
 ### Custom criteria fields
 
 `review.customCriteria[]` entries require all fields below. Built-in criteria

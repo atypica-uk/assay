@@ -10,7 +10,7 @@
       "side": "RIGHT",
       "startLine": 24,
       "startSide": "RIGHT",
-      "body": "**major** · Retry deadline is not enforced\n\nThe loop checks the per-attempt timeout but never enforces the overall deadline, so slow responses can exceed `timeoutMs`.\n\n**Evidence**\n\n- *diff* (src/fetch.ts:24): The added loop never compares against the deadline.\n\n**Suggested change**\n\n```\nfor (let attempt = 0; attempt < retries; attempt += 1) {\n  if (Date.now() >= deadline) break;\n  // fetch attempt\n}\n```\n\n<!-- assay-finding:F-111111111111 -->",
+      "body": "**major** · Retry deadline is not enforced\n\nThe loop checks the per-attempt timeout but never enforces the overall deadline, so slow responses can exceed `timeoutMs`.\n\n**Evidence**\n\n- *diff* (src/fetch.ts:24): The added loop never compares against the deadline.\n\n**Suggested change**\n\n```suggestion\nfor (let attempt = 0; attempt < retries; attempt += 1) {\n  if (Date.now() >= deadline) break;\n  // fetch attempt\n}\n```\n\n<!-- assay-finding:F-111111111111 -->",
       "findingId": "F-111111111111"
     }
   ],

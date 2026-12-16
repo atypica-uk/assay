@@ -170,6 +170,26 @@ describe("diff anchors", () => {
     expect(diffExcerptForPath(parsed, "src/fetch.ts")).toContain("fetchWithRetry");
     expect(diffExcerptForPath(parsed, "missing.ts")).toBeUndefined();
   });
+
+  it("treats plus/dash-prefixed content inside a hunk as content, not file headers", () => {
+    const diff = [
+      "diff --git a/src/weird.ts b/src/weird.ts",
+      "--- a/src/weird.ts",
+      "+++ b/src/weird.ts",
+      "@@ -1,3 +1,3 @@",
+      " context",
+      "+++ added content beginning pluses",
+      "--- removed content beginning dashes",
+      "-old line",
+      "+const x = 1;",
+    ].join("\n");
+    const parsed = parseDiffChangedLines(diff);
+    const file = parsed.files.get("src/weird.ts");
+    expect(file).toBeDefined();
+    expect([...(file?.newLines ?? [])].sort((a, b) => a - b)).toEqual([1, 2, 3]);
+    expect([...(file?.addedLines ?? [])].sort((a, b) => a - b)).toEqual([2, 3]);
+    expect(parsed.files.size).toBe(1);
+  });
 });
 
 describe("suggestion vetting", () => {
