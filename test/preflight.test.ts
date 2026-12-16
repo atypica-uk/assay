@@ -826,6 +826,36 @@ describe("tracked files in dependency directories", () => {
     }
   });
 
+  it("does not charge untracked skipped entries against the scan limit", () => {
+    const repo = temp();
+    const workspace = path.join(repo, "packages", "app");
+    write(path.join(workspace, "src", "index.ts"), "app\n");
+    write(path.join(workspace, "vendor", "lib.js"), "tracked vendor\n");
+    for (let index = 0; index < 20; index += 1) {
+      write(path.join(workspace, "vendor", `untracked-${index}.js`), "untracked\n");
+    }
+    git(repo, "init", "-q");
+    git(
+      repo,
+      "add",
+      "packages/app/src/index.ts",
+      "packages/app/vendor/lib.js",
+    );
+    git(repo, "commit", "-qm", "commit tracked files with untracked siblings");
+    const before = snapshot(workspace);
+    const view = prepareIsolatedWorkspace(workspace, { env: {}, maxScanEntries: 4 });
+    try {
+      expect(readFileSync(path.join(view.workspace, "vendor", "lib.js"), "utf8")).toBe(
+        "tracked vendor\n",
+      );
+      expect(existsSync(path.join(view.workspace, "vendor", "untracked-0.js"))).toBe(false);
+      expect(view.omittedDirectories).toContain("vendor");
+      expect(snapshot(workspace)).toEqual(before);
+    } finally {
+      view.cleanup();
+    }
+  });
+
   it("reports tracked symlinks omitted from skipped directories", () => {
     const dir = temp();
     write(path.join(dir, "src", "index.ts"), "app\n");

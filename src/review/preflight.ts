@@ -107,6 +107,8 @@ export interface PrepareIsolatedWorkspaceOptions {
   tempRoot?: string;
   /** Environment used to resolve Google credential-file variables; defaults to process.env. */
   env?: NodeJS.ProcessEnv;
+  /** Maximum walked/copied entries; defaults to 50,000 and overridable for tests. */
+  maxScanEntries?: number;
 }
 
 function preflightError(message: string, cause?: unknown): AssayError {
@@ -188,14 +190,15 @@ export function credentialReasonForPath(filePath: string): string | undefined {
 export function findCredentialFiles(
   workspace: string,
   tracked: TrackedWorkspace = readTrackedWorkspace(workspace),
+  maxScanEntries: number = MAX_SCAN_ENTRIES,
 ): CredentialFinding[] {
   const findings: CredentialFinding[] = [];
   let scanned = 0;
   const countEntry = (): void => {
     scanned += 1;
-    if (scanned > MAX_SCAN_ENTRIES) {
+    if (scanned > maxScanEntries) {
       throw preflightError(
-        `Credential preflight scanned more than ${MAX_SCAN_ENTRIES} workspace entries without completing; the workspace is too large or contains a cycle`,
+        `Credential preflight scanned more than ${maxScanEntries} workspace entries without completing; the workspace is too large or contains a cycle`,
       );
     }
   };
@@ -371,15 +374,16 @@ function findInodeMatches(
   workspace: string,
   inodeReasons: ReadonlyMap<string, string>,
   tracked: TrackedWorkspace,
+  maxScanEntries: number = MAX_SCAN_ENTRIES,
 ): CredentialFinding[] {
   if (inodeReasons.size === 0) return [];
   const findings: CredentialFinding[] = [];
   let scanned = 0;
   const countEntry = (): void => {
     scanned += 1;
-    if (scanned > MAX_SCAN_ENTRIES) {
+    if (scanned > maxScanEntries) {
       throw preflightError(
-        `Credential preflight scanned more than ${MAX_SCAN_ENTRIES} workspace entries without completing; the workspace is too large or contains a cycle`,
+        `Credential preflight scanned more than ${maxScanEntries} workspace entries without completing; the workspace is too large or contains a cycle`,
       );
     }
   };
@@ -683,11 +687,12 @@ export function prepareIsolatedWorkspace(
   } catch (error) {
     throw preflightError(`Isolated workspace could not be resolved: ${root}`, error);
   }
+  const maxScanEntries = options.maxScanEntries ?? MAX_SCAN_ENTRIES;
   const tracked = readTrackedWorkspace(root);
   const hiddenMap = new Map<string, string>();
   const hiddenInodes = new Map<string, string>();
   const hiddenRealPaths = new Set<string>();
-  for (const finding of findCredentialFiles(root, tracked)) {
+  for (const finding of findCredentialFiles(root, tracked, maxScanEntries)) {
     hiddenMap.set(finding.path, finding.reason);
   }
   const env = options.env ?? process.env;
@@ -695,7 +700,7 @@ export function prepareIsolatedWorkspace(
   for (const finding of envScan.findings) {
     if (!hiddenMap.has(finding.path)) hiddenMap.set(finding.path, finding.reason);
   }
-  for (const finding of findInodeMatches(root, envScan.inodeReasons, tracked)) {
+  for (const finding of findInodeMatches(root, envScan.inodeReasons, tracked, maxScanEntries)) {
     if (!hiddenMap.has(finding.path)) hiddenMap.set(finding.path, finding.reason);
   }
   for (const relative of hiddenMap.keys()) {
@@ -798,9 +803,9 @@ export function prepareIsolatedWorkspace(
     }
     const countEntry = (): void => {
       copiedEntries += 1;
-      if (copiedEntries > MAX_SCAN_ENTRIES) {
+      if (copiedEntries > maxScanEntries) {
         throw preflightError(
-          `Isolated workspace masking scanned more than ${MAX_SCAN_ENTRIES} workspace entries without completing`,
+          `Isolated workspace masking scanned more than ${maxScanEntries} workspace entries without completing`,
         );
       }
     };
