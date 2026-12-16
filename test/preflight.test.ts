@@ -198,6 +198,7 @@ describe("credential preflight", () => {
     write(path.join(dir, "service-account-key.json"));
     write(path.join(dir, "gcp-service-account.json"));
     write(path.join(dir, "google_credentials.json"));
+    write(path.join(dir, "gha-creds-test.json"));
     write(path.join(dir, "src", "index.ts"));
     write(path.join(dir, "docs", "notes.md"));
 
@@ -214,6 +215,7 @@ describe("credential preflight", () => {
         "service-account-key.json",
         "gcp-service-account.json",
         "google_credentials.json",
+        "gha-creds-test.json",
       ]),
     );
     // Conventional placeholder env files are safe by convention.
@@ -317,6 +319,60 @@ describe("isolated workspace masking", () => {
       view.cleanup();
     } finally {
       view.cleanup();
+    }
+  });
+
+  it("hides gha-creds files and files referenced by Google credential env vars", () => {
+    const dir = temp();
+    write(path.join(dir, "gha-creds-test.json"), "GHA_SECRET=gha-secret-value");
+    write(path.join(dir, "ordinary-creds.json"), "ORDINARY_SECRET=ordinary-secret-value");
+    write(path.join(dir, "linked-target.json"), "LINK_SECRET=link-secret-value");
+    symlinkSync("linked-target.json", path.join(dir, "linked-creds.json"));
+    const variables = [
+      "GOOGLE_APPLICATION_CREDENTIALS",
+      "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE",
+      "GOOGLE_GHA_CREDS_PATH",
+    ] as const;
+    for (const variable of variables) {
+      const before = snapshot(dir);
+      const view = prepareIsolatedWorkspace(dir, {
+        env: { [variable]: path.join(dir, "ordinary-creds.json") },
+      });
+      try {
+        const hidden = new Map(view.hidden.map((entry) => [entry.path, entry.reason]));
+        expect(hidden.has("gha-creds-test.json")).toBe(true);
+        expect(hidden.get("ordinary-creds.json")).toContain(variable);
+        expect(existsSync(path.join(view.workspace, "gha-creds-test.json"))).toBe(false);
+        expect(existsSync(path.join(view.workspace, "ordinary-creds.json"))).toBe(false);
+        expect(readFileSync(path.join(dir, "gha-creds-test.json"), "utf8")).toBe(
+          "GHA_SECRET=gha-secret-value",
+        );
+        expect(readFileSync(path.join(dir, "ordinary-creds.json"), "utf8")).toBe(
+          "ORDINARY_SECRET=ordinary-secret-value",
+        );
+        const warning = hiddenCredentialsWarning(view.hidden);
+        expect(warning).toContain("gha-creds-test.json");
+        expect(warning).toContain("ordinary-creds.json");
+        expect(warning).not.toContain("gha-secret-value");
+        expect(warning).not.toContain("ordinary-secret-value");
+        expect(snapshot(dir)).toEqual(before);
+      } finally {
+        view.cleanup();
+      }
+    }
+
+    const symlinkView = prepareIsolatedWorkspace(dir, {
+      env: { GOOGLE_GHA_CREDS_PATH: path.join(dir, "linked-creds.json") },
+    });
+    try {
+      const hidden = new Map(symlinkView.hidden.map((entry) => [entry.path, entry.reason]));
+      expect(hidden.has("linked-creds.json")).toBe(true);
+      expect(hidden.has("linked-target.json")).toBe(true);
+      expect(existsSync(path.join(symlinkView.workspace, "linked-creds.json"))).toBe(false);
+      expect(existsSync(path.join(symlinkView.workspace, "linked-target.json"))).toBe(false);
+      expect(JSON.stringify(snapshot(symlinkView.workspace))).not.toContain("LINK_SECRET");
+    } finally {
+      symlinkView.cleanup();
     }
   });
 
@@ -518,6 +574,7 @@ describe("engine integration", () => {
     const dir = temp();
     write(path.join(dir, ".env.development"), "ASSAY_SECRET=must-not-reach-model");
     write(path.join(dir, ".env.example"), "EXAMPLE=1");
+    write(path.join(dir, "vertex-creds.json"), "VERTEX_SECRET=vertex-secret-value");
     write(path.join(dir, "src", "app.ts"), "const ok = true;\n");
     const before = snapshot(dir);
     const diff = [
@@ -582,6 +639,7 @@ describe("engine integration", () => {
         expect(shadow).toBeDefined();
         expect(shadow).not.toBe(dir);
         expect(existsSync(path.join(shadow!, ".env.development"))).toBe(false);
+        expect(existsSync(path.join(shadow!, "vertex-creds.json"))).toBe(false);
         expect(existsSync(path.join(shadow!, ".env.example"))).toBe(true);
         return fakeFoundry(resolved, outputs, prompts, state);
       },
@@ -591,7 +649,7 @@ describe("engine integration", () => {
       await onLinux(() =>
         engine.review(context, config, {
           workspace: dir,
-          env: {},
+          env: { GOOGLE_APPLICATION_CREDENTIALS: path.join(dir, "vertex-creds.json") },
           onWarning: (message) => warnings.push(message),
         }),
       ),
@@ -601,8 +659,11 @@ describe("engine integration", () => {
     expect(state.closed).toBe(true);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain(".env.development");
+    expect(warnings[0]).toContain("vertex-creds.json");
+    expect(warnings[0]).toContain("GOOGLE_APPLICATION_CREDENTIALS");
     expect(warnings[0]).toContain("credential-shaped");
     expect(warnings[0]).not.toContain("must-not-reach-model");
+    expect(warnings[0]).not.toContain("vertex-secret-value");
     expect(shadow).toBeDefined();
     expect(existsSync(shadow!)).toBe(false);
     expect(snapshot(dir)).toEqual(before);
@@ -610,8 +671,10 @@ describe("engine integration", () => {
     for (const agent of ["assay-finder", "assay-verifier", "assay-suggester"]) {
       const prompt = prompts[agent]?.[0] ?? "";
       expect(prompt).toContain(".env.development");
+      expect(prompt).toContain("vertex-creds.json");
       expect(prompt).toContain("intentionally hidden");
       expect(prompt).not.toContain("must-not-reach-model");
+      expect(prompt).not.toContain("vertex-secret-value");
       expect(prompt).not.toContain("ASSAY_SECRET");
     }
     expect(prompts["assay-finder"]?.[0]).toContain("src/app.ts");

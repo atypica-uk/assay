@@ -157,10 +157,13 @@ Isolated mode host requirements:
   container;
 - optional brokered tools and host-side provider proxying;
 - credential-shaped files (`.env`, `.env.development`, `.git-credentials`,
-  `.netrc`, Google credential JSON and similar names) are hidden from every
-  agent stage through a filtered workspace view, including tracked and untracked
-  files and symlinks or hard links to them; placeholders such as
-  `.env.example` stay visible. The host checkout is unchanged, matching
+  `.netrc`, Google credential JSON, `gha-creds-*.json` and similar names) are
+  hidden from every agent stage through a filtered workspace view, including
+  tracked and untracked files and symlinks or hard links to them; workspace
+  files referenced by `GOOGLE_APPLICATION_CREDENTIALS`,
+  `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE` or `GOOGLE_GHA_CREDS_PATH` are hidden
+  regardless of filename, while placeholders such as `.env.example` stay
+  visible. The host checkout is unchanged, matching
   changed-file diff blocks are withheld, and a warning lists hidden paths (never
   contents). Scan or masking failures stop the run with `CONFIG_INVALID` before
   any model call;

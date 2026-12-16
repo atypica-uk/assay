@@ -35,10 +35,14 @@ workspace.
 Isolated mode hides credential-shaped files instead of refusing the run. Before
 any model call it builds a filtered workspace view without files matching the
 name rules (`.env`, `.env.development`, `.env.local`, `.git-credentials`,
-`.netrc`, Google application-default/OAuth/service-account credential JSON and
-similar high-confidence names), plus symlinks and hard links to them. The host
-checkout is left unchanged, so a clean checkout can contain committed files
-such as `.env.development` and still be reviewed. Conventional placeholders
+`.netrc`, Google application-default/OAuth/service-account credential JSON,
+`gha-creds-*.json` from `google-github-actions/auth` and similar high-confidence
+names), plus any workspace file referenced by `GOOGLE_APPLICATION_CREDENTIALS`,
+`CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE` or `GOOGLE_GHA_CREDS_PATH`, and
+symlinks and hard links to them. The host checkout is left unchanged, so a
+clean checkout can contain committed files such as `.env.development` and still
+be reviewed, and host-side Vertex authentication can keep using a Google
+credential file in the checkout. Conventional placeholders
 such as `.env.example`, `.env.sample`, `.env.template`, `.env.dist` and
 `.env.defaults` remain visible. Dependency and cache directories skipped by the
 scan are omitted from the filtered view. Every isolated agent stage (finder,

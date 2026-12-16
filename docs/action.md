@@ -129,6 +129,34 @@ with explicit per-stage guard policies and optional brokered tools. The host
 checkout is unchanged and a warning lists hidden paths. The checkout still must
 not contain credentials.
 
+## Google authentication with google-github-actions/auth
+
+When using Vertex/ADC with isolated mode, run
+[`google-github-actions/auth`](https://github.com/google-github-actions/auth)
+after checkout and before Assay:
+
+```yaml
+- uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+  with:
+    workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+    service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+- uses: atypica-uk/assay@v0
+  with:
+    config: assay.json
+    dry-run: "true"
+```
+
+The Google auth action writes a credential file into the workspace by default
+(usually `gha-creds-*.json`) and exports `GOOGLE_APPLICATION_CREDENTIALS`,
+`CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE` and `GOOGLE_GHA_CREDS_PATH`. Isolated
+mode hides name-matched `gha-creds-*.json` files and any workspace file pointed
+to by those environment variables, whatever its filename, from the filtered
+agent view. Hidden paths are listed in the warning and in agent prompts without
+their contents. The file stays in the host checkout, so Assay's host-side Vertex
+plugin can still mint tokens; do not move or delete it for Assay. If your
+Google login uses Workload Identity Federation, grant the workflow
+`id-token: write` in addition to Assay's read scopes.
+
 ## Concurrency
 
 Group runs by pull request so a new push supersedes an in-flight review:

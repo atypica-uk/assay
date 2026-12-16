@@ -59,8 +59,16 @@ const CREDENTIAL_BASENAMES: ReadonlyArray<[RegExp, string]> = [
   [/^application_default_credentials\.json$/i, "Google application-default credentials"],
   [/^client_secret[^/]*\.json$/i, "Google OAuth client secret"],
   [/^google[-_]credentials[^/]*\.json$/i, "Google credential file"],
+  [/^gha-creds-[^/]*\.json$/i, "Google GitHub Actions credential file"],
   [/service-account[^/]*\.json$/i, "Google service-account key"],
 ];
+
+/** Environment variables whose target files must stay out of the agent view. */
+const CREDENTIAL_ENV_VARS = [
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE",
+  "GOOGLE_GHA_CREDS_PATH",
+] as const;
 
 /** Bound on walked entries so a pathological workspace cannot hang the run. */
 const MAX_SCAN_ENTRIES = 50_000;
@@ -88,6 +96,8 @@ export interface IsolatedWorkspaceView {
 export interface PrepareIsolatedWorkspaceOptions {
   /** Parent directory for the temporary view; defaults to the OS temp directory. */
   tempRoot?: string;
+  /** Environment used to resolve Google credential-file variables; defaults to process.env. */
+  env?: NodeJS.ProcessEnv;
 }
 
 function preflightError(message: string, cause?: unknown): AssayError {
@@ -176,6 +186,65 @@ function isInside(parent: string, child: string): boolean {
       relative !== ".." &&
       !path.isAbsolute(relative))
   );
+}
+
+function workspaceRelativePath(
+  root: string,
+  rootReal: string,
+  candidate: string,
+): string | undefined {
+  for (const base of [root, rootReal]) {
+    if (!isInside(base, candidate)) continue;
+    const relative = path.relative(base, candidate);
+    if (relative !== "") return relative;
+  }
+  return undefined;
+}
+
+function findEnvironmentCredentialFiles(
+  root: string,
+  rootReal: string,
+  env: NodeJS.ProcessEnv,
+): CredentialFinding[] {
+  const found = new Map<string, CredentialFinding>();
+  for (const variable of CREDENTIAL_ENV_VARS) {
+    const raw = env[variable];
+    if (raw === undefined || raw.trim() === "") continue;
+    const value = raw.trim();
+    const candidates = path.isAbsolute(value)
+      ? [path.resolve(value)]
+      : [...new Set([path.resolve(root, value), path.resolve(value)])];
+    for (const candidate of candidates) {
+      const relative = workspaceRelativePath(root, rootReal, candidate);
+      if (relative === undefined) continue;
+      const sourcePath = path.join(root, relative);
+      let stats;
+      try {
+        stats = lstatSync(sourcePath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+        throw preflightError(
+          `Isolated workspace scan could not inspect credential path referenced by ${variable}`,
+          error,
+        );
+      }
+      if (stats.isDirectory()) continue;
+      if (!stats.isFile() && !stats.isSymbolicLink()) continue;
+      const reason = `credential file referenced by ${variable}`;
+      if (!found.has(relative)) found.set(relative, { path: relative, reason });
+      try {
+        const real = realpathSync(sourcePath);
+        if (isInside(rootReal, real)) {
+          const realRelative = path.relative(rootReal, real);
+          if (realRelative !== "" && !found.has(realRelative)) {
+            found.set(realRelative, { path: realRelative, reason });
+          }
+        }
+      } catch {
+      }
+    }
+  }
+  return [...found.values()].sort((left, right) => left.path.localeCompare(right.path));
 }
 
 function unquoteGitPath(raw: string): string {
@@ -402,14 +471,20 @@ export function prepareIsolatedWorkspace(
   const hiddenRealPaths = new Set<string>();
   for (const finding of findCredentialFiles(root)) {
     hiddenMap.set(finding.path, finding.reason);
-    const hiddenPath = path.join(root, finding.path);
+  }
+  const env = options.env ?? process.env;
+  for (const finding of findEnvironmentCredentialFiles(root, rootReal, env)) {
+    if (!hiddenMap.has(finding.path)) hiddenMap.set(finding.path, finding.reason);
+  }
+  for (const relative of hiddenMap.keys()) {
+    const hiddenPath = path.join(root, relative);
     try {
       const stats = lstatSync(hiddenPath, { bigint: true });
-      hiddenInodes.set(`${stats.dev}:${stats.ino}`, finding.path);
+      hiddenInodes.set(`${stats.dev}:${stats.ino}`, relative);
       if (!stats.isSymbolicLink()) hiddenRealPaths.add(realpathSync(hiddenPath));
     } catch (error) {
       throw preflightError(
-        `Isolated workspace scan could not inspect credential-shaped path: ${finding.path}`,
+        `Isolated workspace scan could not inspect credential-shaped path: ${relative}`,
         error,
       );
     }
@@ -499,6 +574,7 @@ export function prepareIsolatedWorkspace(
       const relative = path.join(relativeDir, entry.name);
       const sourcePath = path.join(sourceDir, entry.name);
       const targetPath = path.join(shadow, relative);
+      if (hiddenMap.has(relative)) continue;
       if (entry.isSymbolicLink()) {
         const reason = classifyBasename(entry.name);
         if (reason !== undefined) {

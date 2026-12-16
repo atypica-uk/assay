@@ -188,7 +188,7 @@ export function createFoundryReviewEngine(
         let hiddenFiles: CredentialFinding[] = [];
         if (effective.runtime.mode === "isolated") {
           assertIsolatedHost();
-          isolated = prepareIsolatedWorkspace(engineOptions.workspace);
+          isolated = prepareIsolatedWorkspace(engineOptions.workspace, { env });
           agentWorkspace = isolated.workspace;
           const changedHidden = findCredentialPaths(
             context.files.flatMap((file) => [
