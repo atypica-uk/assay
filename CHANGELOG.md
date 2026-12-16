@@ -4,6 +4,46 @@ All notable changes are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-16
+
+### Added
+
+- Publish only confirmed findings in the posted review body, inline comments,
+  annotations and summarizer input. Refuted, unverified and low-confidence
+  candidates stay in the JSON payload and telemetry for debugging/evaluation;
+  unknown and low-confidence candidates are disclosed in separate one-line
+  counts, and policy-gate findings remain published. A review with no confirmed
+  findings says so briefly.
+- Distinct `low_confidence` verification status and verifier-confidence
+  semantics: completed verdicts use verifier confidence, `refuted` is terminal
+  regardless of confidence, `unknown` is reserved for verifier failure,
+  malformed/empty output, missing verification or disagreement, and
+  low-confidence confirmations cannot block, force `comment`, and are reported
+  separately in policy, telemetry, Prometheus, job summaries and evaluation.
+- Concise posted review bodies with a host-enforced 3-sentence / 500-character
+  overview bound, non-inline confirmed findings only, reduced-coverage notes
+  only when coverage was reduced, no residual-risks section in the body, and
+  full detail retained in the JSON payload.
+- Deterministic duplicate merging for differently worded reports of the same
+  issue at overlapping anchors while keeping tested same-location distinct
+  issues separate; the lexical-heuristic tradeoff is tracked as FUP-4.
+- Committable GitHub `suggestion` blocks for accepted vetted suggestions,
+  attached to the suggestion's exact new-side line range when the diff
+  validates it, with fences longer than any backtick run, verbatim replacement
+  indentation/deletions, and safe fallback on invalid ranges, marker
+  sanitization or truncation (never a partial suggestion block).
+
+### Fixed
+
+- Duplicate-draft merging no longer lets a low-confidence `confirmed` or
+  `refuted` verification overwrite an `unknown` verifier outcome; any unknown
+  duplicate leaves the merge unverified.
+- Public review bodies hide internal verification-failed/low-confidence notes
+  and place candidate disclosures before findings so truncation cannot drop
+  them.
+- Hunk content beginning with plus/dash markers is no longer misread as a file
+  header during suggestion-range validation.
+
 ## [0.1.2] - 2026-12-16
 
 ### Added
@@ -62,6 +102,7 @@ All notable changes are documented in this file. The format follows
   per-stage allowlists; broker-sidecar egress enforcement remains tracked in
   Foundry #128.
 
+[0.2.0]: https://github.com/atypica-uk/assay/releases/tag/v0.2.0
 [0.1.2]: https://github.com/atypica-uk/assay/releases/tag/v0.1.2
 [0.1.1]: https://github.com/atypica-uk/assay/releases/tag/v0.1.1
 [0.1.0]: https://github.com/atypica-uk/assay/releases/tag/v0.1.0
