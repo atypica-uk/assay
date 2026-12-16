@@ -391,6 +391,20 @@ export interface LoadedConfig {
   config: AssayConfig;
 }
 
+/** Resolution options for a workspace override. */
+export interface ResolveConfigOptions {
+  /** Replace paths.workspace for this resolution. */
+  workspace?: string;
+  /** Base directory for a relative workspace override; defaults to process.cwd(). */
+  workspaceCwd?: string;
+}
+
+/** Options for loading a configuration file. */
+export interface LoadConfigOptions {
+  /** Replace paths.workspace; relative values resolve from the load cwd. */
+  workspace?: string;
+}
+
 function invalid(message: string, details?: unknown, cause?: unknown): never {
   throw new AssayError({ code: "CONFIG_INVALID", message, details, cause });
 }
@@ -452,6 +466,7 @@ export function resolveConfig(
   raw: unknown,
   configPath: string,
   directory: string = path.dirname(configPath),
+  options: ResolveConfigOptions = {},
 ): LoadedConfig {
   const parsed = assayConfigSchema.safeParse(raw);
   if (!parsed.success) {
@@ -464,15 +479,23 @@ export function resolveConfig(
     });
   }
 
-  const workspace = path.resolve(directory, parsed.data.paths.workspace);
+  const override = options.workspace;
+  if (override !== undefined && override.trim() === "") {
+    invalid("Workspace override must not be blank");
+  }
+  const workspace =
+    override === undefined
+      ? path.resolve(directory, parsed.data.paths.workspace)
+      : path.resolve(options.workspaceCwd ?? process.cwd(), override);
+  const label = override === undefined ? "Configured workspace" : "Workspace";
   let stats;
   try {
     stats = statSync(workspace);
   } catch (error) {
-    invalid(`Configured workspace does not exist: ${workspace}`, undefined, error);
+    invalid(`${label} does not exist: ${workspace}`, undefined, error);
   }
   if (!stats.isDirectory()) {
-    invalid(`Configured workspace is not a directory: ${workspace}`);
+    invalid(`${label} is not a directory: ${workspace}`);
   }
   const keyFilename = parsed.data.runtime.vertex?.keyFilename;
   if (keyFilename !== undefined) {
@@ -486,7 +509,15 @@ export function resolveConfig(
 }
 
 /** Loads, parses and validates an Assay configuration file. */
-export function loadConfig(file: string, cwd: string = process.cwd()): LoadedConfig {
+export function loadConfig(
+  file: string,
+  cwd: string = process.cwd(),
+  options: LoadConfigOptions = {},
+): LoadedConfig {
   const document = readConfigDocument(file, cwd);
-  return resolveConfig(document.raw, document.path, document.directory);
+  return resolveConfig(document.raw, document.path, document.directory, {
+    ...(options.workspace === undefined
+      ? {}
+      : { workspace: options.workspace, workspaceCwd: cwd }),
+  });
 }

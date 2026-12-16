@@ -16,8 +16,12 @@ aborts to `130` (`SIGINT`) or `143` (`SIGTERM`).
   is listed in [Configuration](configuration.md).
 - **`Configuration must be a .json, .yaml or .yml file`** — rename the config
   to one of the accepted extensions.
-- **`Configured workspace does not exist`** — `paths.workspace` resolves
-  relative to the config file directory; create the directory or use `.`.
+- **`Configured workspace does not exist` / `Workspace does not exist`** —
+  `paths.workspace` resolves relative to the config file directory. Override it
+  for one run with `--workspace <path>` (relative paths then resolve from the
+  current working directory), or create the directory/use `.`. The override is
+  accepted by both `review` and `validate-config`, and takes precedence even
+  when the configured workspace is missing.
 - **Unknown variant / variant cannot be validated** — add a `modelMetadata`
   entry for the provider and model id whose `variants` includes the configured
   variant, or remove the variant. See [Provider setup](providers.md#variants-and-model-metadata).

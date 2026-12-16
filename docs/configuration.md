@@ -7,12 +7,16 @@ out-of-range values fail with `CONFIG_INVALID`. `.json`, `.yaml` and `.yml`
 extensions are accepted; other extensions also fail with `CONFIG_INVALID`.
 
 All paths in the configuration are repository-relative where noted. The
-workspace path is resolved against the configuration file directory. Credentials
-are never stored in the configuration: fields name environment variables or, for
+configured `paths.workspace` path is resolved against the configuration file
+directory. The CLI `--workspace <path>` flag overrides `paths.workspace` for one
+`review` or `validate-config` run; relative override paths resolve against the
+current working directory instead. Credentials are never stored in the
+configuration: fields name environment variables or, for
 `runtime.vertex.keyFilename`, host paths outside the workspace.
 
-Run `assay validate-config --config assay.json` to validate a file and print the
-resolved workspace and primary model.
+Run `assay validate-config --config assay.json` (optionally with
+`--workspace <path>`) to validate a file and print the resolved workspace and
+primary model.
 
 ## Top-level fields
 
@@ -293,7 +297,7 @@ when a library caller wants to compose additional Foundry plugins.
 
 | Field | Required | Default | Validation and behaviour |
 | --- | --- | --- | --- |
-| `paths.workspace` | no | `.` | String 1–4096 chars resolved against the configuration file directory (absolute paths remain absolute). The resolved path must exist and be a directory. It is the checkout the embedded review engine reads. |
+| `paths.workspace` | no | `.` | String 1–4096 chars resolved against the configuration file directory (absolute paths remain absolute). Overridden for one run by CLI `--workspace <path>`, whose relative path resolves from the current working directory. The resolved path must exist and be a directory. It is the checkout the review engine reads. |
 
 `access` controls whether a pull-request event may trigger a review:
 

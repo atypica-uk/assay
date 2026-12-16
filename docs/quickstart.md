@@ -64,6 +64,26 @@ For reproducible CI installs, pin an exact version with
 `npm install --save-exact @atypica/assay@<version>` and use the matching GitHub
 Action tag (or `@v0` for the moving compatible major tag).
 
+### Override the workspace for one run
+
+Use `--workspace <path>` on `review` or `validate-config` when one shared
+configuration should target another checkout. Relative override paths resolve
+from the current working directory, unlike `paths.workspace`, which resolves
+from the configuration file directory. The override takes precedence even if
+the configured workspace does not exist.
+
+```sh
+node dist/cli.js validate-config \
+  --config assay.example.json \
+  --workspace /path/to/checkout
+
+node dist/cli.js review --config ~/shared/assay.json --workspace . \
+  --github --repo owner/name --pr 123 --dry-run
+```
+
+The overridden path must exist and be a directory, and isolated-mode workspace
+safety checks (`runtime.vertex.keyFilename`, credential preflight) apply to it.
+
 ## Local run from a clean checkout
 
 From the repository root:

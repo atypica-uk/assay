@@ -43,15 +43,16 @@ export function defaultIO(): CliIO {
 const HELP = `Assay — agentic pull-request review
 
 Usage:
-  assay review --config <file> [--github [--repo <owner/name>] [--pr <number>] | --fixture <dir> | --event <file>] [--dry-run] [--engine foundry|noop] [--output <file>]
+  assay review --config <file> [--workspace <path>] [--github [--repo <owner/name>] [--pr <number>] | --fixture <dir> | --event <file>] [--dry-run] [--engine foundry|noop] [--output <file>]
   assay eval run [--corpus <dir>] [--mode replay|live] [--filter <ids>] [--config <file>] [--thresholds <file>] [--baseline <file>]
   assay eval compare [--corpus <dir>] [--mode replay|live] [--config-a <file>] [--config-b <file>]
-  assay validate-config [--config <file>]
+  assay validate-config [--config <file>] [--workspace <path>]
   assay version
   assay help
 
 Review options:
   --config <file>   Configuration file (default: assay.json)
+  --workspace <path> Override paths.workspace for this run; relative paths resolve from cwd (paths.workspace resolves from the config file directory)
   --github          Prefetch bounded PR context from the GitHub REST API
   --repo <name>     Repository owner/name for --github (default: GITHUB_REPOSITORY)
   --pr <number>     Pull request number for --github (default: from the event)
@@ -74,6 +75,7 @@ type EngineName = "foundry" | "noop";
 
 interface ReviewArgs {
   config: string;
+  workspace?: string;
   github: boolean;
   fixture?: string;
   event?: string;
@@ -149,6 +151,13 @@ function parseReviewArgs(args: readonly string[]): ReviewArgs {
       case "--config": {
         const [value, next] = takeValue(args, index, name);
         parsed.config = value;
+        index = next;
+        break;
+      }
+      case "--workspace": {
+        const [value, next] = takeValue(args, index, name);
+        if (value.trim() === "") usage("--workspace requires a value");
+        parsed.workspace = value;
         index = next;
         break;
       }
@@ -235,21 +244,31 @@ function parseReviewArgs(args: readonly string[]): ReviewArgs {
   return parsed;
 }
 
-function parseConfigArg(args: readonly string[]): string {
-  let config = "assay.json";
+interface ValidateConfigArgs {
+  config: string;
+  workspace?: string;
+}
+
+function parseValidateConfigArgs(args: readonly string[]): ValidateConfigArgs {
+  const parsed: ValidateConfigArgs = { config: "assay.json" };
   const seen = new Set<string>();
   let index = 0;
   while (index < args.length) {
     const flag = args[index]!;
     const name = flag.split("=")[0]!;
-    if (name !== "--config") usage(`Unknown option: ${flag}`);
+    if (name !== "--config" && name !== "--workspace") usage(`Unknown option: ${flag}`);
     if (seen.has(name)) usage(`${name} was provided more than once`);
     seen.add(name);
     const [value, next] = takeValue(args, index, name);
-    config = value;
+    if (name === "--config") {
+      parsed.config = value;
+    } else {
+      if (value.trim() === "") usage("--workspace requires a value");
+      parsed.workspace = value;
+    }
     index = next;
   }
-  return config;
+  return parsed;
 }
 
 function writeTelemetryOutputs(
@@ -295,7 +314,9 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
   if (parsed.result !== undefined && parsed.dryRun) {
     usage("--result requires real submission (omit --dry-run)");
   }
-  const config = loadConfig(parsed.config, io.cwd);
+  const config = loadConfig(parsed.config, io.cwd, {
+    ...(parsed.workspace === undefined ? {} : { workspace: parsed.workspace }),
+  });
   const telemetry: ReviewTelemetry = createTelemetryForConfig(config.config);
   if (parsed.fixture !== undefined && parsed.event !== undefined) {
     usage("Provide either --fixture or --event, not both");
@@ -425,7 +446,10 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
 }
 
 function validateConfig(args: readonly string[], io: CliIO): void {
-  const loaded = loadConfig(parseConfigArg(args), io.cwd);
+  const parsed = parseValidateConfigArgs(args);
+  const loaded = loadConfig(parsed.config, io.cwd, {
+    ...(parsed.workspace === undefined ? {} : { workspace: parsed.workspace }),
+  });
   const resolved = resolveReviewProfile(loaded.config);
   try {
     buildFoundryConfig(resolved.config, [], { workspace: loaded.workspace });

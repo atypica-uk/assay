@@ -7,6 +7,7 @@ export {
   type AssayConfig,
   type AssayLimits,
   type AssayModel,
+  type LoadConfigOptions,
   type LoadedConfig,
   type ModelChains,
   type ReviewConfig,

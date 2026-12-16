@@ -372,7 +372,9 @@ host. The model never chooses the review event, comments or labels:
   labels and reviewer requests.
 - Credentials are referenced by environment-variable name, never stored in the
   configuration or printed.
-- `paths.workspace` is resolved relative to the configuration file.
+- `paths.workspace` is resolved relative to the configuration file. Override it
+  for one `review` or `validate-config` run with `--workspace <path>`; relative
+  override paths resolve from the current working directory.
 
 See [docs/configuration.md](docs/configuration.md) for every field, default and
 validation bound, [docs/providers.md](docs/providers.md) for credentials and

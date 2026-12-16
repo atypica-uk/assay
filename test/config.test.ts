@@ -130,6 +130,79 @@ describe("config", () => {
     expect(loaded.workspace).toBe(dir);
   });
 
+  it("supports a workspace override including when the configured workspace is missing", () => {
+    const dir = temp();
+    const configDir = path.join(dir, "configs");
+    const cwd = path.join(dir, "work");
+    const checkout = path.join(cwd, "checkout");
+    mkdirSync(configDir, { recursive: true });
+    mkdirSync(checkout, { recursive: true });
+    const file = path.join(configDir, "assay.json");
+    write(
+      file,
+      JSON.stringify({
+        ...MINIMAL,
+        paths: { workspace: "missing-workspace" },
+      }),
+    );
+
+    expectCode(() => loadConfig(file, cwd), "CONFIG_INVALID");
+    expect(loadConfig(file, cwd, { workspace: "checkout" }).workspace).toBe(checkout);
+    expect(loadConfig(file, cwd, { workspace: checkout }).workspace).toBe(checkout);
+
+    const missing = expectCode(
+      () => loadConfig(file, cwd, { workspace: "missing-override" }),
+      "CONFIG_INVALID",
+    );
+    expect(missing.message).toContain("Workspace does not exist");
+    expect(missing.message).toContain(path.join(cwd, "missing-override"));
+    write(path.join(cwd, "not-a-dir"), "file");
+    const notDirectory = expectCode(
+      () => loadConfig(file, cwd, { workspace: "not-a-dir" }),
+      "CONFIG_INVALID",
+    );
+    expect(notDirectory.message).toContain("Workspace is not a directory");
+    expectCode(() => loadConfig(file, cwd, { workspace: "  " }), "CONFIG_INVALID");
+  });
+
+  it("applies Vertex key-file and workspace validation to the override", () => {
+    const dir = temp();
+    const configDir = path.join(dir, "configs");
+    const cwd = path.join(dir, "work");
+    const checkout = path.join(cwd, "checkout");
+    mkdirSync(configDir, { recursive: true });
+    mkdirSync(checkout, { recursive: true });
+    const key = path.join(cwd, "service-account.json");
+    const file = path.join(configDir, "assay.json");
+    write(
+      file,
+      JSON.stringify({
+        ...MINIMAL,
+        runtime: {
+          mode: "isolated",
+          vertex: { project: "test-project", keyFilename: key },
+        },
+        paths: { workspace: "missing-workspace" },
+      }),
+    );
+
+    expect(loadConfig(file, cwd, { workspace: "checkout" }).workspace).toBe(checkout);
+    const inside = path.join(checkout, "key.json");
+    write(file, JSON.stringify({
+      ...MINIMAL,
+      runtime: {
+        mode: "isolated",
+        vertex: { project: "test-project", keyFilename: inside },
+      },
+      paths: { workspace: "missing-workspace" },
+    }));
+    const error = expectCode(
+      () => loadConfig(file, cwd, { workspace: "checkout" }),
+      "CONFIG_INVALID",
+    );
+    expect(error.message).toContain("runtime.vertex.keyFilename");
+  });
+
   it("fails with CONFIG_MISSING when the file does not exist", () => {
     const dir = temp();
     expectCode(() => loadConfig("missing.json", dir), "CONFIG_MISSING");
