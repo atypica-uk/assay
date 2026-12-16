@@ -7,12 +7,16 @@ import type { ReviewTelemetry } from "../telemetry/collector.js";
 export interface ReviewEngineOptions {
   /** Absolute path to the checked-out repository. */
   workspace: string;
+  /** Skip the PR-head workspace check and print a warning instead. */
+  allowWorkspaceMismatch?: boolean;
   /** Single model override for all review stages (local development/eval). */
   modelOverride?: AssayModel;
   telemetry?: ReviewTelemetry;
   env?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
   onEvent?: (event: unknown) => void;
+  /** Receives non-fatal host warnings, such as a workspace override warning. */
+  onWarning?: (message: string) => void;
 }
 
 /** A review implementation; the no-op engine is replaced by Foundry. */

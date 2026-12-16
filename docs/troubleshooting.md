@@ -35,6 +35,15 @@ aborts to `130` (`SIGINT`) or `143` (`SIGTERM`).
 - **`[CONTEXT_INVALID]` missing GitHub token** — set the environment variable
   named by `github.tokenEnv` (default `GITHUB_TOKEN`). Local GitHub runs always
   require a token even for public reads in the current implementation.
+- **`[CONTEXT_INVALID]` `Workspace HEAD does not match PR head` /
+  `Workspace is not a git checkout` / `Workspace has uncommitted tracked changes`**
+  — for `--github` Foundry runs, the effective workspace must be a clean git
+  checkout at the PR head. The error includes the workspace path, expected and
+  actual SHA (or the non-git/subdirectory/dirty reason). Check out the PR head
+  (for example `git -C <workspace> checkout --detach <headSha>`), pass
+  `--workspace <path>` for another checkout, or use
+  `--allow-workspace-mismatch` to continue intentionally with a warning.
+  Fixture, `--event` and `--engine noop` runs do not require this check.
 - **`[CONTEXT_INVALID]` malformed JSON/context** — fixture or event files are
   invalid, or GitHub returned an unexpected required response. Missing optional
   prefetch reads degrade into `context.degraded`; required files/PR metadata

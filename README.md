@@ -170,7 +170,10 @@ GITHUB_TOKEN=... node dist/cli.js review --config assay.example.json \
 ```
 
 Omit `--engine noop` to run the Foundry review against the prefetched context;
-the workspace must already be checked out at the PR head.
+the workspace must be a clean checkout at the PR head and repository root.
+Assay verifies this on the host and fails with `CONTEXT_INVALID` before any
+model call on a mismatch; pass `--workspace <path>` for another checkout or
+`--allow-workspace-mismatch` to continue intentionally with a warning.
 
 The same commands work without mise when Node 26.4+ is active:
 

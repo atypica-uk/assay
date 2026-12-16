@@ -299,6 +299,15 @@ when a library caller wants to compose additional Foundry plugins.
 | --- | --- | --- | --- |
 | `paths.workspace` | no | `.` | String 1–4096 chars resolved against the configuration file directory (absolute paths remain absolute). Overridden for one run by CLI `--workspace <path>`, whose relative path resolves from the current working directory. The resolved path must exist and be a directory. It is the checkout the review engine reads. |
 
+For `--github` runs using the Foundry engine, Assay verifies on the host that
+the effective workspace is a git worktree rooted at the workspace path, its
+`HEAD` equals the prefetched PR `headSha`, and there are no uncommitted tracked
+changes. A non-git directory, subdirectory, mismatched commit or dirty tracked
+tree fails with `CONTEXT_INVALID` before Foundry starts or any model call.
+`--allow-workspace-mismatch` prints a warning and continues for intentional
+mismatches. Fixture, `--event` and `--engine noop` runs are not subject to this
+check.
+
 `access` controls whether a pull-request event may trigger a review:
 
 | Field | Required | Default | Validation and behaviour |

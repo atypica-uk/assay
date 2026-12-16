@@ -14,6 +14,7 @@ import { summaryDraftSchema, type SummaryDraft } from "../../contracts/review.js
 import type { ReviewContext } from "../../context/context.js";
 import { AssayError } from "../../errors.js";
 import { resolveCriteria } from "../criteria/index.js";
+import { checkWorkspaceHead } from "../workspace.js";
 import { assertCleanWorkspace, assertIsolatedHost } from "../preflight.js";
 import { resolveReviewProfile, type ResolvedAssayConfig } from "../profile.js";
 import { reconcileCompiled } from "../reconcile.js";
@@ -146,6 +147,22 @@ export function createFoundryReviewEngine(
     async review(context, config, engineOptions) {
       if (engineOptions.signal?.aborted) {
         throw new AssayError({ code: "REVIEW_ABORTED", message: "Review was aborted" });
+      }
+      if (context.source === "github") {
+        const problem = checkWorkspaceHead(engineOptions.workspace, context.pr.headSha);
+        if (problem !== undefined) {
+          if (engineOptions.allowWorkspaceMismatch === true) {
+            engineOptions.onWarning?.(
+              `Warning: ${problem} Continuing because --allow-workspace-mismatch is set.`,
+            );
+          } else {
+            throw new AssayError({ code: "CONTEXT_INVALID", message: problem });
+          }
+        } else if (engineOptions.allowWorkspaceMismatch === true) {
+          engineOptions.onWarning?.(
+            `Warning: workspace mismatch override enabled; workspace HEAD matches PR head ${context.pr.headSha}.`,
+          );
+        }
       }
       const profile = resolveReviewProfile(config, context, {
         ...(engineOptions.modelOverride === undefined
