@@ -97,9 +97,50 @@ plugins per stage with repository/host allowlists and audit records.
 
 ## Quickstart
 
-Foundry currently requires **Node 26.4+**. The full clean-checkout walkthrough,
-including Action setup and expected output, is in
-[docs/quickstart.md](docs/quickstart.md).
+Requires **Node 26.4+**. The full walkthrough, including Action setup and
+expected output, is in [docs/quickstart.md](docs/quickstart.md).
+
+### Install from npm
+
+The published package is [`@atypica/assay`](https://www.npmjs.com/package/@atypica/assay).
+It ships the `assay` CLI and the typed library API.
+
+```sh
+npm install @atypica/assay
+npx assay version
+
+# Or install the CLI globally
+npm install -g @atypica/assay
+assay version
+```
+
+Validate a minimal `assay.json` and run a keyless dry run against a GitHub pull
+request:
+
+```sh
+cat > assay.json <<'JSON'
+{
+  "version": 1,
+  "model": { "provider": "anthropic", "model": "claude-sonnet-5-5" },
+  "provider": { "apiKeyEnv": "ANTHROPIC_API_KEY" }
+}
+JSON
+npx assay validate-config --config assay.json
+GITHUB_TOKEN=... npx assay review --config assay.json \
+  --github --repo owner/name --pr 123 --engine noop --dry-run
+```
+
+The package can also be used programmatically:
+
+```ts
+import { loadConfig, runReview } from "@atypica/assay";
+```
+
+For a reproducible CI install, pin the package version with
+`npm install --save-exact @atypica/assay@<version>`; release assets and
+`SHA256SUMS` are attached to each [GitHub release](https://github.com/atypica-uk/assay/releases).
+
+### Run from a clean checkout
 
 ```sh
 mise install

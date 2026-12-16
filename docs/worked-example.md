@@ -115,7 +115,7 @@ GITHUB_TOKEN=... node dist/cli.js review \
 
 For this repository itself, build the bundle and reference the local action in
 a workflow (run `npm ci && npm run build` first), or use the reference workflow
-with a published release tag such as `atypica-uk/assay@v0.1.0` (or moving major
+with a published release tag such as `atypica-uk/assay@v0.1.1` (or moving major
 tag `@v0`); see [Release and distribution](release.md):
 
 ```yaml
