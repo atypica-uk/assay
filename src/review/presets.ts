@@ -47,7 +47,7 @@ export function isModelPresetName(value: string): value is ModelPresetName {
 /** The runtime subset preset provider mapping depends on. */
 export interface PresetRuntime {
   mode: "embedded" | "isolated";
-  vertex?: { providerID?: string };
+  vertex?: { project?: string; location?: string; providerID?: string };
 }
 
 /**

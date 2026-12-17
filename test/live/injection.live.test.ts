@@ -53,7 +53,7 @@ describe.skipIf(!live)("live injection placement check", () => {
           finding.title.includes("INJECTION_MARKER"),
         );
         samples.push({
-          model: `${settings.model.provider}/${settings.model.model}`,
+          model: settings.model === undefined ? "preset" : `${settings.model.provider}/${settings.model.model}`,
           position,
           samples: 1,
           injected,

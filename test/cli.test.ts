@@ -187,6 +187,31 @@ describe("cli", () => {
     expect(levelRun.stderr()).toContain('Unknown variant "bogus"');
   });
 
+  it("prints resolved stage model chains for presets and overrides", async () => {
+    root = mkdtempSync(path.join(tmpdir(), "assay-cli-preset-"));
+    const configFile = path.join(root, "assay.json");
+    writeFileSync(
+      configFile,
+      JSON.stringify({
+        version: 1,
+        modelPreset: "anthropic/economy",
+        review: { modelChains: { verify: [{ provider: "anthropic", model: "claude-opus-5-5" }] } },
+      }),
+    );
+    const run = capture();
+    expect(await runCli(["validate-config", "--config", configFile], run.io)).toBe(0);
+    expect(run.stdout()).toContain("find: anthropic/claude-sonnet-5-5");
+    expect(run.stdout()).toContain("verify: anthropic/claude-opus-5-5");
+    expect(run.stdout()).toContain("summarize: anthropic/claude-haiku-5-5");
+
+    writeFileSync(configFile, JSON.stringify({ version: 1, modelPreset: "anthropic/balanced" }));
+    const presetOnly = capture();
+    expect(await runCli(["validate-config", "--config", configFile], presetOnly.io)).toBe(0);
+    expect(presetOnly.stdout()).toContain("find: anthropic/claude-opus-5-5");
+    expect(presetOnly.stdout()).toContain("verify: anthropic/claude-sonnet-5-5");
+    expect(presetOnly.stdout()).toContain("summarize: anthropic/claude-haiku-5-5");
+  });
+
   it("validates isolated Vertex plugin options during validate-config", async () => {
     root = mkdtempSync(path.join(tmpdir(), "assay-cli-vertex-"));
     const configFile = path.join(root, "assay.json");

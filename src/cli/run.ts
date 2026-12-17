@@ -468,11 +468,22 @@ function validateConfig(args: readonly string[], io: CliIO): void {
     const message = error instanceof Error ? error.message : String(error);
     throw new AssayError({ code: "CONFIG_INVALID", message });
   }
+  const chains = resolved.config.review.modelChains;
+  const formatChain = (chain: readonly AssayModel[]): string =>
+    chain
+      .map(
+        (model) =>
+          `${model.provider}/${model.model}${model.variant === undefined ? "" : `@${model.variant}`}`,
+      )
+      .join(", ");
   io.stdout(
     [
       `Configuration valid: ${loaded.path}`,
       `Workspace: ${loaded.workspace}`,
-      `Model: ${loaded.config.model.provider}/${loaded.config.model.model}`,
+      "Models:",
+      `  find: ${formatChain(chains.find)}`,
+      `  verify: ${formatChain(chains.verify)}`,
+      `  summarize: ${formatChain(chains.summarize)}`,
       "",
     ].join("\n"),
   );
