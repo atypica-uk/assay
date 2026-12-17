@@ -94,7 +94,11 @@ custom provider id, set `provider.baseUrl` to the trusted host endpoint, set
 `provider.apiKeyEnv` to the bearer key environment variable, and declare
 `modelMetadata` for its model ids and variants. The key remains host-side and
 must never enter the agent environment, generated config, logs or metrics.
-Streamed usage and cost reporting are covered by #15.
+Streamed usage and cost reporting are covered by #15. Cost on routes whose
+provider reports tokens without a price (such as isolated Vertex) is estimated
+from token counts and model pricing; see
+[Observability](observability.md#limitations) for the built-in price table,
+`modelMetadata.<provider>[].pricing` overrides and the unknown-cost output.
 
 ## Vertex
 

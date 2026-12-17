@@ -188,6 +188,7 @@ prompts.
 | --- | --- | --- | --- |
 | `modelMetadata.<provider>[].id` | yes | string, 1–200 chars | Model id to match against `model.model`. |
 | `modelMetadata.<provider>[].variants` | no | array of up to 100 strings, each 1–100 chars | Variants accepted for that model. |
+| `modelMetadata.<provider>[].pricing` | no | omitted | Token pricing in USD per million tokens used to estimate review cost when the runtime reports tokens without a cost: `input` and `output` (required, 0–100000) and optional `cache.read` / `cache.write`. Overrides the built-in Anthropic price table by model id. |
 
 Example:
 
@@ -311,7 +312,7 @@ are derived from these limits and cannot exceed them.
 | `limits.maxDiffBytes` | no | `1000000` | integer 1–20000000 | Maximum diff bytes kept from prefetch or fixture context. |
 | `limits.maxTurns` | no | `300` | integer 1–2000 | Maximum model turns per review budget. |
 | `limits.maxTokens` | no | `2000000` | integer 1–20000000 | Maximum model tokens per review budget. |
-| `limits.maxCostUsd` | no | `20` | number 0–1000 | Maximum reported model cost in USD per review budget. |
+| `limits.maxCostUsd` | no | `20` | number 0–1000 | Maximum reported (or estimated) model cost in USD per review budget. |
 | `limits.timeoutMs` | no | `2700000` | integer 1000–86400000 | Maximum wall-clock review budget in milliseconds (default 45 minutes). |
 
 Budget shares: find plus verify use 70% of the review budget (finders share
@@ -429,7 +430,7 @@ See [action and access policy](action.md#access-policy) for the decision rules.
 
 | Field | Required | Default | Validation and behaviour |
 | --- | --- | --- | --- |
-| `submit.display.cost` | no | `false` | Boolean. Show the total model cost (USD) in the collapsed `Review details` block of the posted body. |
+| `submit.display.cost` | no | `false` | Boolean. Show the total model cost (USD) in the collapsed `Review details` block of the posted body (estimated from tokens and model pricing when the runtime reports none; `unknown (no pricing for ...)` when no price is known). |
 | `submit.display.models` | no | `false` | Boolean. Show the model used per stage (`find`, `verify`, `summarize`) in `Review details`, falling back to the configured chain head when no runtime model was reported. |
 | `submit.display.pipeline` | no | `false` | Boolean. Show pipeline counts in `Review details`: finders, confirmed, refuted, unverified and deduplicated candidates. |
 | `submit.display.refuted` | no | `false` | Boolean. Show refuted candidate titles in a nested collapsed list in `Review details`. |
@@ -474,7 +475,7 @@ and review tooling (`<level>` is `quick`, `standard` or `deep`; `<stage>` is
 - **limits:** `limits.maxCostUsd`, `limits.maxDiffBytes`, `limits.maxFiles`, `limits.maxTokens`, `limits.maxTurns`, `limits.timeoutMs`
 - **model:** `model.model`, `model.provider`, `model.variant`
 - **modelPreset:** `modelPreset`
-- **modelMetadata:** `modelMetadata.<provider>[].id`, `modelMetadata.<provider>[].variants[]`
+- **modelMetadata:** `modelMetadata.<provider>[].id`, `modelMetadata.<provider>[].pricing.cache.read`, `modelMetadata.<provider>[].pricing.cache.write`, `modelMetadata.<provider>[].pricing.input`, `modelMetadata.<provider>[].pricing.output`, `modelMetadata.<provider>[].variants[]`
 - **paths:** `paths.workspace`
 - **provider:** `provider.apiKeyEnv`, `provider.baseUrl`, `provider.includeUsage`
 - **review:** `review.criteria[]`, `review.customCriteria[].exampleFinding.anchor.endLine`, `review.customCriteria[].exampleFinding.anchor.path`, `review.customCriteria[].exampleFinding.anchor.side`, `review.customCriteria[].exampleFinding.anchor.startLine`, `review.customCriteria[].exampleFinding.body`, `review.customCriteria[].exampleFinding.confidence`, `review.customCriteria[].exampleFinding.criterion`, `review.customCriteria[].exampleFinding.evidence[].detail`, `review.customCriteria[].exampleFinding.evidence[].kind`, `review.customCriteria[].exampleFinding.evidence[].line`, `review.customCriteria[].exampleFinding.evidence[].path`, `review.customCriteria[].exampleFinding.severity`, `review.customCriteria[].exampleFinding.suggestion.endLine`, `review.customCriteria[].exampleFinding.suggestion.path`, `review.customCriteria[].exampleFinding.suggestion.rationale`, `review.customCriteria[].exampleFinding.suggestion.replacement`, `review.customCriteria[].exampleFinding.suggestion.startLine`, `review.customCriteria[].exampleFinding.title`, `review.customCriteria[].id`, `review.customCriteria[].name`, `review.customCriteria[].prompt`, `review.customCriteria[].severityGuidance`, `review.customCriteria[].summary`, `review.finders`, `review.level`, `review.lowConfidenceThreshold`, `review.maxFindings`, `review.policyFile`, `review.policyFiles[]`, `review.reconcilePriorThreads`, `review.suggestions.concurrency`, `review.suggestions.enabled`, `review.suggestions.maxCount`, `review.suggestions.maxReplacementChars`, `review.summarizerModel.model`, `review.summarizerModel.provider`, `review.summarizerModel.variant`, `review.verifierConcurrency`, `review.verifierModel.model`, `review.verifierModel.provider`, `review.verifierModel.variant`, `review.verifyMode`

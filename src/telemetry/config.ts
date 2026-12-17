@@ -1,4 +1,18 @@
 import type { AssayConfig, AssayModel, ModelChains } from "../config/config.js";
+import type { TokenPricing } from "./pricing.js";
+
+/** Pricing overrides declared in `modelMetadata.<provider>[].pricing`, keyed by model id. */
+export function pricingFromModelMetadata(
+  metadata: AssayConfig["modelMetadata"],
+): Readonly<Record<string, TokenPricing>> {
+  const pricing: Record<string, TokenPricing> = {};
+  for (const models of Object.values(metadata ?? {})) {
+    for (const model of models) {
+      if (model.pricing !== undefined) pricing[model.id] = model.pricing;
+    }
+  }
+  return pricing;
+}
 import { CRITERIA_V1 } from "../review/criteria/index.js";
 import { resolvePresetChains } from "../review/presets.js";
 import { ReviewTelemetry } from "./collector.js";
@@ -43,8 +57,14 @@ export function createTelemetryForConfig(config: AssayConfig): ReviewTelemetry {
   for (const level of Object.values(config.review.levels ?? {})) {
     addChains(models, level?.models);
   }
+  const pricing = pricingFromModelMetadata(config.modelMetadata);
+  const fallbackModel = config.model === undefined
+    ? undefined
+    : `${config.model.provider}/${config.model.model}${config.model.variant === undefined ? "" : `@${config.model.variant}`}`;
   return new ReviewTelemetry({
     allowedCriteria: [...criteria],
     allowedModels: [...models],
+    pricing,
+    ...(fallbackModel === undefined ? {} : { fallbackModel }),
   });
 }

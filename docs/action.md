@@ -74,8 +74,10 @@ The host owns all writes:
   `submit.display.coverageNotes` is `summaryOnly`; policy gate/clamp notes stay
   in the payload and job summary. Residual risks and full detail stay in the
   JSON payload while the job summary keeps the bounded overview, counts,
-  coverage and usage. `submit.display` can add cost, models, pipeline counts
-  and a refuted-candidate list in a single collapsed `Review details` block.
+  coverage and usage. `submit.display` can add cost (estimated from tokens and
+  model pricing when the runtime reports none; shown as `unknown (no pricing
+  for ...)` when no price is known), models, pipeline counts and a
+  refuted-candidate list in a single collapsed `Review details` block.
 - Confirmed anchored findings become concise inline comments: severity,
   criterion (unless `submit.display.category` is off), title, the finding
   statement, a collapsed `Why` block with the verifier's reasoning, a

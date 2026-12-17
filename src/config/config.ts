@@ -149,9 +149,21 @@ const levelsSchema = z.strictObject({
   deep: levelOverrideSchema.optional(),
 });
 
+const pricingSchema = z.strictObject({
+  input: z.number().min(0).max(100_000),
+  output: z.number().min(0).max(100_000),
+  cache: z
+    .strictObject({
+      read: z.number().min(0).max(100_000).optional(),
+      write: z.number().min(0).max(100_000).optional(),
+    })
+    .optional(),
+});
+
 const declaredModelSchema = z.strictObject({
   id: z.string().min(1).max(200),
   variants: z.array(z.string().min(1).max(100)).max(100).optional(),
+  pricing: pricingSchema.optional(),
 });
 
 const modelMetadataSchema = z.record(

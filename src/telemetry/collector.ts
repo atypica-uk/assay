@@ -1,4 +1,17 @@
 import type { ReviewPayload, ReviewVerdict } from "../contracts/review.js";
+import {
+  estimateTokenCost,
+  pricingForModel,
+  type TokenPricing,
+} from "./pricing.js";
+
+interface ModelTokens {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  reasoningTokens: number;
+}
 
 /** Fixed span names emitted for one review run. */
 export const TELEMETRY_SPAN_NAMES = [
@@ -18,11 +31,18 @@ export interface TelemetrySpan {
   status: string;
 }
 
+/** How `usage.costUsd` was obtained. */
+export type CostSource = "reported" | "estimated" | "unknown" | "none";
+
 export interface TelemetryUsage {
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
+  /** Reported or estimated cost in USD; 0 when `costSource` is unknown or none. */
   costUsd: number;
+  costSource: CostSource;
+  /** Model labels that used tokens but had no known pricing (unknown cost). */
+  unpricedModels?: string[];
   turns: number;
   attempts: number;
 }
@@ -100,6 +120,10 @@ export interface TelemetrySnapshot {
 export interface TelemetryOptions {
   allowedCriteria?: readonly string[];
   allowedModels?: readonly string[];
+  /** Per-model token pricing for estimating cost when the runtime reports none. */
+  pricing?: Readonly<Record<string, TokenPricing>>;
+  /** Model label used when a usage record carries no model attribution. */
+  fallbackModel?: string;
 }
 
 const FAILURE_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -136,6 +160,10 @@ function normalizeLabel(
 export class ReviewTelemetry {
   readonly #allowedCriteria: ReadonlySet<string>;
   readonly #allowedModels: ReadonlySet<string>;
+  readonly #pricing: Readonly<Record<string, TokenPricing>> | undefined;
+  readonly #fallbackModel: string | undefined;
+  readonly #tokensByModel = new Map<string, ModelTokens>();
+  #reportedCostUsd = 0;
   readonly #seen = new WeakSet<object>();
   readonly #openSpans = new Map<string, number>();
   readonly #spans = new Map<TelemetrySpanName, TelemetrySpan>();
@@ -152,6 +180,7 @@ export class ReviewTelemetry {
     outputTokens: 0,
     totalTokens: 0,
     costUsd: 0,
+    costSource: "none",
     turns: 0,
     attempts: 0,
   };
@@ -162,6 +191,8 @@ export class ReviewTelemetry {
   constructor(options: TelemetryOptions = {}) {
     this.#allowedCriteria = new Set(options.allowedCriteria ?? []);
     this.#allowedModels = new Set(options.allowedModels ?? []);
+    this.#pricing = options.pricing;
+    this.#fallbackModel = options.fallbackModel;
   }
 
   /** Records the start time of a fixed-name span. */
@@ -360,7 +391,7 @@ export class ReviewTelemetry {
         : finite(usage.inputTokens) +
           finite(usage.outputTokens) +
           finite(usage.reasoningTokens);
-    this.#usage.costUsd += finite(usage.cost);
+    this.#reportedCostUsd += finite(usage.cost);
     this.#usage.turns += finite(usage.turns);
     this.#usage.attempts += finite(usage.attempts);
     this.#noteUsageModel(usage.model);
@@ -374,6 +405,24 @@ export class ReviewTelemetry {
         this.#toolCalls.failed += integer(counts.failed);
       }
     }
+    this.#recordTokens(this.#modelLabel(usage.model), usage);
+  }
+
+  #recordTokens(model: string | undefined, usage: Record<string, unknown>): void {
+    const label = model ?? this.#fallbackModel ?? "other";
+    const tokens = this.#tokensByModel.get(label) ?? {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      reasoningTokens: 0,
+    };
+    tokens.inputTokens += finite(usage.inputTokens);
+    tokens.outputTokens += finite(usage.outputTokens);
+    tokens.cacheReadTokens += finite(usage.cacheReadTokens);
+    tokens.cacheWriteTokens += finite(usage.cacheWriteTokens);
+    tokens.reasoningTokens += finite(usage.reasoningTokens);
+    this.#tokensByModel.set(label, tokens);
   }
 
   #observeRun(value: unknown): void {
@@ -480,9 +529,57 @@ export class ReviewTelemetry {
     }
   }
 
+  /** Finalizes usage cost: reported when non-zero, else estimated or unknown. */
+  #finalUsage(): TelemetryUsage {
+    const usage: TelemetryUsage = { ...this.#usage };
+    if (this.#reportedCostUsd > 0) {
+      usage.costUsd = this.#reportedCostUsd;
+      usage.costSource = "reported";
+      return usage;
+    }
+    if (usage.totalTokens <= 0 && usage.inputTokens <= 0 && usage.outputTokens <= 0) {
+      usage.costSource = "none";
+      return usage;
+    }
+    let cost = 0;
+    const unpriced: string[] = [];
+    for (const [model, tokens] of [...this.#tokensByModel.entries()].sort(([a], [b]) =>
+      a.localeCompare(b),
+    )) {
+      const modelTokens =
+        tokens.inputTokens +
+        tokens.outputTokens +
+        tokens.cacheReadTokens +
+        tokens.cacheWriteTokens +
+        tokens.reasoningTokens;
+      if (modelTokens <= 0) continue;
+      const modelId = model.split("/").slice(1).join("/");
+      const pricing = pricingForModel(modelId, this.#pricing);
+      if (pricing === undefined) {
+        unpriced.push(model);
+        continue;
+      }
+      cost += estimateTokenCost(pricing, {
+        inputTokens: tokens.inputTokens,
+        outputTokens: tokens.outputTokens + tokens.reasoningTokens,
+        cacheReadTokens: tokens.cacheReadTokens,
+        cacheWriteTokens: tokens.cacheWriteTokens,
+      });
+    }
+    if (unpriced.length > 0) {
+      usage.costUsd = 0;
+      usage.costSource = "unknown";
+      usage.unpricedModels = unpriced;
+      return usage;
+    }
+    usage.costUsd = cost;
+    usage.costSource = "estimated";
+    return usage;
+  }
+
   /** Returns a copy of accumulated usage totals without requiring a final payload. */
   usageSnapshot(): TelemetryUsage {
-    return { ...this.#usage };
+    return this.#finalUsage();
   }
 
   /** Produces the bounded metric and span snapshot for a final payload. */
@@ -595,7 +692,7 @@ export class ReviewTelemetry {
         toolErrors: this.#toolCalls.failed,
         models,
         modelsByStage,
-        usage: { ...this.#usage },
+        usage: this.#finalUsage(),
         ...(failureCode === undefined ? {} : { failureCode }),
       },
       spans,
