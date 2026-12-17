@@ -134,6 +134,7 @@ function telemetry(usage: Partial<TelemetryUsage> = {}): { metrics: { usage: Tel
         outputTokens: 0,
         totalTokens: 0,
         costUsd: 0,
+        costSource: "none",
         turns: 0,
         attempts: 0,
         ...usage,

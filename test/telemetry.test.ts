@@ -168,6 +168,7 @@ describe("review telemetry", () => {
       outputTokens: 25,
       totalTokens: 135,
       costUsd: 0.011,
+      costSource: "reported",
       turns: 3,
       attempts: 2,
     });

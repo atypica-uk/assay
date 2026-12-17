@@ -90,6 +90,7 @@ set:
 - `assay_review_tool_errors_total`
 - `assay_review_tokens_total{kind="input|output|total"}`
 - `assay_review_cost_usd_total`, `assay_review_turns_total`, `assay_review_attempts_total`
+  (cost is omitted when unknown; `assay_review_cost_unknown 1` is emitted instead)
 - `assay_review_runs_total{model="..."}`
 - `assay_review_failures_total{code="..."}` when a terminal failure code is known
 - `assay_review_span_duration_ms{span="...",status="..."}`
@@ -114,7 +115,8 @@ set:
 ## Logs, annotations and job summary
 
 - The CLI writes a compact one-line summary to stderr:
-  `review <verdict>: N finding(s) ... tokens, cost, turns`.
+  `review <verdict>: N finding(s) ... tokens, cost, turns`; cost is `$0.0000`
+  style when reported, or `cost unknown (runtime reported no cost)`.
 - `--annotations` prints GitHub workflow commands for the verdict and
   confirmed anchored findings ahead of the payload.
 - When `GITHUB_STEP_SUMMARY` is set (GitHub Actions always sets it), the CLI
@@ -194,8 +196,15 @@ avg(assay_review_duplicates_total)
 
 ## Limitations
 
-- Token/cost/tool counts depend on provider-reported Foundry usage; unreported
-  providers show zero.
+- Token/cost/tool counts depend on Foundry usage. When a run uses tokens but
+  the runtime reports no cost (for example the isolated Vertex route), the run
+  records `usage.costSource: "unknown"` instead of pretending cost is `$0.0000`:
+  the log line and job summary say `cost unknown (runtime reported no cost)`,
+  the review body (with `submit.display.cost`) says `- **Cost:** unknown
+  (runtime reported no cost)`, `assay_review_cost_usd_total` is omitted and
+  `assay_review_cost_unknown 1` is emitted. Cost estimation for routes without
+  provider prices is tracked in atypica-uk/foundry#235; when Foundry reports a
+  cost, `costSource` is `"reported"` and the value is shown as before.
 - Spans are wall-clock observations from host/event timestamps, not distributed
   traces.
 - Assay does not ship a metrics exporter; it writes Prometheus text or exposes

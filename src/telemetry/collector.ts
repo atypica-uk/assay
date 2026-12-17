@@ -18,11 +18,21 @@ export interface TelemetrySpan {
   status: string;
 }
 
+/** How `usage.costUsd` was obtained. */
+export type CostSource = "reported" | "unknown" | "none";
+
 export interface TelemetryUsage {
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
+  /** Reported cost in USD; 0 when `costSource` is `unknown` or `none`. */
   costUsd: number;
+  /**
+   * `reported` when the runtime reported a non-zero cost; `unknown` when
+   * tokens were used but no cost was reported (for example on the isolated
+   * Vertex route); `none` when no tokens were used.
+   */
+  costSource: CostSource;
   turns: number;
   attempts: number;
 }
@@ -152,6 +162,7 @@ export class ReviewTelemetry {
     outputTokens: 0,
     totalTokens: 0,
     costUsd: 0,
+    costSource: "none",
     turns: 0,
     attempts: 0,
   };
@@ -480,9 +491,18 @@ export class ReviewTelemetry {
     }
   }
 
+  /** Finalizes usage cost: reported when non-zero, unknown when tokens had no cost. */
+  #finalUsage(): TelemetryUsage {
+    const usage: TelemetryUsage = { ...this.#usage };
+    const tokens = usage.totalTokens > 0 || usage.inputTokens > 0 || usage.outputTokens > 0;
+    if (usage.costUsd > 0) usage.costSource = "reported";
+    else usage.costSource = tokens ? "unknown" : "none";
+    return usage;
+  }
+
   /** Returns a copy of accumulated usage totals without requiring a final payload. */
   usageSnapshot(): TelemetryUsage {
-    return { ...this.#usage };
+    return this.#finalUsage();
   }
 
   /** Produces the bounded metric and span snapshot for a final payload. */
@@ -595,7 +615,7 @@ export class ReviewTelemetry {
         toolErrors: this.#toolCalls.failed,
         models,
         modelsByStage,
-        usage: { ...this.#usage },
+        usage: this.#finalUsage(),
         ...(failureCode === undefined ? {} : { failureCode }),
       },
       spans,

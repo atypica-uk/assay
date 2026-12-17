@@ -249,7 +249,7 @@ function renderSummary(io: CliIO, summary: EvalSummary): void {
     `quality: precision=${formatNumber(quality.precision)} recall=${formatNumber(quality.recall)} fpRate=${formatNumber(quality.falsePositiveRate)} dupRate=${formatNumber(quality.duplicateRate)}`,
   );
   lines.push(
-    `usage: tokens=${summary.usage.totalTokens} costUsd=${formatNumber(summary.usage.costUsd)} turns=${summary.usage.turns} latency p50=${summary.latency.p50Ms}ms p95=${summary.latency.p95Ms}ms`,
+    `usage: tokens=${summary.usage.totalTokens} cost=${summary.usage.costSource === "unknown" ? "unknown" : formatNumber(summary.usage.costUsd)} turns=${summary.usage.turns} latency p50=${summary.latency.p50Ms}ms p95=${summary.latency.p95Ms}ms`,
   );
   for (const line of lines) io.stdout(`${line}\n`);
 }

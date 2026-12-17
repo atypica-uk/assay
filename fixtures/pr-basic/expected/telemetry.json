@@ -54,6 +54,7 @@
       "outputTokens": 80,
       "totalTokens": 480,
       "costUsd": 0.004,
+      "costSource": "reported",
       "turns": 4,
       "attempts": 4
     }

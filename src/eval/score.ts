@@ -103,6 +103,7 @@ const EMPTY_USAGE: TelemetryUsage = {
   outputTokens: 0,
   totalTokens: 0,
   costUsd: 0,
+  costSource: "none",
   turns: 0,
   attempts: 0,
 };
@@ -320,6 +321,10 @@ export function summarize(input: {
     usage.outputTokens += score.usage.outputTokens;
     usage.totalTokens += score.usage.totalTokens;
     usage.costUsd += score.usage.costUsd;
+    if (score.usage.costSource === "unknown") usage.costSource = "unknown";
+    else if (score.usage.costSource === "reported" && usage.costSource !== "unknown") {
+      usage.costSource = "reported";
+    }
     usage.turns += score.usage.turns;
     usage.attempts += score.usage.attempts;
     walls.push(score.wallMs);
@@ -414,6 +419,7 @@ export const evalSummarySchema = z.looseObject({
     outputTokens: nonnegative,
     totalTokens: nonnegative,
     costUsd: nonnegative,
+    costSource: z.enum(["reported", "unknown", "none"]).optional(),
     turns: nonnegative,
     attempts: nonnegative,
   }),
