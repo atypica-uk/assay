@@ -15,6 +15,7 @@ import { runReview } from "../src/review/run.js";
 import {
   applyPolicy,
   formatAnnotations,
+  formatPolicyOutcome,
   parsePolicyFile,
   resolvePolicy,
   verdictExitCode,
@@ -451,6 +452,40 @@ describe("policy gate and classifiers", () => {
     );
     expect(blocking.payload.summary.verdict).toBe("request_changes");
     expect(blocking.payload.summary.policy).toBeUndefined();
+  });
+
+  it("formats each policy outcome label", () => {
+    expect(
+      formatPolicyOutcome({
+        verdict: "comment",
+        rule: "comment",
+        ungatedVerdict: "approve",
+        hostVerdict: "approve",
+      }),
+    ).toBe("policy gate; would have been: approve");
+    expect(
+      formatPolicyOutcome({
+        verdict: "comment",
+        ungatedVerdict: "comment",
+        hostVerdict: "approve",
+      }),
+    ).toBe("policy clamp; would have been: approve");
+    expect(
+      formatPolicyOutcome({
+        verdict: "comment",
+        rule: "comment",
+        ungatedVerdict: "comment",
+        hostVerdict: "approve",
+      }),
+    ).toBe("policy gate and clamp; would have been: approve");
+    expect(
+      formatPolicyOutcome({
+        verdict: "approve",
+        rule: "approve",
+        ungatedVerdict: "comment",
+        hostVerdict: "comment",
+      }),
+    ).toBe("policy gate; would have been: comment");
   });
 
   it("does not compare GITHUB_ACTOR with the PR author", () => {

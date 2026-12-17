@@ -53,6 +53,15 @@ describe("resolveReviewActor", () => {
     ).toBeUndefined();
     expect(stub.calls).toEqual([]);
 
+    const notFound = fakeFetch(404, { message: "Not Found" });
+    expect(
+      await resolveReviewActor({
+        config: config(),
+        env: { GH_TOKEN: "ghp_user_token" },
+        fetch: notFound.fetch,
+      }),
+    ).toBeUndefined();
+
     const malformed = fakeFetch(200, { id: 1 });
     expect(
       await resolveReviewActor({

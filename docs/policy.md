@@ -114,10 +114,10 @@ verdict, the review records the outcome in four places:
   blocked; `verdict` matches `summary.verdict`. `rule` is the matched gate rule
   and is omitted when only a clamp changed the verdict. A clamp-only outcome
   looks like `{ "verdict": "comment", "ungatedVerdict": "comment", "hostVerdict": "approve" }`.
-  When a clamp and a gate rule hold the same verdict (for example an
+  When a clamp and a gate rule hold the same verdict (for example a
   self-authored `approve` review with a comment-only policy),
-  `ungatedVerdict` equals `verdict` and `hostVerdict` still shows what the
-  review would have been without both.
+  `ungatedVerdict` equals `verdict` and `hostVerdict` still shows the review
+  engine's verdict before either the gate rule or the clamps.
 - **Review body:** the verdict line names the would-have-been verdict, for
   example `**Verdict:** comment (policy gate; would have been: approve)`, and
   when a clamp also held it, `**Verdict:** comment (policy clamp; would have
@@ -126,10 +126,9 @@ verdict, the review records the outcome in four places:
   section.
 - **Job summary and telemetry:** the job summary heading carries the same
   note, and `metrics.policy` and the `assay_review_policy_gate` metric expose
-  the outcome for counting would-have-approved reviews across runs.
-- A gate `approve` rule on a `comment` review reports the host verdict in
-  `hostVerdict`/`ungatedVerdict`; the ungated verdict is the pre-gate host
-  verdict in either direction.
+  the outcome for counting would-have-approved reviews across runs. A gate
+  `approve` rule on a `comment` review reports the host verdict in
+  `hostVerdict` and `ungatedVerdict` in either direction.
 
 When neither a gate rule nor a clamp changes the verdict, nothing extra is
 recorded or shown. `summary.policy` is part of the payload and is included in
