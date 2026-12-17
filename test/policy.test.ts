@@ -477,6 +477,14 @@ describe("policy gate and classifiers", () => {
         ungatedVerdict: "comment",
         hostVerdict: "approve",
       }),
+    ).toBe("policy clamp; would have been: approve");
+    expect(
+      formatPolicyOutcome({
+        verdict: "request_changes",
+        rule: "request_changes",
+        ungatedVerdict: "comment",
+        hostVerdict: "approve",
+      }),
     ).toBe("policy gate and clamp; would have been: approve");
     expect(
       formatPolicyOutcome({
