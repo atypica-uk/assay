@@ -264,6 +264,8 @@ describe("release packaging", () => {
     expect(releaseRuns).toContain("RELEASE_APP_PRIVATE_KEY");
     expect(releaseRuns).toContain("autorelease: pending");
     expect(releaseRuns).toContain("gh release create");
+    expect(releaseRuns).toContain('gh label create "autorelease: tagged"');
+    expect(releaseRuns).toContain('if [ "$created" = true ]');
     expect(
       releaseSteps.find((step) => step.uses?.startsWith("googleapis/release-please-action@"))
         ?.with?.token,
@@ -293,6 +295,8 @@ describe("release packaging", () => {
     expect(publishRuns).toContain("sha256sum ./*.tgz > SHA256SUMS");
     expect(publishRuns).toContain("sha256sum -c SHA256SUMS");
     expect(publishRuns).toContain("npm publish");
+    expect(publishRuns).toContain('tarballs=("$PWD"/release/atypica-assay-*.tgz)');
+    expect(publishRuns).not.toMatch(/tarballs=\(release\//);
     expect(publishRuns).toContain("--provenance");
     expect(publishRuns).toContain("gh release upload");
     expect(publishRuns).toContain("refs/tags/$major");
