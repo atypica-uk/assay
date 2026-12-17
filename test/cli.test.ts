@@ -187,6 +187,47 @@ describe("cli", () => {
     expect(levelRun.stderr()).toContain('Unknown variant "bogus"');
   });
 
+  it("prints resolved stage model chains for presets and overrides", async () => {
+    root = mkdtempSync(path.join(tmpdir(), "assay-cli-preset-"));
+    const configFile = path.join(root, "assay.json");
+    writeFileSync(
+      configFile,
+      JSON.stringify({
+        version: 1,
+        modelPreset: "anthropic/economy",
+        review: { modelChains: { verify: [{ provider: "anthropic", model: "claude-opus-5-5" }] } },
+      }),
+    );
+    const run = capture();
+    expect(await runCli(["validate-config", "--config", configFile], run.io)).toBe(0);
+    expect(run.stdout()).toContain("find: anthropic/claude-sonnet-5-5");
+    expect(run.stdout()).toContain("verify: anthropic/claude-opus-5-5");
+    expect(run.stdout()).toContain("summarize: anthropic/claude-haiku-5-5");
+
+    writeFileSync(configFile, JSON.stringify({ version: 1, modelPreset: "anthropic/balanced" }));
+    const presetOnly = capture();
+    expect(await runCli(["validate-config", "--config", configFile], presetOnly.io)).toBe(0);
+    expect(presetOnly.stdout()).toContain("find: anthropic/claude-opus-5-5");
+    expect(presetOnly.stdout()).toContain("verify: anthropic/claude-sonnet-5-5");
+    expect(presetOnly.stdout()).toContain("summarize: anthropic/claude-haiku-5-5");
+
+    writeFileSync(
+      configFile,
+      JSON.stringify({
+        version: 1,
+        modelPreset: "anthropic/balanced",
+        review: {
+          level: "auto",
+          levels: { quick: { models: { find: [{ provider: "deep", model: "quick-finder" }] } } },
+        },
+      }),
+    );
+    const autoRun = capture();
+    expect(await runCli(["validate-config", "--config", configFile], autoRun.io)).toBe(0);
+    expect(autoRun.stdout()).toContain("standard level");
+    expect(autoRun.stdout()).toContain("quick find: deep/quick-finder");
+  });
+
   it("validates isolated Vertex plugin options during validate-config", async () => {
     root = mkdtempSync(path.join(tmpdir(), "assay-cli-vertex-"));
     const configFile = path.join(root, "assay.json");
@@ -315,6 +356,68 @@ describe("cli", () => {
     );
     expect(failedCode).toBe(10);
     expect(failedMetrics.stderr()).toContain("metrics could not be written");
+  });
+
+  it("shows the configured preset models per stage in the job summary", async () => {
+    root = mkdtempSync(path.join(tmpdir(), "assay-cli-preset-summary-"));
+    const configFile = path.join(root, "assay.json");
+    const summaryPath = path.join(root, "summary.md");
+    writeFileSync(configFile, JSON.stringify({ version: 1, modelPreset: "anthropic/balanced" }));
+    const run = capture({ GITHUB_STEP_SUMMARY: summaryPath });
+    const code = await runCli(
+      [
+        "review",
+        "--config",
+        configFile,
+        "--fixture",
+        path.join(repoRoot, "fixtures/pr-basic"),
+        "--engine",
+        "noop",
+        "--dry-run",
+      ],
+      run.io,
+    );
+    expect(code).toBe(10);
+    const summary = readFileSync(summaryPath, "utf8");
+    expect(summary).toContain(
+      "- **Models:** find=anthropic/claude-opus-5-5, verify=anthropic/claude-sonnet-5-5, summarize=anthropic/claude-haiku-5-5",
+    );
+  });
+
+  it("uses the auto-selected level chains for the job summary fallback", async () => {
+    root = mkdtempSync(path.join(tmpdir(), "assay-cli-auto-summary-"));
+    const configFile = path.join(root, "assay.json");
+    const summaryPath = path.join(root, "summary.md");
+    writeFileSync(
+      configFile,
+      JSON.stringify({
+        version: 1,
+        modelPreset: "anthropic/balanced",
+        review: {
+          level: "auto",
+          levels: { quick: { models: { find: [{ provider: "deep", model: "quick-finder" }] } } },
+        },
+      }),
+    );
+    const run = capture({ GITHUB_STEP_SUMMARY: summaryPath });
+    const code = await runCli(
+      [
+        "review",
+        "--config",
+        configFile,
+        "--fixture",
+        path.join(repoRoot, "fixtures/pr-basic"),
+        "--engine",
+        "noop",
+        "--dry-run",
+      ],
+      run.io,
+    );
+    expect(code).toBe(10);
+    const summary = readFileSync(summaryPath, "utf8");
+    expect(summary).toContain(
+      "- **Models:** find=deep/quick-finder, verify=anthropic/claude-sonnet-5-5, summarize=anthropic/claude-haiku-5-5",
+    );
   });
 
   it("writes the payload to an output file", async () => {

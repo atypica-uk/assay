@@ -292,4 +292,87 @@ describe("review profile", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("resolves preset chains without a model", () => {
+    const resolved = resolveReviewProfile(
+      assayConfigSchema.parse({ version: 1, modelPreset: "anthropic/balanced" }),
+    );
+    expect(resolved.config.review.modelChains).toEqual({
+      find: [model("anthropic", "claude-opus-5-5")],
+      verify: [model("anthropic", "claude-sonnet-5-5")],
+      summarize: [model("anthropic", "claude-haiku-5-5")],
+    });
+  });
+
+  it("lets one stage override a preset while the others stay on it", () => {
+    const viaChain = resolveReviewProfile(
+      assayConfigSchema.parse({
+        version: 1,
+        modelPreset: "anthropic/economy",
+        review: { modelChains: { verify: [model("other", "verifier")] } },
+      }),
+    );
+    expect(viaChain.config.review.modelChains).toEqual({
+      find: [model("anthropic", "claude-sonnet-5-5")],
+      verify: [model("other", "verifier")],
+      summarize: [model("anthropic", "claude-haiku-5-5")],
+    });
+
+    const viaAlias = resolveReviewProfile(
+      assayConfigSchema.parse({
+        version: 1,
+        modelPreset: "anthropic/economy",
+        review: { verifierModel: model("other", "verifier") },
+      }),
+    );
+    expect(viaAlias.config.review.modelChains).toEqual({
+      find: [model("anthropic", "claude-sonnet-5-5")],
+      verify: [model("other", "verifier")],
+      summarize: [model("anthropic", "claude-haiku-5-5")],
+    });
+
+    const viaLevel = resolveReviewProfile(
+      assayConfigSchema.parse({
+        version: 1,
+        modelPreset: "anthropic/economy",
+        review: { level: "deep", levels: { deep: { models: { find: [model("deep", "finder")] } } } },
+      }),
+    );
+    expect(viaLevel.config.review.modelChains).toEqual({
+      find: [model("deep", "finder")],
+      verify: [model("anthropic", "claude-sonnet-5-5")],
+      summarize: [model("anthropic", "claude-haiku-5-5")],
+    });
+  });
+
+  it("replaces every preset chain with --model", () => {
+    const resolved = resolveReviewProfile(
+      assayConfigSchema.parse({ version: 1, modelPreset: "anthropic/balanced" }),
+      context,
+      { modelOverride: model("local", "dev-model") },
+    );
+    expect(resolved.config.review.modelChains).toEqual({
+      find: [model("local", "dev-model")],
+      verify: [model("local", "dev-model")],
+      summarize: [model("local", "dev-model")],
+    });
+  });
+
+  it("resolves preset chains to the isolated Vertex provider id", () => {
+    const isolated = resolveReviewProfile(
+      assayConfigSchema.parse({
+        version: 1,
+        modelPreset: "anthropic/balanced",
+        runtime: {
+          mode: "isolated",
+          vertex: { project: "test-project", location: "global", providerID: "google-vertex" },
+        },
+      }),
+    );
+    expect(isolated.config.review.modelChains).toEqual({
+      find: [model("google-vertex", "claude-opus-5-5")],
+      verify: [model("google-vertex", "claude-sonnet-5-5")],
+      summarize: [model("google-vertex", "claude-haiku-5-5")],
+    });
+  });
 });

@@ -48,6 +48,30 @@ describe("release packaging", () => {
     expect(mismatch.stderr).toContain("does not match package version");
   });
 
+  it("finds the top versioned changelog section under an Unreleased heading", () => {
+    const tempDir = temp();
+    const script = path.join(repoRoot, "scripts", "check-release.mjs");
+    const root = path.join(tempDir, "repo");
+    mkdirSync(path.join(root, "src"), { recursive: true });
+    mkdirSync(path.join(root, "scripts"), { recursive: true });
+    writeFileSync(
+      path.join(root, "package.json"),
+      JSON.stringify({ name: "@atypica/assay", version: "1.2.3", files: ["dist"] }),
+    );
+    writeFileSync(path.join(root, "src", "version.ts"), 'export const VERSION = "1.2.3";\n');
+    writeFileSync(
+      path.join(root, "CHANGELOG.md"),
+      "# Changelog\n\n## [Unreleased]\n\n### Added\n\n- next\n\n## [1.2.3] - 2026-01-01\n",
+    );
+    writeFileSync(path.join(root, "scripts", "check-release.mjs"), readFileSync(script, "utf8"));
+    const result = spawnSync(process.execPath, [path.join(root, "scripts", "check-release.mjs")], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Release check passed");
+  });
+
   it("uses a local build when present and otherwise installs the pinned package", () => {
     const root = temp();
     const local = path.join(root, "local");

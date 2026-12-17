@@ -1,5 +1,34 @@
 import type { ReviewPayload } from "../contracts/review.js";
-import type { TelemetrySnapshot } from "./collector.js";
+import {
+  REVIEW_MODEL_STAGES,
+  type ReviewModelStage,
+  type TelemetrySnapshot,
+} from "./collector.js";
+
+/** Configured stage chains used when no runtime model was reported for a stage. */
+export type StageModelFallbacks = Partial<Record<ReviewModelStage, readonly string[]>>;
+
+export interface RenderJobSummaryOptions {
+  /** Configured per-stage chains, shown for stages without runtime attribution. */
+  modelsByStage?: StageModelFallbacks;
+}
+
+function stageModels(
+  snapshot: TelemetrySnapshot,
+  stage: ReviewModelStage,
+  fallbacks: StageModelFallbacks | undefined,
+): string[] {
+  const observed = snapshot.metrics.modelsByStage?.[stage] ?? {};
+  const observedEntries = Object.entries(observed)
+    .sort(([aName, aCount], [bName, bCount]) =>
+      bCount === aCount ? aName.localeCompare(bName) : bCount - aCount,
+    )
+    .map(([model]) => model);
+  if (observedEntries.length > 0) return observedEntries;
+  const configured = fallbacks?.[stage];
+  if (configured === undefined || configured.length === 0) return [];
+  return [configured[0]!];
+}
 
 function escapeLabel(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
@@ -115,7 +144,11 @@ export function renderCompactSummary(snapshot: TelemetrySnapshot): string {
 }
 
 /** Markdown job summary generated from the same final payload and metrics. */
-export function renderJobSummary(payload: ReviewPayload, snapshot: TelemetrySnapshot): string {
+export function renderJobSummary(
+  payload: ReviewPayload,
+  snapshot: TelemetrySnapshot,
+  options: RenderJobSummaryOptions = {},
+): string {
   const { metrics, spans } = snapshot;
   const escape = (value: string): string =>
     value.replace(/[<>]/g, (char) => (char === "<" ? "&lt;" : "&gt;")).slice(0, 500);
@@ -131,6 +164,13 @@ export function renderJobSummary(payload: ReviewPayload, snapshot: TelemetrySnap
     `- **Reconciliation duplicates:** ${metrics.duplicates}`,
     `- **Usage:** ${metrics.usage.totalTokens} tokens, $${metrics.usage.costUsd.toFixed(4)}, ${metrics.usage.turns} turn(s), ${metrics.toolCalls.completed} tool call(s)`,
   ];
+  const stageLine = REVIEW_MODEL_STAGES.map((stage) => {
+    const models = stageModels(snapshot, stage, options.modelsByStage);
+    return models.length === 0 ? undefined : `${stage}=${models.join(" / ")}`;
+  }).filter((entry): entry is string => entry !== undefined);
+  if (stageLine.length > 0) {
+    lines.push(`- **Models:** ${stageLine.join(", ")}`);
+  }
   if (spans.length > 0) {
     lines.push(
       `- **Spans:** ${spans.map((span) => `${span.name}=${span.durationMs}ms`).join(", ")}`,

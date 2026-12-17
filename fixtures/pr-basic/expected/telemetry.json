@@ -38,6 +38,17 @@
     "models": {
       "test/test-model": 4
     },
+    "modelsByStage": {
+      "find": {
+        "test/test-model": 1
+      },
+      "verify": {
+        "test/test-model": 2
+      },
+      "summarize": {
+        "test/test-model": 1
+      }
+    },
     "usage": {
       "inputTokens": 400,
       "outputTokens": 80,

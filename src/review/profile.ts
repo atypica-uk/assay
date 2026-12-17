@@ -7,6 +7,7 @@ import type {
 } from "../config/config.js";
 import type { ReviewContext } from "../context/context.js";
 import { AssayError } from "../errors.js";
+import { resolvePresetChains } from "./presets.js";
 
 /** A concrete review level after `auto` resolution. */
 export type ReviewLevel = "quick" | "standard" | "deep";
@@ -113,22 +114,41 @@ function selectAutoLevel(context: ReviewContext | undefined): ReviewLevel {
   return "standard";
 }
 
+function baseChains(config: AssayConfig): {
+  find: AssayModel[];
+  verify: AssayModel[];
+  summarize: AssayModel[];
+} {
+  if (config.modelPreset !== undefined) {
+    return resolvePresetChains(config.modelPreset, config.runtime);
+  }
+  if (config.model === undefined) {
+    invalid("Configure model or modelPreset");
+  }
+  return {
+    find: [config.model],
+    verify: [config.model],
+    summarize: [config.model],
+  };
+}
+
 function defaultChains(config: AssayConfig): {
   find: AssayModel[];
   verify: AssayModel[];
   summarize: AssayModel[];
 } {
   const configured: ModelChains | undefined = config.review.modelChains;
-  const find = configured?.find ?? [config.model];
+  const base = baseChains(config);
+  const find = configured?.find ?? base.find;
   const verify =
     configured?.verify ??
     (config.review.verifierModel === undefined
-      ? find
+      ? base.verify
       : [config.review.verifierModel]);
   const summarize =
     configured?.summarize ??
     (config.review.summarizerModel === undefined
-      ? [config.model]
+      ? base.summarize
       : [config.review.summarizerModel]);
   return { find, verify, summarize };
 }

@@ -33,6 +33,8 @@ import {
 } from "../src/review/foundry/workflow.js";
 import { resolveReviewProfile } from "../src/review/profile.js";
 import { ReviewTelemetry } from "../src/telemetry/collector.js";
+import { createTelemetryForConfig } from "../src/telemetry/config.js";
+import { renderJobSummary } from "../src/telemetry/render.js";
 
 const repoRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const fixture = path.join(repoRoot, "fixtures/pr-basic");
@@ -41,7 +43,10 @@ const context = loadContext({ fixture, limits });
 
 type Handler = (agent: string, input: RunInput) => string | Error | Promise<string | Error>;
 
-function fakeFoundry(handler: Handler): { foundry: Foundry; closed: () => boolean } {
+function fakeFoundry(
+  handler: Handler,
+  usageModels: Partial<Record<string, { providerID: string; modelID: string }>> = {},
+): { foundry: Foundry; closed: () => boolean } {
   const agents = new Map(
     buildAgents(resolveReviewProfile(config()).config).map((entry) => [entry.id, entry]),
   );
@@ -71,9 +76,18 @@ function fakeFoundry(handler: Handler): { foundry: Foundry; closed: () => boolea
           };
           return;
         }
+        const usage = usageModels[String(agent)];
         yield {
           type: "run.completed",
-          result: { runID: "run", sessionID: "session", output, status: "completed" },
+          result: {
+            runID: "run",
+            sessionID: "session",
+            output,
+            status: "completed",
+            ...(usage === undefined
+              ? {}
+              : { usage: { inputTokens: 0, outputTokens: 0, cost: 0, model: usage } }),
+          },
         };
       })(),
     close: async () => {
@@ -1157,6 +1171,34 @@ describe("foundry engine", () => {
       ],
       [SUMMARIZE_MODEL_SET]: [{ providerID: "other", modelID: "summary-model" }],
     });
+  });
+
+  it("attributes the model that ran each preset stage, including a fallback", async () => {
+    const settings = assayConfigSchema.parse({
+      version: 1,
+      modelPreset: "anthropic/balanced",
+      review: { suggestions: { enabled: false }, finders: 2 },
+    });
+    const telemetry = createTelemetryForConfig(settings);
+    const { foundry } = fakeFoundry(handler(), {
+      "assay-finder": { providerID: "anthropic", modelID: "claude-sonnet-5-5" },
+      "assay-verifier": { providerID: "anthropic", modelID: "claude-sonnet-5-5" },
+      "assay-summarizer": { providerID: "anthropic", modelID: "claude-haiku-5-5" },
+    });
+    const engine = createFoundryReviewEngine({ create: async () => foundry });
+    const payload = await review(engine, settings, {
+      workspace: repoRoot,
+      env: {},
+      telemetry,
+    });
+    const snapshot = telemetry.snapshot(payload);
+    expect(snapshot.metrics.modelsByStage.find).toEqual({ "anthropic/claude-sonnet-5-5": 2 });
+    expect(snapshot.metrics.modelsByStage.verify).toEqual({ "anthropic/claude-sonnet-5-5": 3 });
+    expect(snapshot.metrics.modelsByStage.summarize).toEqual({ "anthropic/claude-haiku-5-5": 1 });
+    const job = renderJobSummary(payload, snapshot);
+    expect(job).toContain(
+      "- **Models:** find=anthropic/claude-sonnet-5-5, verify=anthropic/claude-sonnet-5-5, summarize=anthropic/claude-haiku-5-5",
+    );
   });
 
   it("emits fixed-name spans and payload metrics from a fixture workflow run", async () => {

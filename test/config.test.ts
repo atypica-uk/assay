@@ -124,7 +124,7 @@ describe("config", () => {
     );
 
     const loaded = loadConfig(file, dir);
-    expect(loaded.config.model.provider).toBe("openrouter");
+    expect(loaded.config.model?.provider).toBe("openrouter");
     expect(loaded.config.limits.maxFiles).toBe(10);
     expect(loaded.config.limits.maxCostUsd).toBe(0.5);
     expect(loaded.config.limits.maxTokens).toBe(2_000_000);
@@ -262,6 +262,66 @@ describe("config", () => {
     const missing = path.join(dir, "missing-workspace.json");
     write(missing, JSON.stringify({ ...MINIMAL, paths: { workspace: "nope" } }));
     expectCode(() => loadConfig(missing, dir), "CONFIG_INVALID");
+  });
+
+  it("accepts a modelPreset without a model and reads it back", () => {
+    const dir = temp();
+    const file = path.join(dir, "preset.json");
+    write(file, JSON.stringify({ version: 1, modelPreset: "anthropic/balanced" }));
+    const loaded = loadConfig(file, dir);
+    expect(loaded.config.modelPreset).toBe("anthropic/balanced");
+    expect(loaded.config.model).toBeUndefined();
+  });
+
+  it("requires model or modelPreset and rejects both", () => {
+    const dir = temp();
+    const neither = path.join(dir, "neither.json");
+    write(neither, JSON.stringify({ version: 1 }));
+    const missing = expectCode(() => loadConfig(neither, dir), "CONFIG_INVALID");
+    expect(missing.message).toContain("model");
+    expect(missing.message).toContain("modelPreset");
+
+    const both = path.join(dir, "both.json");
+    write(
+      both,
+      JSON.stringify({
+        ...MINIMAL,
+        modelPreset: "anthropic/balanced",
+      }),
+    );
+    const conflict = expectCode(() => loadConfig(both, dir), "CONFIG_INVALID");
+    expect(conflict.message).toContain("either model or modelPreset");
+  });
+
+  it("rejects unknown presets and presets the runtime cannot serve", () => {
+    const dir = temp();
+    const unknown = path.join(dir, "unknown-preset.json");
+    write(unknown, JSON.stringify({ version: 1, modelPreset: "google/balanced" }));
+    const unknownError = expectCode(() => loadConfig(unknown, dir), "CONFIG_INVALID");
+    expect(unknownError.message).toContain("anthropic/balanced, anthropic/economy");
+
+    const isolated = path.join(dir, "isolated-preset.json");
+    write(
+      isolated,
+      JSON.stringify({
+        version: 1,
+        modelPreset: "anthropic/balanced",
+        runtime: { mode: "isolated" },
+      }),
+    );
+    const isolatedError = expectCode(() => loadConfig(isolated, dir), "CONFIG_INVALID");
+    expect(isolatedError.message).toContain("anthropic/balanced, anthropic/economy");
+
+    const vertex = path.join(dir, "vertex-preset.json");
+    write(
+      vertex,
+      JSON.stringify({
+        version: 1,
+        modelPreset: "anthropic/balanced",
+        runtime: { mode: "isolated", vertex: { project: "test-project", location: "global" } },
+      }),
+    );
+    expect(loadConfig(vertex, dir).config.modelPreset).toBe("anthropic/balanced");
   });
 
   it("formats zod issues with locations", () => {

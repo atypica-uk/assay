@@ -4,6 +4,13 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { findingDraftSchema } from "../contracts/review.js";
 import { AssayError } from "../errors.js";
+import {
+  isModelPresetName,
+  MODEL_PRESET_NAMES,
+  MODEL_PRESETS,
+  presetFamilyProvider,
+  type ModelPresetName,
+} from "../review/presets.js";
 import { formatIssues } from "../zodError.js";
 
 const envName = z
@@ -335,11 +342,26 @@ const accessSchema = z.strictObject({
     .default([]),
 });
 
+const validPresetChoices = MODEL_PRESET_NAMES.join(", ");
+
+const modelPresetSchema = z
+  .string()
+  .superRefine((value, context) => {
+    if (!MODEL_PRESET_NAMES.includes(value as ModelPresetName)) {
+      context.addIssue({
+        code: "custom",
+        message: `unknown model preset "${value}"; valid presets: ${validPresetChoices}`,
+      });
+    }
+  })
+  .transform((value) => value as ModelPresetName);
+
 /** The strict Assay configuration schema. */
 export const assayConfigSchema = z
   .strictObject({
     version: z.literal(1),
-    model: modelSchema,
+    model: modelSchema.optional(),
+    modelPreset: modelPresetSchema.optional(),
     modelMetadata: modelMetadataSchema.optional(),
     provider: providerSchema.optional(),
     runtime: z.prefault(runtimeSchema, {}),
@@ -352,6 +374,34 @@ export const assayConfigSchema = z
     submit: z.prefault(submitSchema, {}),
   })
   .superRefine((config, context) => {
+    if (config.model === undefined && config.modelPreset === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["model"],
+        message: "Configure model or modelPreset (model is required without a preset)",
+      });
+    }
+    if (config.model !== undefined && config.modelPreset !== undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["modelPreset"],
+        message: "Set either model or modelPreset, not both",
+      });
+    }
+    if (
+      config.model === undefined &&
+      config.modelPreset !== undefined &&
+      isModelPresetName(config.modelPreset)
+    ) {
+      const family = MODEL_PRESETS[config.modelPreset].family;
+      if (presetFamilyProvider(config.runtime, family) === undefined) {
+        context.addIssue({
+          code: "custom",
+          path: ["modelPreset"],
+          message: `modelPreset "${config.modelPreset}" cannot be served by the configured runtime; valid presets: ${validPresetChoices}`,
+        });
+      }
+    }
     if (config.runtime.vertex !== undefined && config.runtime.mode !== "isolated") {
       context.addIssue({
         code: "custom",
