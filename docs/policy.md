@@ -98,8 +98,11 @@ The policy cannot weaken these rules:
 A loose policy cannot approve around these clamps. Active clamps are recorded in
 the policy decision and, when a clamp changed either the host verdict or the
 selected verdict, in the review payload coverage notes (`policy clamp: ...`).
-A matched rule is recorded as `policy gate: <verdict>`. Both notes are shown in
-the submitted review body's Coverage section.
+A matched rule is recorded as `policy gate: <verdict>`. Both notes stay in the
+payload coverage notes and job summary; the body's plain-words verdict line
+(`(policy gate; would have been: ...)`) carries the outcome instead, and
+`submit.display.coverageNotes: "summaryOnly"` removes even the trust-related
+Coverage section from the body.
 
 ### Policy outcome and ungated verdict
 
@@ -122,8 +125,8 @@ verdict, the review records the outcome in four places:
   example `**Verdict:** comment (policy gate; would have been: approve)`, and
   when a clamp also held it, `**Verdict:** comment (policy clamp; would have
   been: approve)` or `policy gate and clamp; would have been: approve`. The
-  `policy gate: ...` and `policy clamp: ...` notes appear in the Coverage
-  section.
+  `policy gate: ...` and `policy clamp: ...` notes stay in the payload coverage
+  notes (not repeated in the review body).
 - **Job summary and telemetry:** the job summary heading carries the same
   note, and `metrics.policy` and the `assay_review_policy_gate` metric expose
   the outcome for counting would-have-approved reviews across runs. A gate

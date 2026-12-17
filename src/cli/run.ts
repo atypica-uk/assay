@@ -464,6 +464,11 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
       number: target.number,
       context: run.context,
       env: io.env,
+      display: {
+        costUsd: run.telemetry.metrics.usage.costUsd,
+        modelsByStage: run.telemetry.metrics.modelsByStage,
+        modelFallbacks: fallbacks,
+      },
     });
     telemetry.recordSpan("submit", submitStarted, "ok");
   } catch (error) {

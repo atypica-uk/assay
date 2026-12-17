@@ -280,7 +280,22 @@ const brokeredToolsSchema = z.strictObject({
   httpGet: z.prefault(httpGetBrokeredSchema, {}),
 });
 
+const displaySchema = z.strictObject({
+  cost: z.boolean().default(false),
+  models: z.boolean().default(false),
+  pipeline: z.boolean().default(false),
+  refuted: z.boolean().default(false),
+  confidence: z.boolean().default(false),
+  evidence: z.enum(["collapsed", "open", "hidden"]).default("collapsed"),
+  category: z.boolean().default(true),
+  coverageNotes: z.enum(["body", "summaryOnly"]).default("body"),
+});
+
+/** What the posted review body and inline comments show. */
+export type SubmitDisplay = z.infer<typeof displaySchema>;
+
 const submitSchema = z.strictObject({
+  display: z.prefault(displaySchema, {}),
   inlineComments: z.boolean().default(true),
   resolveThreads: z.boolean().default(true),
   dismissStaleReviews: z.boolean().default(true),
