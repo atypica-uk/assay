@@ -95,6 +95,32 @@ the policy decision and, when they raise the selected verdict, in the review
 payload coverage notes (`policy clamp: ...`). A matched rule is recorded as
 `policy gate: <verdict>`.
 
+### Ungated verdict
+
+When a gate rule changes the verdict, the review also records the verdict it
+would have had without the gate rule. The ungated verdict is the host review
+verdict with the same safety clamps applied, so it never reports an `approve`
+that a clamp would have blocked. It is recorded in three places:
+
+- **Payload:** `summary.policy` alongside `summary.verdict`, for example
+  `{ "verdict": "comment", "rule": "comment", "ungatedVerdict": "approve" }`.
+  `rule` is the matched gate rule and `verdict` matches `summary.verdict`.
+  The ungated verdict is the host verdict before the gate rule in either
+  direction: a gate `approve` rule on a `comment` review reports
+  `ungatedVerdict: "comment"`.
+- **Review body:** the verdict line names the would-have-been verdict, for
+  example `**Verdict:** comment (policy gate; would have been: approve)`.
+- **Job summary and telemetry:** the job summary heading carries the same
+  note, and `metrics.policy` and the `assay_review_policy_gate` metric expose
+  it for counting would-have-approved reviews across runs.
+
+When no gate rule matches, or the matched rule does not change the verdict
+(for example because a safety clamp already decided it), nothing extra is
+recorded or shown; the existing `policy clamp: ...` note covers the clamp.
+`summary.policy` is part of the payload and is included in the submission
+review key, so a re-run whose policy outcome changes posts an updated review
+rather than deduplicating against the earlier one.
+
 ## Exit codes and annotations
 
 CLI review exit codes reflect the final (post-policy) verdict:

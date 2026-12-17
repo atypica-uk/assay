@@ -178,6 +178,22 @@ function makeApi(initial?: Partial<StubState>): {
 }
 
 describe("submission plan", () => {
+  it("shows the ungated verdict on the verdict line when a policy gate changed it", () => {
+    const source = payload();
+    source.summary.verdict = "comment";
+    source.summary.blockingFindingIds = [];
+    source.summary.policy = {
+      verdict: "comment",
+      rule: "comment",
+      ungatedVerdict: "approve",
+    };
+    const plan = planSubmission(source, config());
+    expect(plan.event).toBe("COMMENT");
+    expect(plan.body).toContain(
+      "**Verdict:** comment (policy gate; would have been: approve)",
+    );
+  });
+
   it("maps verdicts, builds inline comments and excludes unconfirmed findings from the body", () => {
     const settings = config({
       submit: { labels: ["reviewed"], reviewers: ["bob"], teams: ["reviewers"] },

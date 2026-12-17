@@ -33,6 +33,12 @@ export type ReviewModelStage = (typeof REVIEW_MODEL_STAGES)[number];
 
 export interface ReviewMetrics {
   verdict: ReviewVerdict;
+  /** Present when a policy gate rule changed the verdict. */
+  policy?: {
+    verdict: ReviewVerdict;
+    rule: ReviewVerdict;
+    ungatedVerdict: ReviewVerdict;
+  };
   findings: {
     total: number;
     blocking: number;
@@ -553,6 +559,15 @@ export class ReviewTelemetry {
     return {
       metrics: {
         verdict: payload.summary.verdict,
+        ...(payload.summary.policy === undefined
+          ? {}
+          : {
+              policy: {
+                verdict: payload.summary.policy.verdict,
+                rule: payload.summary.policy.rule,
+                ungatedVerdict: payload.summary.policy.ungatedVerdict,
+              },
+            }),
         findings: {
           total: payload.findings.length,
           blocking: payload.summary.blockingFindingIds.length,
