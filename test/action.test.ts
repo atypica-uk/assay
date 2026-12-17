@@ -226,13 +226,12 @@ describe("action metadata", () => {
     const reader = parsed.runs.steps.find((step) => step.id === readerId);
     expect(reader?.shell).toBe("bash");
     expect(reader?.run).toBeDefined();
+    expect(parsed.runs.steps.indexOf(reader!)).toBeLessThan(parsed.runs.steps.indexOf(setup!));
     expect(reader?.run).not.toContain("${{ github.action_path }}");
     expect(reader?.run).toContain('$GITHUB_ACTION_PATH/.node-version');
 
-    const outputFile = path.join(
-      mkdtempSync(path.join(tmpdir(), "assay-action-node-")),
-      "github_output",
-    );
+    const dir = mkdtempSync(path.join(tmpdir(), "assay-action-node-"));
+    const outputFile = path.join(dir, "github_output");
     try {
       writeFileSync(outputFile, "");
       const result = spawnSync("bash", ["-c", reader!.run!], {
@@ -247,8 +246,20 @@ describe("action metadata", () => {
       expect(readFileSync(outputFile, "utf8").trim()).toBe(
         `version=${readFileSync(path.join(repoRoot, ".node-version"), "utf8").trim()}`,
       );
+
+      writeFileSync(outputFile, "");
+      const missing = spawnSync("bash", ["-c", reader!.run!], {
+        env: {
+          ...process.env,
+          GITHUB_ACTION_PATH: path.join(dir, "missing-action"),
+          GITHUB_OUTPUT: outputFile,
+        },
+        encoding: "utf8",
+      });
+      expect(missing.status).not.toBe(0);
+      expect(readFileSync(outputFile, "utf8")).toBe("");
     } finally {
-      rmSync(path.dirname(outputFile), { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

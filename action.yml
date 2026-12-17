@@ -27,7 +27,13 @@ runs:
       id: node
       shell: bash
       run: |
-        echo "version=$(tr -d '[:space:]' < "$GITHUB_ACTION_PATH/.node-version")" >> "$GITHUB_OUTPUT"
+        set -euo pipefail
+        version="$(tr -d '[:space:]' < "$GITHUB_ACTION_PATH/.node-version")"
+        if [ -z "$version" ]; then
+          echo "::error::$GITHUB_ACTION_PATH/.node-version is empty or missing" >&2
+          exit 1
+        fi
+        printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
     - name: Set up Node
       uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
