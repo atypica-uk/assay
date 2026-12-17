@@ -388,7 +388,11 @@ export const assayConfigSchema = z
         message: "Set either model or modelPreset, not both",
       });
     }
-    if (config.modelPreset !== undefined && isModelPresetName(config.modelPreset)) {
+    if (
+      config.model === undefined &&
+      config.modelPreset !== undefined &&
+      isModelPresetName(config.modelPreset)
+    ) {
       const family = MODEL_PRESETS[config.modelPreset].family;
       if (presetFamilyProvider(config.runtime, family) === undefined) {
         context.addIssue({

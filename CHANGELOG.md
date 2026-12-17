@@ -13,7 +13,10 @@ All notable changes are documented in this file. The format follows
   single `model` as before; setting both is rejected). Presets are named by
   model family and resolve to the configured runtime's provider id: direct
   Anthropic in embedded mode, or `runtime.vertex.providerID` (default
-  `vertex`) on isolated Vertex. Shipped presets:
+  `vertex`) on isolated Vertex. Embedded `google-vertex` has no runtime
+  configuration signal, so it keeps an explicit `model` or `modelChains`
+  rather than inferring a provider from environment variables. Shipped
+  presets:
   - `anthropic/balanced` — find `claude-opus-5-5`, verify
     `claude-sonnet-5-5`, summarize `claude-haiku-5-5`.
   - `anthropic/economy` — find `claude-sonnet-5-5`, verify

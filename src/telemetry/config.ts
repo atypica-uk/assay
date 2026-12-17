@@ -36,7 +36,8 @@ export function createTelemetryForConfig(config: AssayConfig): ReviewTelemetry {
     try {
       addChains(models, resolvePresetChains(config.modelPreset, config.runtime));
     } catch {
-      // Invalid runtime/preset combinations fail later during resolution.
+      // Schema validation rejects unservable preset/runtime pairs; stay safe
+      // for hand-built configs that bypass it and fail later in resolution.
     }
   }
   for (const level of Object.values(config.review.levels ?? {})) {

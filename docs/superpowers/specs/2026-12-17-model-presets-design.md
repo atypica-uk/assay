@@ -7,8 +7,8 @@ Issue: [#89](https://github.com/atypica-uk/assay/issues/89)
 Assay supports a different model per review stage through `review.modelChains`,
 but there are no recommended combinations. Most users run one model for every
 stage. A `modelPreset` gives a named, release-pinned combination of find,
-verify and summarize models that works with direct Anthropic or with Anthropic
-on Vertex (embedded or isolated), with explicit stage settings still winning.
+verify and summarize models that works with direct Anthropic or with the
+isolated Vertex route, with explicit stage settings still winning.
 
 ## Goals
 
@@ -18,8 +18,11 @@ on Vertex (embedded or isolated), with explicit stage settings still winning.
   and `modelPreset` fails with `CONFIG_INVALID` before any model call and lists
   the valid choices.
 - Overriding one stage leaves the others on the preset.
-- The same preset resolves correctly for direct Anthropic, embedded Vertex and
-  isolated Vertex (including a custom `runtime.vertex.providerID`).
+- The same preset resolves correctly for direct Anthropic (embedded runtime)
+  and isolated Vertex (including a custom `runtime.vertex.providerID`).
+  Embedded `google-vertex` has no runtime configuration signal, so it keeps an
+  explicit `model`/`modelChains`; this is a documented follow-up, not inferred
+  from environment variables.
 - `validate-config` shows the resolved chain for every stage, with or without
   a preset; the job summary shows the model that ran each stage.
 - Docs list each preset's models per stage and explain how to override them.
@@ -42,7 +45,10 @@ on Vertex (embedded or isolated), with explicit stage settings still winning.
   `claude-sonnet-5-5`, verify `claude-sonnet-5-5`, summarize `claude-haiku-5-5`.
 - **Presets are named by model family, not host.** A preset stores family
   model ids; resolution maps family → provider id from the runtime:
-  - embedded runtime: `anthropic` (Anthropic family);
+  - embedded runtime: `anthropic` (Anthropic family); embedded `google-vertex`
+    is not inferred from environment variables and requires an explicit
+    `model`/`modelChains` (documented in `docs/configuration.md#model-presets`
+    and `docs/providers.md`);
   - isolated runtime with `runtime.vertex`: `runtime.vertex.providerID ??
     "vertex"` (the Vertex plugin route);
   - isolated runtime without `runtime.vertex`: not servable → `CONFIG_INVALID`

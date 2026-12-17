@@ -209,11 +209,13 @@ The engine is configured with `review.finders` (1–4),
 `refute`), `review.lowConfidenceThreshold`, and independent model chains:
 
 - An optional top-level `modelPreset` (`anthropic/balanced` or
-  `anthropic/economy`) supplies recommended per-stage Anthropic models and
-  works with direct Anthropic or Vertex (embedded or isolated). `model` is
-  optional when a preset is set; setting both or neither fails
-  `CONFIG_INVALID`. Explicit stage settings override one stage and `--model`
-  replaces all stages. See
+  `anthropic/economy`) supplies recommended per-stage Anthropic models. In
+  embedded mode a preset uses direct Anthropic; in isolated mode with
+  `runtime.vertex` it uses the Vertex provider route (`providerID`, default
+  `vertex`). Embedded `google-vertex` users keep an explicit `model` or
+  `modelChains`. `model` is optional when a preset is set; setting both or
+  neither fails `CONFIG_INVALID`. Explicit stage settings override one stage
+  and `--model` replaces all stages. See
   [docs/configuration.md](docs/configuration.md#model-presets).
 - `review.modelChains.find`, `.verify` and `.summarize` are ordered fallback
   chains passed to Foundry as named model sets. `verifierModel` and
