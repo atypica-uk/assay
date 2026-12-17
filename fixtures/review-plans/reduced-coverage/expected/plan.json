@@ -2,7 +2,7 @@
   "key": "0270b5724d07b54fb8d18c97",
   "marker": "<!-- assay-review:0270b5724d07b54fb8d18c97 -->",
   "event": "REQUEST_CHANGES",
-  "body": "Adds bounded retry handling with reduced review coverage.\n\n**Verdict:** request changes\n\n### Coverage\n\n- 2 changed file(s) were skipped\n- context truncated: diff\n- prefetch degraded: optional template read failed\n\n<!-- assay-review:0270b5724d07b54fb8d18c97 -->",
+  "body": "Adds bounded retry handling with reduced review coverage.\n\n1 major finding (1 blocking): Retry deadline is not enforced\n\n**Verdict:** request changes\n\n### Coverage\n\n- 2 changed file(s) were skipped\n- context truncated: diff\n- prefetch degraded: optional template read failed\n\n<!-- assay-review:0270b5724d07b54fb8d18c97 -->",
   "comments": [
     {
       "path": "src/fetch.ts",
@@ -10,7 +10,7 @@
       "side": "RIGHT",
       "startLine": 24,
       "startSide": "RIGHT",
-      "body": "**major** · Retry deadline is not enforced\n\nThe loop checks the per-attempt timeout but never enforces the overall deadline, so slow responses can exceed `timeoutMs`.\n\n**Evidence**\n\n- *diff* (src/fetch.ts:24): The added loop never compares against the deadline.\n\n**Suggested change**\n\n```suggestion\nfor (let attempt = 0; attempt < retries; attempt += 1) {\n  if (Date.now() >= deadline) break;\n  // fetch attempt\n}\n```\n\n<!-- assay-finding:F-111111111111 -->",
+      "body": "**major** · correctness · Retry deadline is not enforced\n\nThe loop checks the per-attempt timeout but never enforces the overall deadline, so slow responses can exceed `timeoutMs`.\n\n<details><summary>Why</summary>\n\nVerifier reason.\n\n</details>\n\n<details><summary>Evidence (1)</summary>\n\n- *diff* (src/fetch.ts:24): The added loop never compares against the deadline.\n\n</details>\n\n**Suggested change**\n\n```suggestion\nfor (let attempt = 0; attempt < retries; attempt += 1) {\n  if (Date.now() >= deadline) break;\n  // fetch attempt\n}\n```\n\n<!-- assay-finding:F-111111111111 -->",
       "findingId": "F-111111111111"
     }
   ],

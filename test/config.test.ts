@@ -85,6 +85,16 @@ describe("config", () => {
     });
     expect(loaded.config.review.policyFiles).toEqual([]);
     expect(loaded.config.submit).toEqual({
+      display: {
+        cost: false,
+        models: false,
+        pipeline: false,
+        refuted: false,
+        confidence: false,
+        evidence: "collapsed",
+        category: true,
+        coverageNotes: "body",
+      },
       inlineComments: true,
       resolveThreads: true,
       dismissStaleReviews: true,

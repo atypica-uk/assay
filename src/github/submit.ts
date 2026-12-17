@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { AssayConfig } from "../config/config.js";
+import type { AssayConfig, SubmitDisplay } from "../config/config.js";
 import {
   type Finding,
   type ReviewPayload,
@@ -52,6 +52,15 @@ export interface SubmissionPlan {
   teams: string[];
 }
 
+/** Runtime data shown only in the optional "Review details" block. */
+export interface ReviewDisplayData {
+  costUsd?: number;
+  /** Observed per-stage model counts; may be empty when nothing was reported. */
+  modelsByStage?: Partial<Record<"find" | "verify" | "summarize", Record<string, number>>>;
+  /** Configured stage chains used when no model was observed for a stage. */
+  modelFallbacks?: Partial<Record<"find" | "verify" | "summarize", readonly string[]>>;
+}
+
 export interface SubmitReviewOptions {
   payload: ReviewPayload;
   config: AssayConfig;
@@ -60,6 +69,8 @@ export interface SubmitReviewOptions {
   context?: ReviewContext;
   env?: NodeJS.ProcessEnv;
   fetch?: typeof fetch;
+  /** Runtime cost/models for the optional "Review details" block. */
+  display?: ReviewDisplayData;
 }
 
 export interface SubmittedReply {
@@ -155,6 +166,11 @@ function sanitizeUntrusted(text: string): string {
   return text.replace(/<!--\s*assay-/gi, "&lt;!-- assay-");
 }
 
+/** Escapes raw HTML in untrusted text so it cannot close Assay's <details> wrappers. */
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 function truncateText(text: string, max: number): string {
   if (text.length <= max) return text;
   return `${text.slice(0, max)}\n[truncated]`;
@@ -191,10 +207,131 @@ function confirmedFindings(payload: ReviewPayload): Array<{
   return confirmed;
 }
 
+function firstSentence(text: string, maxChars = 300): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (normalized === "") return "";
+  const match = /^.+?(?<![A-Za-z])[.!?](?=\s|$)/.exec(normalized);
+  const sentence = match === null ? normalized : match[0];
+  if (sentence.length <= maxChars) return sentence;
+  return `${sentence.slice(0, maxChars - 1).trimEnd()}…`;
+}
+
+function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
+  return count === 1 ? singular : pluralForm;
+}
+
+function severitySummary(
+  confirmed: ReadonlyArray<{ finding: Finding }>,
+  blockingFindingIds: readonly string[],
+): string {
+  if (confirmed.length === 0) return "No confirmed findings.";
+  const blockingIds = new Set(blockingFindingIds);
+  const blocking = confirmed.filter(({ finding }) => blockingIds.has(finding.id)).length;
+  const blockingSuffix = blocking > 0 ? ` (${blocking} blocking)` : "";
+  const order = ["blocker", "major", "minor", "nit"] as const;
+  const counts = new Map<string, number>();
+  for (const { finding } of confirmed) {
+    counts.set(finding.severity, (counts.get(finding.severity) ?? 0) + 1);
+  }
+  const parts = order
+    .filter((severity) => (counts.get(severity) ?? 0) > 0)
+    .map((severity) => `${counts.get(severity)} ${severity}`);
+  if (confirmed.length === 1) {
+    const only = confirmed[0]!.finding;
+    return `1 ${only.severity} finding${blockingSuffix}: ${escapeHtml(firstSentence(only.title))}`;
+  }
+  return `${confirmed.length} findings: ${parts.join(", ")}${blockingSuffix}`;
+}
+
+function criterionLabel(criterion: string): string {
+  return criterion.replace(/-/g, " ").replace(/[*_`\\]/g, (char) => `\\${char}`);
+}
+
+function percent(value: number): string {
+  return `${Math.round(value * 100)}%`;
+}
+
+function formatCost(costUsd: number): string {
+  return `$${costUsd.toFixed(4)}`;
+}
+
+function stageModelLine(
+  stage: string,
+  observed: Record<string, number> | undefined,
+  fallback: readonly string[] | undefined,
+): string | undefined {
+  const names = Object.entries(observed ?? {})
+    .sort(([aName, aCount], [bName, bCount]) =>
+      bCount === aCount ? aName.localeCompare(bName) : bCount - aCount,
+    )
+    .map(([model]) => model);
+  const resolved = names.length > 0 ? names : (fallback ?? []).slice(0, 1);
+  return resolved.length === 0 ? undefined : `${stage}=${resolved.join(" / ")}`;
+}
+
+function reviewDetailsBlock(
+  payload: ReviewPayload,
+  display: SubmitDisplay,
+  data: ReviewDisplayData | undefined,
+): string | undefined {
+  const verifications = new Map(
+    payload.verifications.map((entry) => [entry.findingId, entry]),
+  );
+  const lines: string[] = [];
+  if (display.cost) {
+    const cost = data?.costUsd;
+    if (cost !== undefined) lines.push(`- **Cost:** ${formatCost(cost)}`);
+  }
+  if (display.models) {
+    const stageLine = (["find", "verify", "summarize"] as const)
+      .map((stage) =>
+        stageModelLine(stage, data?.modelsByStage?.[stage], data?.modelFallbacks?.[stage]),
+      )
+      .filter((entry): entry is string => entry !== undefined);
+    if (stageLine.length > 0) lines.push(`- **Models:** ${stageLine.join(", ")}`);
+  }
+  if (display.pipeline) {
+    const duplicateIds = new Set(
+      (payload.reconciliation?.outcomes ?? [])
+        .filter((outcome) => outcome.status === "duplicate")
+        .flatMap((outcome) => (outcome.findingId === null ? [] : [outcome.findingId])),
+    );
+    const counts = { confirmed: 0, refuted: 0, unverified: 0 };
+    for (const finding of payload.findings) {
+      if (duplicateIds.has(finding.id)) continue;
+      const status = verificationOf(finding, verifications)?.status ?? "unknown";
+      if (status === "confirmed") counts.confirmed += 1;
+      else if (status === "refuted") counts.refuted += 1;
+      else counts.unverified += 1;
+    }
+    const duplicates = duplicateIds.size;
+    lines.push(
+      `- **Pipeline:** ${payload.summary.coverage.finders} ${plural(payload.summary.coverage.finders, "finder")}, ${counts.confirmed} confirmed, ${counts.refuted} refuted, ${counts.unverified} unverified, ${duplicates} deduplicated`,
+    );
+  }
+  if (display.refuted) {
+    const refuted = payload.findings.filter(
+      (finding) => verificationOf(finding, verifications)?.status === "refuted",
+    );
+    if (refuted.length > 0) {
+      const titles = refuted
+        .map((finding) => `    - ${escapeHtml(sanitizeUntrusted(firstSentence(finding.title)))}`)
+        .join("\n");
+      lines.push(
+        `- **Refuted candidates (${refuted.length}):**\n  <details><summary>Show ${refuted.length} ${plural(refuted.length, "title")}</summary>\n\n${titles}\n\n  </details>`,
+      );
+    }
+  }
+  if (lines.length === 0) return undefined;
+  return `<details><summary>Review details</summary>\n\n${lines.join("\n")}\n\n</details>`;
+}
+
 function reviewBody(
   payload: ReviewPayload,
   marker: string,
   inlineFindingIds: ReadonlySet<string>,
+  display: SubmitDisplay,
+  data: ReviewDisplayData | undefined,
 ): string {
   const verifications = new Map(
     payload.verifications.map((entry) => [entry.findingId, entry]),
@@ -209,11 +346,13 @@ function reviewBody(
     else if (status === "low_confidence") lowConfidenceCandidates += 1;
   }
   const boundedOverview = boundOverview(payload.summary.overview);
+  const shortOverview = firstSentence(boundedOverview);
   const policy = payload.summary.policy;
   const verdictSuffix =
     policy === undefined ? "" : ` (${formatPolicyOutcome(policy)})`;
   const blocks: string[] = [
-    sanitizeUntrusted(boundedOverview === "" ? "Review completed." : boundedOverview),
+    sanitizeUntrusted(shortOverview === "" ? "Review completed." : shortOverview),
+    severitySummary(confirmed, payload.summary.blockingFindingIds),
     `**Verdict:** ${payload.summary.verdict.replace("_", " ")}${verdictSuffix}`,
   ];
   const disclosures: string[] = [];
@@ -233,17 +372,17 @@ function reviewBody(
     );
   }
   if (disclosures.length > 0) blocks.push(disclosures.join("\n\n"));
-  if (confirmed.length === 0 && payload.findings.length > 0) {
-    blocks.push("No confirmed findings.");
-  }
   if (nonInline.length > 0) {
     const findingLines: string[] = ["### Findings", ""];
     for (const { finding } of nonInline) {
       const blocking = payload.summary.blockingFindingIds.includes(finding.id)
         ? " · blocking"
         : "";
+      const category = display.category
+        ? ` · ${sanitizeUntrusted(criterionLabel(finding.criterion))}`
+        : "";
       findingLines.push(
-        `- **${finding.severity}** · ${sanitizeUntrusted(finding.title)} — ${sanitizeUntrusted(findingLocation(finding))} · confirmed${blocking}`,
+        `- **${finding.severity}**${category} · ${sanitizeUntrusted(finding.title)} — ${sanitizeUntrusted(findingLocation(finding))} · confirmed${blocking}`,
       );
       if (finding.anchor === null) {
         findingLines.push("  - Unanchored; not posted as an inline comment.");
@@ -257,33 +396,33 @@ function reviewBody(
   const coverageNotes: string[] = [];
   const coverage = payload.summary.coverage;
   const notes = coverage.notes;
-  if (coverage.filesSkipped > 0) {
-    coverageNotes.push(`${coverage.filesSkipped} changed file(s) were skipped`);
-  }
-  for (const note of notes) {
-    if (
-      note.startsWith("context truncated: files:") &&
-      coverage.filesSkipped > 0
-    ) {
-      continue;
+  if (display.coverageNotes === "body") {
+    if (coverage.filesSkipped > 0) {
+      coverageNotes.push(`${coverage.filesSkipped} changed file(s) were skipped`);
     }
-    if (
-      note.startsWith("finder ") ||
-      note.startsWith("context truncated:") ||
-      note.startsWith("prefetch degraded:") ||
-      note.startsWith("findings truncated:") ||
-      note.startsWith("summary step failed") ||
-      note.startsWith("policy gate:") ||
-      note.startsWith("policy clamp:")
-    ) {
-      coverageNotes.push(note);
+    for (const note of notes) {
+      if (
+        note.startsWith("context truncated: files:") &&
+        coverage.filesSkipped > 0
+      ) {
+        continue;
+      }
+      if (
+        note.startsWith("finder ") ||
+        note.startsWith("context truncated:") ||
+        note.startsWith("prefetch degraded:") ||
+        note.startsWith("findings truncated:") ||
+        note.startsWith("summary step failed")
+      ) {
+        coverageNotes.push(note);
+      }
     }
-  }
-  if (coverage.filesReviewed === 0 && !coverageNotes.some((note) => note.includes("file"))) {
-    coverageNotes.push("No files were reviewed");
-  }
-  if (coverage.finders === 0 && !coverageNotes.some((note) => note.startsWith("finder ") || note.startsWith("No finders"))) {
-    coverageNotes.push("No finders completed");
+    if (coverage.filesReviewed === 0 && !coverageNotes.some((note) => note.includes("file"))) {
+      coverageNotes.push("No files were reviewed");
+    }
+    if (coverage.finders === 0 && !coverageNotes.some((note) => note.startsWith("finder ") || note.startsWith("No finders"))) {
+      coverageNotes.push("No finders completed");
+    }
   }
   if (coverageNotes.length > 0) {
     blocks.push(
@@ -292,8 +431,10 @@ function reviewBody(
       ),
     );
   }
+  const details = reviewDetailsBlock(payload, display, data);
+  if (details !== undefined) blocks.push(details);
   const body = blocks.join("\n\n");
-  return `${truncateText(body, MAX_BODY_CHARS - marker.length - 2)}\n\n${marker}`;
+  return `${truncateMarkdown(body, MAX_BODY_CHARS - marker.length - 2)}\n\n${marker}`;
 }
 
 function longestBacktickRun(text: string): number {
@@ -316,27 +457,71 @@ function suggestionFence(replacement: string, committable: boolean): string {
   return replacement === "" ? `${opening}\n${fence}` : `${opening}\n${replacement}\n${fence}`;
 }
 
+/** Truncates markdown while closing any <details> blocks opened before the cut. */
+function truncateMarkdown(base: string, available: number): string {
+  if (base.length <= available) return base;
+  const tail = "\n[truncated]";
+  let slice = base.slice(0, Math.max(0, available - tail.length - 12)).trimEnd();
+  const lastOpen = slice.lastIndexOf("<");
+  const lastClose = slice.lastIndexOf(">");
+  if (lastOpen > lastClose) slice = slice.slice(0, lastOpen).trimEnd();
+  const openCount = (slice.match(/<details>/g) ?? []).length;
+  const closeCount = (slice.match(/<\/details>/g) ?? []).length;
+  const closers = "\n</details>".repeat(Math.max(0, openCount - closeCount));
+  return `${slice}${closers}${tail}`;
+}
+
 function buildInlineCommentBody(
   finding: Finding,
   allowCommittable: boolean,
+  verification: Verification | undefined,
+  display: SubmitDisplay,
 ): { body: string; committable: boolean } {
   const marker = `${FINDING_MARKER_PREFIX}${finding.id} -->`;
+  const category = display.category
+    ? ` · ${sanitizeUntrusted(criterionLabel(finding.criterion))}`
+    : "";
+  const confidence = display.confidence
+    ? ` · confidence ${percent(finding.confidence)}${
+        verification?.confidence === undefined
+          ? ""
+          : ` (verified ${percent(verification.confidence)})`
+      }`
+    : "";
   const sections: string[] = [
-    `**${finding.severity}** · ${sanitizeUntrusted(finding.title)}`,
+    `**${finding.severity}**${category} · ${escapeHtml(sanitizeUntrusted(finding.title))}${confidence}`,
     "",
-    sanitizeUntrusted(finding.body),
+    escapeHtml(sanitizeUntrusted(finding.body)),
   ];
+  if (verification?.reason !== undefined && verification.reason.trim() !== "") {
+    sections.push(
+      "",
+      `<details><summary>Why</summary>\n\n${escapeHtml(sanitizeUntrusted(verification.reason))}\n\n</details>`,
+    );
+  }
   const evidence = finding.evidence.filter(
     (entry) => !isRepetitiveDetail(entry.detail, finding.body),
   );
-  if (evidence.length > 0) {
-    sections.push("", "**Evidence**", "");
+  if (evidence.length > 0 && display.evidence !== "hidden") {
+    const evidenceLines: string[] = [];
     for (const entry of evidence) {
       const where = entry.path
-        ? ` (${sanitizeUntrusted(entry.path)}${entry.line === undefined ? "" : `:${entry.line}`})`
+        ? ` (${display.evidence === "open" ? sanitizeUntrusted(entry.path) : escapeHtml(sanitizeUntrusted(entry.path))}${entry.line === undefined ? "" : `:${entry.line}`})`
         : "";
+      evidenceLines.push(
+        `- *${entry.kind}*${where}: ${
+          display.evidence === "open"
+            ? sanitizeUntrusted(entry.detail)
+            : escapeHtml(sanitizeUntrusted(entry.detail))
+        }`,
+      );
+    }
+    if (display.evidence === "open") {
+      sections.push("", `**Evidence (${evidence.length})**`, "", ...evidenceLines);
+    } else {
       sections.push(
-        `- *${entry.kind}*${where}: ${sanitizeUntrusted(entry.detail)}`,
+        "",
+        `<details><summary>Evidence (${evidence.length})</summary>\n\n${evidenceLines.join("\n")}\n\n</details>`,
       );
     }
   }
@@ -347,7 +532,7 @@ function buildInlineCommentBody(
     const body =
       base.length <= available
         ? base
-        : `${base.slice(0, Math.max(0, available - 12)).trimEnd()}\n[truncated]`;
+        : truncateMarkdown(base, available);
     return { body: `${body}\n\n${marker}`, committable: false };
   }
   const verbatim = sanitizeUntrusted(suggestion.replacement) === suggestion.replacement;
@@ -368,7 +553,7 @@ function buildInlineCommentBody(
   if (base.length <= available) {
     return { body: `${base}\n\n${marker}`, committable: false };
   }
-  const truncated = `${base.slice(0, Math.max(0, available - 12)).trimEnd()}\n[truncated]`;
+  const truncated = truncateMarkdown(base, available);
   return { body: `${truncated}\n\n${marker}`, committable: false };
 }
 
@@ -376,6 +561,7 @@ function inlineComments(
   payload: ReviewPayload,
   enabled: boolean,
   context: Pick<ReviewContext, "diff"> | undefined,
+  display: SubmitDisplay,
 ): InlineComment[] {
   if (!enabled) return [];
   const skipped = new Set(
@@ -400,7 +586,12 @@ function inlineComments(
       finding.anchor.side === "RIGHT" &&
       suggestion.path === finding.anchor.path &&
       suggestionAnchorValid(parsedDiff, suggestion);
-    const built = buildInlineCommentBody(finding, canUseSuggestionRange);
+    const built = buildInlineCommentBody(
+      finding,
+      canUseSuggestionRange,
+      verification,
+      display,
+    );
     const startLine =
       built.committable && suggestion !== null
         ? suggestion.startLine
@@ -428,6 +619,7 @@ export function planSubmission(
   payload: ReviewPayload,
   config: AssayConfig,
   context?: Pick<ReviewContext, "diff">,
+  display?: ReviewDisplayData,
 ): SubmissionPlan {
   const key = reviewKey(payload);
   const marker = `${REVIEW_MARKER_PREFIX}${key} -->`;
@@ -441,11 +633,18 @@ export function planSubmission(
       threadIndex: outcome.threadIndex,
       body: `${outcome.reply}\n\n<!-- assay-reply:${key}:${outcome.threadIndex} -->`,
     }));
-  const comments = inlineComments(payload, config.submit.inlineComments, context);
+  const comments = inlineComments(
+    payload,
+    config.submit.inlineComments,
+    context,
+    config.submit.display,
+  );
   const body = reviewBody(
     payload,
     marker,
     new Set(comments.map((comment) => comment.findingId)),
+    config.submit.display,
+    display,
   );
   return {
     key,
@@ -868,7 +1067,7 @@ export async function submitReview(
   const { payload, config, repository, number } = options;
   const env = options.env ?? process.env;
   const token = requiredToken(config, env);
-  const plan = planSubmission(payload, config, options.context);
+  const plan = planSubmission(payload, config, options.context, options.display);
   const client = new GitHubClient({
     baseUrl: config.github.apiUrl,
     token,

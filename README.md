@@ -304,15 +304,19 @@ Without `--dry-run`, a `--github` run submits the validated payload from the
 host. The model never chooses the review event, comments or labels:
 
 - Payload verdicts map to `APPROVE`, `REQUEST_CHANGES` or `COMMENT`.
-- The posted review body is concise: host-bounded overview and verdict, plus
-  only confirmed findings that were not posted inline. Coverage is shown only
-  when it was reduced (skipped files, truncated context, failed stages), and
-  residual risks are not included in the posted body. Full detail stays in the
-  JSON payload; the job summary keeps the bounded overview, counts, coverage
-  and usage.
+- The posted review body is concise: the first sentence of the bounded
+  overview, a one-line outcome (`1 minor finding: <title>`), the verdict with
+  any policy outcome in plain words, and only confirmed findings that were not
+  posted inline. Coverage is shown only when it was reduced (skipped files,
+  failed finders, degraded prefetch, truncated context); residual risks are not
+  included in the posted body. `submit.display` can opt into cost, models,
+  pipeline counts and a refuted list in one collapsed `Review details` block.
+  Full detail stays in the JSON payload; the job summary keeps the bounded
+  overview, counts, coverage and usage.
 - Confirmed anchored findings become concise inline comments with severity,
-  title, explanation and suggestion; verifier reasoning, repetitive evidence
-  and suggestion rationale stay in the payload.
+  criterion, title, the finding statement, a collapsed `Why` block with the
+  verifier's reasoning, collapsible `Evidence (n)` and the suggestion;
+  suggestion rationale stays in the payload.
 - Accepted suggestions are posted as GitHub `suggestion` blocks attached to the
   suggestion's exact new-side line range when that range is valid in the diff
   and the replacement can be posted verbatim, including indentation. The fence

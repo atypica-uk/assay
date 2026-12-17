@@ -178,7 +178,7 @@ function makeApi(initial?: Partial<StubState>): {
 }
 
 describe("submission plan", () => {
-  it("shows the policy outcome on the verdict line and its notes in coverage", () => {
+  it("shows the policy outcome on the verdict line and keeps policy notes out of the body", () => {
     const source = payload();
     source.summary.verdict = "comment";
     source.summary.blockingFindingIds = [];
@@ -194,8 +194,8 @@ describe("submission plan", () => {
     expect(plan.body).toContain(
       "**Verdict:** comment (policy gate; would have been: approve)",
     );
-    expect(plan.body).toContain("### Coverage");
-    expect(plan.body).toContain("- policy gate: comment");
+    expect(plan.body).not.toContain("### Coverage");
+    expect(plan.body).not.toContain("policy gate: comment");
 
     const clamped = payload();
     clamped.summary.verdict = "comment";
@@ -214,7 +214,8 @@ describe("submission plan", () => {
     expect(clampedPlan.body).toContain(
       "**Verdict:** comment (policy clamp; would have been: approve)",
     );
-    expect(clampedPlan.body).toContain("- policy clamp: self-authored review cannot approve");
+    expect(clampedPlan.body).not.toContain("### Coverage");
+    expect(clampedPlan.body).not.toContain("policy clamp: self-authored review cannot approve");
   });
 
   it("maps verdicts, builds inline comments and excludes unconfirmed findings from the body", () => {
@@ -234,11 +235,10 @@ describe("submission plan", () => {
     });
     expect(plan.comments[0]!.body).toContain("Suggested change");
     expect(plan.comments[0]!.body).toContain("assay-finding:");
-    const sourceOverview = payload().summary.overview;
     expect(plan.body).toBe(
-      `${sourceOverview}\n\n**Verdict:** request changes\n\n${plan.marker}`,
+      `One confirmed major finding: the retry loop can outlive the configured deadline.\n\n1 major finding (1 blocking): Retry loop can exceed the configured deadline\n\n**Verdict:** request changes\n\n${plan.marker}`,
     );
-    expect(plan.body).not.toContain(payload().findings[0]!.title);
+    expect(plan.body).toContain("Retry loop can exceed the configured deadline");
     expect(plan.body).not.toContain("### Findings");
     expect(plan.body).not.toContain("### Coverage");
     expect(plan.body).not.toContain("### Residual risks");
@@ -248,8 +248,8 @@ describe("submission plan", () => {
     expect(plan.body).not.toContain("Unanchored; not posted as an inline comment.");
     expect(plan.body).not.toContain("Fixture review.");
     expect(plan.comments[0]!.body).not.toContain("Verification:");
-    expect(plan.comments[0]!.body).not.toContain(
-      payload().verifications[0]!.reason,
+    expect(plan.comments[0]!.body).toContain(
+      `<details><summary>Why</summary>\n\n${payload().verifications[0]!.reason}\n\n</details>`,
     );
     expect(plan.comments[0]!.body).not.toContain(
       payload().findings[0]!.suggestion!.rationale,
@@ -287,7 +287,8 @@ describe("submission plan", () => {
     source.summary.overview = "One confirmed issue and some candidates.";
     const plan = planSubmission(source, config());
 
-    expect(plan.body).not.toContain(confirmed.title);
+    expect(plan.body.split(confirmed.title).length - 1).toBe(1);
+    expect(plan.body).toContain("1 major finding (1 blocking): Retry loop can exceed the configured deadline");
     expect(plan.body).not.toContain("### Findings");
     expect(plan.body).not.toContain(refuted.title);
     expect(plan.body).not.toContain("Cancellation is exercised");
@@ -420,12 +421,15 @@ describe("submission plan", () => {
     source.verifications[0]!.reason = "Verifier reasoning that should not be repeated.";
     const plan = planSubmission(source, config());
     const comment = plan.comments[0]!.body;
-    expect(comment).toContain("**Evidence**");
+    expect(comment).toContain("<details><summary>Evidence (1)</summary>");
     expect(comment.split(repetitive).length - 1).toBe(1);
+    expect(comment).toContain("<details><summary>Why</summary>");
+    expect(comment).toContain("Verifier reasoning that should not be repeated.");
+    expect(comment).toContain("**Suggested change**");
+    expect(comment.indexOf("</details>")).toBeLessThan(comment.indexOf("**Suggested change**"));
     expect(comment).toContain(
       "- *test* (src/fetch.test.ts): A distinct missing assertion covers timeout overflow.",
     );
-    expect(comment).not.toContain("Verifier reasoning that should not be repeated.");
     expect(comment).not.toContain("Verification:");
     expect(comment).not.toContain("Check the deadline at the top of each retry.");
   });
@@ -697,6 +701,171 @@ describe("submission plan", () => {
     expect(tightPlan.comments[0]!.body).not.toContain("```");
     expect(tightPlan.comments[0]!.body).not.toContain("[truncated]");
     expect(tightPlan.comments[0]!.body).toContain("<!-- assay-finding:");
+  });
+
+  it("shows display options for findings, evidence, confidence and review details", () => {
+    const source = payload();
+    source.findings[0]!.criterion = "custom-check";
+    source.summary.coverage.notes = [
+      "context truncated: diff",
+      "prefetch degraded: issues",
+      "policy gate: comment",
+    ];
+    source.summary.coverage.finders = 2;
+
+    const custom = planSubmission(
+      source,
+      config({
+        submit: {
+          display: {
+            cost: true,
+            models: true,
+            pipeline: true,
+            refuted: true,
+            confidence: true,
+            evidence: "open",
+          },
+        },
+      }),
+      undefined,
+      {
+        costUsd: 0.1234,
+        modelsByStage: { find: { "anthropic/claude-opus": 2 }, verify: {}, summarize: {} },
+        modelFallbacks: { verify: ["anthropic/claude-sonnet"], summarize: ["anthropic/claude-haiku"] },
+      },
+    );
+    expect(custom.comments[0]!.body).toContain("**major** · custom check · Retry loop");
+    expect(custom.comments[0]!.body).toContain("· confidence 86%");
+    expect(custom.comments[0]!.body).toContain("**Evidence (1)**");
+    expect(custom.comments[0]!.body).not.toContain("<summary>Evidence");
+    expect(custom.body).toContain("<details><summary>Review details</summary>");
+    expect(custom.body).toContain("- **Cost:** $0.1234");
+    expect(custom.body).toContain(
+      "- **Models:** find=anthropic/claude-opus, verify=anthropic/claude-sonnet, summarize=anthropic/claude-haiku",
+    );
+    expect(custom.body).toContain(
+      "- **Pipeline:** 2 finders, 1 confirmed, 1 refuted, 0 unverified, 0 deduplicated",
+    );
+    expect(custom.body).toContain("**Refuted candidates (1):**");
+    expect(custom.body).toContain("<details><summary>Show 1 title</summary>");
+    expect(custom.body).toContain("  - No test covers cancelled retries");
+    expect(custom.body).not.toContain("Cancellation is exercised");
+    expect(custom.body.indexOf("### Coverage")).toBeLessThan(
+      custom.body.indexOf("<details><summary>Review details</summary>"),
+    );
+
+    const plain = planSubmission(source, config());
+    expect(plain.body).not.toContain("Review details");
+    expect(plain.body).not.toContain("Cost:");
+    expect(plain.body).not.toContain("Refuted candidates");
+    expect(plain.comments[0]!.body).not.toContain("confidence");
+    expect(plain.comments[0]!.body).toContain("<details><summary>Evidence (1)</summary>");
+    expect(plain.comments[0]!.body).toContain("<summary>Evidence (1)</summary>");
+  });
+
+  it("supports hiding categories and evidence and moving coverage notes to the summary", () => {
+    const source = payload();
+    source.summary.coverage.notes = [
+      "context truncated: diff",
+      "prefetch degraded: issues",
+      "policy gate: comment",
+    ];
+    const hidden = planSubmission(
+      source,
+      config({
+        submit: {
+          display: { category: false, evidence: "hidden", coverageNotes: "summaryOnly" },
+        },
+      }),
+    );
+    expect(
+      hidden.comments[0]!.body.startsWith(
+        "**major** · Retry loop can exceed the configured deadline\n",
+      ),
+    ).toBe(true);
+    expect(hidden.comments[0]!.body).not.toContain("Evidence");
+    expect(hidden.comments[0]!.body).not.toContain("correctness");
+    expect(hidden.body).not.toContain("### Coverage");
+    expect(hidden.body).not.toContain("context truncated: diff");
+    expect(hidden.body).not.toContain("prefetch degraded: issues");
+    expect(source.summary.coverage.notes).toContain("context truncated: diff");
+  });
+
+  it("escapes untrusted HTML inside details blocks and truncates without leaving open tags", () => {
+    const source = payload();
+    const finding = source.findings[0]!;
+    finding.title = "Loop </summary><b> escapes </details>";
+    finding.body = "Body with </details> and <script>alert(1)</script>.";
+    finding.evidence = [
+      { kind: "code", detail: "Evidence </details> detail", path: "src/fetch.ts", line: 24 },
+    ];
+    source.verifications[0]!.reason = "Reason </summary> </details>";
+    source.summary.overview = "Adds retry handling. Narrative tail that stays in the payload.";
+    source.findings[1]!.title = "Refuted </details> title";
+    const plan = planSubmission(
+      source,
+      config({ submit: { display: { refuted: true, pipeline: true } } }),
+    );
+    const comment = plan.comments[0]!.body;
+    expect(comment).not.toContain("</summary><b>");
+    expect(comment).not.toContain("<script>");
+    expect(comment).not.toContain("Reason </summary>");
+    expect(comment).not.toContain("Evidence </details>");
+    expect(comment).toContain("&lt;/details&gt;");
+    expect(plan.body.split("<details>").length).toBe(plan.body.split("</details>").length);
+    expect(plan.body).not.toContain("Refuted </details> title");
+    expect(plan.body).not.toContain("Narrative tail.");
+
+    const abbreviation = payload();
+    abbreviation.summary.overview = "Fixes retries, e.g. backoff timing. Another sentence.";
+    expect(planSubmission(abbreviation, config()).body).toContain("Fixes retries, e.g. backoff timing.");
+
+    const long = payload();
+    long.findings[0]!.body = "y".repeat(70_000);
+    long.findings[0]!.suggestion = null;
+    const truncated = planSubmission(long, config()).comments[0]!.body;
+    expect(truncated).toContain("[truncated]");
+    expect(truncated).toContain("<!-- assay-finding:");
+    const openDetails = (truncated.match(/<details>/g) ?? []).length;
+    const closeDetails = (truncated.match(/<\/details>/g) ?? []).length;
+    expect(closeDetails).toBeGreaterThanOrEqual(openDetails);
+  });
+
+  it("shows blocking counts and excludes deduplicated candidates from pipeline unverified", () => {
+    const source = payload();
+    const confirmed = source.findings[0]!;
+    const minor = structuredClone(confirmed);
+    minor.id = "F-cccccccccccc";
+    minor.severity = "minor";
+    minor.title = "Minor follow-up";
+    source.findings.push(minor);
+    source.verifications.push({
+      findingId: minor.id,
+      status: "confirmed",
+      reason: "confirmed",
+      evidence: [],
+    });
+    source.reconciliation = {
+      outcomes: [
+        {
+          threadIndex: 0,
+          findingId: "F-dddddddddddd",
+          status: "duplicate",
+          action: "keep",
+          reason: "same as prior thread",
+        },
+      ],
+    };
+    source.findings.push({ ...structuredClone(minor), id: "F-dddddddddddd", title: "Duplicate" });
+    source.verifications.push({
+      findingId: "F-dddddddddddd",
+      status: "unknown",
+      reason: "duplicate",
+      evidence: [],
+    });
+    const plan = planSubmission(source, config({ submit: { display: { pipeline: true } } }));
+    expect(plan.body).toContain("2 findings: 1 major, 1 minor (1 blocking)");
+    expect(plan.body).toContain("2 confirmed, 1 refuted, 0 unverified, 1 deduplicated");
   });
 
   it("omits inline comments when disabled and only posts confirmed anchored findings", () => {

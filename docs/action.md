@@ -64,14 +64,24 @@ the required scopes before any model call. Denied writes fail with
 The host owns all writes:
 
 - Payload verdicts map to `APPROVE`, `REQUEST_CHANGES` or `COMMENT`.
-- The posted review body is concise: a host-bounded overview (at most 3
-  sentences / 500 characters), the verdict and only confirmed findings that
-  could not be posted inline. Coverage appears only when reduced; residual
-  risks and full detail stay in the JSON payload while the job summary keeps
-  the bounded overview, counts, coverage and usage.
-- Confirmed anchored findings become concise inline comments (severity, title,
-  explanation and suggestion, without verifier reasoning or repetitive
-  evidence); accepted suggestions become committable GitHub `suggestion`
+- The posted review body is concise: the first sentence of the bounded
+  overview, one outcome line (for example `1 minor finding: <title>` or
+  `2 findings: 1 major, 1 minor`), the verdict with any policy outcome in plain
+  words (for example `(policy gate; would have been: approve)`), and only
+  confirmed findings that could not be posted inline. Coverage appears only
+  when it was reduced (skipped files, failed finders, degraded prefetch,
+  truncated context) and is omitted from the body when
+  `submit.display.coverageNotes` is `summaryOnly`; policy gate/clamp notes stay
+  in the payload and job summary. Residual risks and full detail stay in the
+  JSON payload while the job summary keeps the bounded overview, counts,
+  coverage and usage. `submit.display` can add cost, models, pipeline counts
+  and a refuted-candidate list in a single collapsed `Review details` block.
+- Confirmed anchored findings become concise inline comments: severity,
+  criterion (unless `submit.display.category` is off), title, the finding
+  statement, a collapsed `Why` block with the verifier's reasoning, a
+  collapsible `Evidence (n)` block (`open`/`hidden` configurable), optional
+  confidence, and the suggestion (suggested change stays visible). Accepted
+  suggestions become committable GitHub `suggestion`
   blocks on the suggestion's exact new-side range only when the diff validates
   that range and the replacement can be posted verbatim with a longer fence.
   Invalid ranges, marker sanitization or truncation fall back safely, and a
