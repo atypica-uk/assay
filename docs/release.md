@@ -52,7 +52,9 @@ pushes to `main` and on manual `workflow_dispatch` with an existing tag.
 
 1. On every push to `main`, `googleapis/release-please-action` reads the
    Conventional Commits since the last tag and opens or updates a
-   `release-please--branches--main` pull request. The pull request bumps
+   `release-please--branches--main` pull request titled
+   `chore: release vX.Y.Z` (`group-pull-request-title-pattern`). The pull
+   request bumps
    `package.json`, `package-lock.json`, `src/version.ts` (via the
    `x-release-please-version` annotation) and `.release-please-manifest.json`,
    and adds the generated release section to `CHANGELOG.md`. Only `feat:`,
