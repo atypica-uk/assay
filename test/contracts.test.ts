@@ -130,6 +130,26 @@ describe("review contract", () => {
       ungatedVerdict: "request_changes",
     };
     invalid(unchanged, /ungatedVerdict/);
+
+    const missingRule = payload();
+    missingRule.summary.verdict = "comment";
+    missingRule.summary.blockingFindingIds = [];
+    (missingRule.summary as Record<string, unknown>).policy = {
+      verdict: "comment",
+      ungatedVerdict: "approve",
+    };
+    invalid(missingRule);
+
+    const extraField = payload();
+    extraField.summary.verdict = "comment";
+    extraField.summary.blockingFindingIds = [];
+    (extraField.summary as Record<string, unknown>).policy = {
+      verdict: "comment",
+      rule: "comment",
+      ungatedVerdict: "approve",
+      extra: true,
+    };
+    invalid(extraField);
   });
 
   it("accepts reconciliation outcomes and rejects invalid ones", () => {

@@ -170,9 +170,10 @@ export function renderJobSummary(
   const escape = (value: string): string =>
     value.replace(/[<>]/g, (char) => (char === "<" ? "&lt;" : "&gt;")).slice(0, 500);
   const policy = metrics.policy ?? payload.summary.policy;
+  const verdict = policy?.verdict ?? metrics.verdict;
   const header = policy === undefined
-    ? `## Assay review: ${metrics.verdict}`
-    : `## Assay review: ${metrics.verdict} (policy gate; would have been: ${policy.ungatedVerdict.replace("_", " ")})`;
+    ? `## Assay review: ${verdict}`
+    : `## Assay review: ${verdict} (policy gate; would have been: ${policy.ungatedVerdict.replace("_", " ")})`;
   const lines = [
     header,
     "",

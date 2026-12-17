@@ -270,6 +270,24 @@ describe("review telemetry", () => {
       "## Assay review: comment (policy gate; would have been: approve)",
     );
 
+    const weakening = payload();
+    weakening.summary.verdict = "approve";
+    weakening.summary.blockingFindingIds = [];
+    weakening.summary.policy = {
+      verdict: "approve",
+      rule: "approve",
+      ungatedVerdict: "comment",
+    };
+    const weakeningSnapshot = new ReviewTelemetry({ allowedCriteria: ["correctness"] }).snapshot(
+      weakening,
+    );
+    expect(renderPrometheus(weakeningSnapshot)).toContain(
+      'assay_review_policy_gate{rule="approve",ungated_verdict="comment",verdict="approve"} 1',
+    );
+    expect(renderJobSummary(weakening, weakeningSnapshot)).toContain(
+      "## Assay review: approve (policy gate; would have been: comment)",
+    );
+
     const gated = payload();
     const plainSnapshot = new ReviewTelemetry({ allowedCriteria: ["correctness"] }).snapshot(gated);
     expect(plainSnapshot.metrics.policy).toBeUndefined();

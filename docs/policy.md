@@ -105,6 +105,9 @@ that a clamp would have blocked. It is recorded in three places:
 - **Payload:** `summary.policy` alongside `summary.verdict`, for example
   `{ "verdict": "comment", "rule": "comment", "ungatedVerdict": "approve" }`.
   `rule` is the matched gate rule and `verdict` matches `summary.verdict`.
+  The ungated verdict is the host verdict before the gate rule in either
+  direction: a gate `approve` rule on a `comment` review reports
+  `ungatedVerdict: "comment"`.
 - **Review body:** the verdict line names the would-have-been verdict, for
   example `**Verdict:** comment (policy gate; would have been: approve)`.
 - **Job summary and telemetry:** the job summary heading carries the same
@@ -114,6 +117,9 @@ that a clamp would have blocked. It is recorded in three places:
 When no gate rule matches, or the matched rule does not change the verdict
 (for example because a safety clamp already decided it), nothing extra is
 recorded or shown; the existing `policy clamp: ...` note covers the clamp.
+`summary.policy` is part of the payload and is included in the submission
+review key, so a re-run whose policy outcome changes posts an updated review
+rather than deduplicating against the earlier one.
 
 ## Exit codes and annotations
 

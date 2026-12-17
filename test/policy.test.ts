@@ -406,6 +406,14 @@ describe("policy gate and classifiers", () => {
     expect(self.payload.summary.verdict).toBe("comment");
     expect(self.payload.summary.policy).toBeUndefined();
     expect(self.decision.clamps.join(" ")).toContain("self-authored");
+
+    const blocking = runPolicy(
+      { version: 1, gate: { approve: { always: true } } },
+      { payload: payload("request_changes") },
+    );
+    expect(blocking.payload.summary.verdict).toBe("request_changes");
+    expect(blocking.payload.summary.policy).toBeUndefined();
+    expect(blocking.decision.ungatedVerdict).toBeUndefined();
   });
 });
 
