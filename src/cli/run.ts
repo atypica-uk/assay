@@ -5,6 +5,7 @@ import { loadConfig, type AssayModel, type LoadedConfig } from "../config/config
 import type { ReviewContext } from "../context/context.js";
 import { AssayError } from "../errors.js";
 import { assertAccess, evaluateAccess } from "../github/access.js";
+import { resolveReviewActor } from "../github/actor.js";
 import { readGitHubEvent } from "../github/event.js";
 import { resolveGitHubTarget, prefetchGitHubContext } from "../github/prefetch.js";
 import { submitReview, type SubmissionResult } from "../github/submit.js";
@@ -363,6 +364,7 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
     usage("--repo and --pr require --github");
   }
   let prefetched;
+  let actor: string | undefined;
   let target: { repository: string; number: number } | undefined;
   if (parsed.github) {
     const prefetchStarted = Date.now();
@@ -395,6 +397,11 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
         env: io.env,
         ...(io.signal === undefined ? {} : { signal: io.signal }),
       });
+      actor = await resolveReviewActor({
+        config: config.config,
+        env: io.env,
+        ...(io.signal === undefined ? {} : { signal: io.signal }),
+      });
       telemetry.recordSpan("prefetch", prefetchStarted, "ok");
     } catch (error) {
       telemetry.recordSpan("prefetch", prefetchStarted, "error");
@@ -414,6 +421,7 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
     ...(parsed.event === undefined ? {} : { event: parsed.event }),
     env: io.env,
     cwd: io.cwd,
+    ...(actor === undefined ? {} : { actor }),
     engine,
     telemetry,
     allowWorkspaceMismatch: parsed.allowWorkspaceMismatch,

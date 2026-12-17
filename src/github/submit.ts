@@ -9,6 +9,7 @@ import {
 import type { ReviewContext } from "../context/context.js";
 import { AssayError } from "../errors.js";
 import { parseDiffChangedLines, suggestionAnchorValid } from "../review/diff.js";
+import { formatPolicyOutcome } from "../review/policy.js";
 import { boundOverview, isRepetitiveDetail } from "../review/text.js";
 import { GitHubApiError, GitHubClient, type GitHubResponse } from "./client.js";
 
@@ -210,9 +211,7 @@ function reviewBody(
   const boundedOverview = boundOverview(payload.summary.overview);
   const policy = payload.summary.policy;
   const verdictSuffix =
-    policy === undefined
-      ? ""
-      : ` (policy gate; would have been: ${policy.ungatedVerdict.replace("_", " ")})`;
+    policy === undefined ? "" : ` (${formatPolicyOutcome(policy)})`;
   const blocks: string[] = [
     sanitizeUntrusted(boundedOverview === "" ? "Review completed." : boundedOverview),
     `**Verdict:** ${payload.summary.verdict.replace("_", " ")}${verdictSuffix}`,
@@ -273,7 +272,9 @@ function reviewBody(
       note.startsWith("context truncated:") ||
       note.startsWith("prefetch degraded:") ||
       note.startsWith("findings truncated:") ||
-      note.startsWith("summary step failed")
+      note.startsWith("summary step failed") ||
+      note.startsWith("policy gate:") ||
+      note.startsWith("policy clamp:")
     ) {
       coverageNotes.push(note);
     }

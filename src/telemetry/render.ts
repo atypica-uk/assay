@@ -1,4 +1,5 @@
 import type { ReviewPayload } from "../contracts/review.js";
+import { formatPolicyOutcome } from "../review/policy.js";
 import {
   REVIEW_MODEL_STAGES,
   type ReviewModelStage,
@@ -53,7 +54,7 @@ export function renderPrometheus(snapshot: TelemetrySnapshot): string {
   lines.push(line("assay_review_info", { verdict: metrics.verdict }, 1));
   if (metrics.policy !== undefined) {
     lines.push(
-      "# HELP assay_review_policy_gate Reviews whose verdict was changed by a policy gate rule.",
+      "# HELP assay_review_policy_gate Reviews whose verdict was changed by a policy gate rule or safety clamp.",
       "# TYPE assay_review_policy_gate gauge",
     );
     lines.push(
@@ -61,8 +62,9 @@ export function renderPrometheus(snapshot: TelemetrySnapshot): string {
         "assay_review_policy_gate",
         {
           verdict: metrics.policy.verdict,
-          rule: metrics.policy.rule,
+          rule: metrics.policy.rule ?? "none",
           ungated_verdict: metrics.policy.ungatedVerdict,
+          host_verdict: metrics.policy.hostVerdict,
         },
         1,
       ),
@@ -173,7 +175,7 @@ export function renderJobSummary(
   const verdict = policy?.verdict ?? metrics.verdict;
   const header = policy === undefined
     ? `## Assay review: ${verdict}`
-    : `## Assay review: ${verdict} (policy gate; would have been: ${policy.ungatedVerdict.replace("_", " ")})`;
+    : `## Assay review: ${verdict} (${formatPolicyOutcome(policy)})`;
   const lines = [
     header,
     "",

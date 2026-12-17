@@ -15,6 +15,7 @@ import { runReview } from "../src/review/run.js";
 import {
   applyPolicy,
   formatAnnotations,
+  formatPolicyOutcome,
   parsePolicyFile,
   resolvePolicy,
   verdictExitCode,
@@ -336,7 +337,7 @@ describe("policy gate and classifiers", () => {
     expect(result.decision.clamps).toEqual([]);
   });
 
-  it("records the ungated verdict when a gate rule changes the verdict", () => {
+  it("records the host and ungated verdicts when a gate rule changes the verdict", () => {
     const result = runPolicy(
       { version: 1, gate: { comment: { always: true } } },
       { payload: payload("approve") },
@@ -346,7 +347,9 @@ describe("policy gate and classifiers", () => {
       verdict: "comment",
       rule: "comment",
       ungatedVerdict: "approve",
+      hostVerdict: "approve",
     });
+    expect(result.decision.hostVerdict).toBe("approve");
     expect(result.decision.ungatedVerdict).toBe("approve");
 
     const approved = runPolicy(
@@ -358,6 +361,7 @@ describe("policy gate and classifiers", () => {
       verdict: "approve",
       rule: "approve",
       ungatedVerdict: "comment",
+      hostVerdict: "comment",
     });
   });
 
@@ -368,7 +372,8 @@ describe("policy gate and classifiers", () => {
     );
     expect(noRule.payload.summary.verdict).toBe("approve");
     expect(noRule.payload.summary.policy).toBeUndefined();
-    expect(noRule.decision.ungatedVerdict).toBeUndefined();
+    expect(noRule.decision.hostVerdict).toBe("approve");
+    expect(noRule.decision.ungatedVerdict).toBe("approve");
 
     const same = runPolicy(
       { version: 1, gate: { comment: { always: true } } },
@@ -382,10 +387,11 @@ describe("policy gate and classifiers", () => {
       context: baseContext,
       config: config(null),
     });
-    expect(noPolicy.decision.ungatedVerdict).toBeUndefined();
+    expect(noPolicy.payload.summary.policy).toBeUndefined();
+    expect(noPolicy.decision.ungatedVerdict).toBe("approve");
   });
 
-  it("applies safety clamps to the ungated verdict", () => {
+  it("records clamp and double holds with the host verdict and clamp note", () => {
     const clamped = payload("approve");
     clamped.verifications = clamped.verifications.map((entry) => ({
       ...entry,
@@ -396,16 +402,49 @@ describe("policy gate and classifiers", () => {
       { payload: clamped },
     );
     expect(result.payload.summary.verdict).toBe("comment");
-    expect(result.payload.summary.policy).toBeUndefined();
-    expect(result.decision.ungatedVerdict).toBeUndefined();
+    expect(result.payload.summary.policy).toEqual({
+      verdict: "comment",
+      rule: "comment",
+      ungatedVerdict: "comment",
+      hostVerdict: "approve",
+    });
+    expect(
+      result.payload.summary.coverage.notes.some((note) =>
+        /^policy clamp: .*unverified/.test(note),
+      ),
+    ).toBe(true);
 
-    const self = runPolicy(
+    const selfGate = runPolicy(
       { version: 1, gate: { comment: { always: true } } },
       { payload: payload("approve"), actor: "octocat" },
     );
-    expect(self.payload.summary.verdict).toBe("comment");
-    expect(self.payload.summary.policy).toBeUndefined();
-    expect(self.decision.clamps.join(" ")).toContain("self-authored");
+    expect(selfGate.payload.summary.verdict).toBe("comment");
+    expect(selfGate.payload.summary.policy).toEqual({
+      verdict: "comment",
+      rule: "comment",
+      ungatedVerdict: "comment",
+      hostVerdict: "approve",
+    });
+    expect(selfGate.payload.summary.coverage.notes).toEqual(
+      expect.arrayContaining([
+        "policy gate: comment",
+        "policy clamp: self-authored review cannot approve",
+      ]),
+    );
+
+    const clampOnly = runPolicy(
+      { version: 1, gate: {} },
+      { payload: payload("approve"), actor: "octocat" },
+    );
+    expect(clampOnly.payload.summary.verdict).toBe("comment");
+    expect(clampOnly.payload.summary.policy).toEqual({
+      verdict: "comment",
+      ungatedVerdict: "comment",
+      hostVerdict: "approve",
+    });
+    expect(clampOnly.payload.summary.coverage.notes).toContain(
+      "policy clamp: self-authored review cannot approve",
+    );
 
     const blocking = runPolicy(
       { version: 1, gate: { approve: { always: true } } },
@@ -413,7 +452,60 @@ describe("policy gate and classifiers", () => {
     );
     expect(blocking.payload.summary.verdict).toBe("request_changes");
     expect(blocking.payload.summary.policy).toBeUndefined();
-    expect(blocking.decision.ungatedVerdict).toBeUndefined();
+  });
+
+  it("formats each policy outcome label", () => {
+    expect(
+      formatPolicyOutcome({
+        verdict: "comment",
+        rule: "comment",
+        ungatedVerdict: "approve",
+        hostVerdict: "approve",
+      }),
+    ).toBe("policy gate; would have been: approve");
+    expect(
+      formatPolicyOutcome({
+        verdict: "comment",
+        ungatedVerdict: "comment",
+        hostVerdict: "approve",
+      }),
+    ).toBe("policy clamp; would have been: approve");
+    expect(
+      formatPolicyOutcome({
+        verdict: "comment",
+        rule: "comment",
+        ungatedVerdict: "comment",
+        hostVerdict: "approve",
+      }),
+    ).toBe("policy clamp; would have been: approve");
+    expect(
+      formatPolicyOutcome({
+        verdict: "request_changes",
+        rule: "request_changes",
+        ungatedVerdict: "comment",
+        hostVerdict: "approve",
+      }),
+    ).toBe("policy gate and clamp; would have been: approve");
+    expect(
+      formatPolicyOutcome({
+        verdict: "approve",
+        rule: "approve",
+        ungatedVerdict: "comment",
+        hostVerdict: "comment",
+      }),
+    ).toBe("policy gate; would have been: comment");
+  });
+
+  it("does not compare GITHUB_ACTOR with the PR author", () => {
+    const result = applyPolicy({
+      payload: payload("approve"),
+      context: baseContext,
+      config: config(null),
+      env: { GITHUB_ACTOR: baseContext.pr.author },
+    });
+    expect(result.payload.summary.verdict).toBe("approve");
+    expect(result.decision.clamps).toEqual([]);
+    expect(result.payload.summary.policy).toBeUndefined();
   });
 });
 
@@ -549,6 +641,73 @@ describe("runReview policy integration", () => {
     expect(result.payload.summary.verdict).toBe("comment");
     expect(result.policy.matchedRule).toBe("comment");
     expect(result.policy.finalVerdict).toBe("comment");
+    expect(result.payload.summary.policy).toEqual({
+      verdict: "comment",
+      rule: "comment",
+      ungatedVerdict: "approve",
+      hostVerdict: "approve",
+    });
+  });
+
+  it("applies the self-authored clamp only for the explicit submitting actor", async () => {
+    const engine = {
+      name: "stub",
+      async review(reviewContext: ReviewContext) {
+        const base = payload("approve");
+        return {
+          ...base,
+          pr: {
+            ...base.pr,
+            number: reviewContext.pr.number,
+            baseSha: reviewContext.pr.baseSha,
+            headSha: reviewContext.pr.headSha,
+          },
+        };
+      },
+    };
+    const loaded = {
+      path: path.join(repoRoot, "assay.example.json"),
+      directory: repoRoot,
+      workspace: repoRoot,
+      config: config(),
+    };
+    const gate = context({ version: 1, gate: { comment: { always: true } } });
+
+    const self = await runReview({
+      config: loaded,
+      context: gate,
+      engine,
+      env: { GITHUB_ACTOR: "someone-else" },
+      actor: "OCTOCAT",
+    });
+    expect(self.payload.summary.verdict).toBe("comment");
+    expect(self.payload.summary.policy).toEqual({
+      verdict: "comment",
+      rule: "comment",
+      ungatedVerdict: "comment",
+      hostVerdict: "approve",
+    });
+    expect(self.payload.summary.coverage.notes).toEqual(
+      expect.arrayContaining([
+        "policy gate: comment",
+        "policy clamp: self-authored review cannot approve",
+      ]),
+    );
+
+    const other = await runReview({
+      config: loaded,
+      context: gate,
+      engine,
+      env: { GITHUB_ACTOR: "octocat" },
+      actor: "review-bot",
+    });
+    expect(other.payload.summary.verdict).toBe("comment");
+    expect(other.payload.summary.policy).toEqual({
+      verdict: "comment",
+      rule: "comment",
+      ungatedVerdict: "approve",
+      hostVerdict: "approve",
+    });
   });
 });
 

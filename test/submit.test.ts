@@ -178,7 +178,7 @@ function makeApi(initial?: Partial<StubState>): {
 }
 
 describe("submission plan", () => {
-  it("shows the ungated verdict on the verdict line when a policy gate changed it", () => {
+  it("shows the policy outcome on the verdict line and its notes in coverage", () => {
     const source = payload();
     source.summary.verdict = "comment";
     source.summary.blockingFindingIds = [];
@@ -186,12 +186,35 @@ describe("submission plan", () => {
       verdict: "comment",
       rule: "comment",
       ungatedVerdict: "approve",
+      hostVerdict: "approve",
     };
+    source.summary.coverage.notes = ["policy gate: comment"];
     const plan = planSubmission(source, config());
     expect(plan.event).toBe("COMMENT");
     expect(plan.body).toContain(
       "**Verdict:** comment (policy gate; would have been: approve)",
     );
+    expect(plan.body).toContain("### Coverage");
+    expect(plan.body).toContain("- policy gate: comment");
+
+    const clamped = payload();
+    clamped.summary.verdict = "comment";
+    clamped.summary.blockingFindingIds = [];
+    clamped.summary.policy = {
+      verdict: "comment",
+      rule: "comment",
+      ungatedVerdict: "comment",
+      hostVerdict: "approve",
+    };
+    clamped.summary.coverage.notes = [
+      "policy gate: comment",
+      "policy clamp: self-authored review cannot approve",
+    ];
+    const clampedPlan = planSubmission(clamped, config());
+    expect(clampedPlan.body).toContain(
+      "**Verdict:** comment (policy clamp; would have been: approve)",
+    );
+    expect(clampedPlan.body).toContain("- policy clamp: self-authored review cannot approve");
   });
 
   it("maps verdicts, builds inline comments and excludes unconfirmed findings from the body", () => {

@@ -123,6 +123,7 @@ export { parseDiffChangedLines, suggestionAnchorValid } from "./review/diff.js";
 export {
   applyPolicy,
   formatAnnotations,
+  formatPolicyOutcome,
   parsePolicyFile,
   resolvePolicy,
   verdictExitCode,
@@ -157,6 +158,10 @@ export {
   type ResolveTargetOptions,
 } from "./github/prefetch.js";
 export { GitHubApiError, GitHubClient } from "./github/client.js";
+export {
+  resolveReviewActor,
+  type ResolveReviewActorOptions,
+} from "./github/actor.js";
 export {
   noopReviewEngine,
   type ReviewEngine,
