@@ -69,6 +69,7 @@ jobs:
           version=$(gh api "repos/$REPO/contents/package.json?ref=$sha" --jq .content \
             | base64 -d | jq -r .version)
           tag="v$version"
+          created=false
           if ! gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
             changelog=$(gh api "repos/$REPO/contents/CHANGELOG.md?ref=$sha" --jq .content \
               | base64 -d)
@@ -82,12 +83,17 @@ jobs:
             fi
             gh release create "$tag" --repo "$REPO" --target "$sha" \
               --title "$tag" --notes "$notes"
+            created=true
           fi
+          gh label create "autorelease: tagged" --repo "$REPO" \
+            --description "Release pull request has been tagged" --color ededed >/dev/null 2>&1 || true
           gh pr edit "$number" --repo "$REPO" \
             --remove-label "autorelease: pending" --add-label "autorelease: tagged" \
             || echo "::warning::could not update the autorelease label on #$number"
-          echo "release_created=true" >> "$GITHUB_OUTPUT"
-          echo "tag_name=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$created" = true ]; then
+            echo "release_created=true" >> "$GITHUB_OUTPUT"
+            echo "tag_name=$tag" >> "$GITHUB_OUTPUT"
+          fi
 
   publish:
     name: publish
@@ -151,7 +157,7 @@ jobs:
           set -euo pipefail
           (cd release && sha256sum -c SHA256SUMS)
           shopt -s nullglob
-          tarballs=(release/atypica-assay-*.tgz)
+          tarballs=("$PWD"/release/atypica-assay-*.tgz)
           if [ "${#tarballs[@]}" -ne 1 ]; then
             echo "Expected one release tarball, found ${#tarballs[@]}" >&2
             exit 1
@@ -164,7 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          tarballs=(release/atypica-assay-*.tgz)
+          tarballs=("$PWD"/release/atypica-assay-*.tgz)
           if [ "${#tarballs[@]}" -ne 1 ]; then
             echo "Expected one release tarball, found ${#tarballs[@]}" >&2
             exit 1
