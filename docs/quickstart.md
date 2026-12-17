@@ -100,7 +100,8 @@ node dist/cli.js validate-config --config assay.example.json
 ```
 
 `validate-config` prints `Configuration valid:`, the resolved workspace and
-the primary model. If `mise` is not available, install Node 26.4+ and run the
+the resolved model chain for `find`, `verify` and `summarize` (with or without
+a `modelPreset`). If `mise` is not available, install Node 26.4+ and run the
 same commands starting from `npm ci`.
 
 Run the bundled keyless smoke review:

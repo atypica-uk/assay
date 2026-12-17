@@ -25,7 +25,9 @@ if (packageJson.private === true) {
 if (!Array.isArray(packageJson.files) || !packageJson.files.includes("dist")) {
   problems.push("package.json files must include dist");
 }
-const topChangelogVersion = [...changelog.matchAll(/^## \[([^\]]+)\]/gm)][0]?.[1];
+const topChangelogVersion = [...changelog.matchAll(/^## \[([^\]]+)\]/gm)]
+  .map((match) => match[1])
+  .find((heading) => /^\d+\.\d+\.\d+$/.test(heading ?? ""));
 if (topChangelogVersion !== version) {
   problems.push(
     `CHANGELOG.md top release section must be "## [${version}]" (found ${topChangelogVersion ?? "none"})`,

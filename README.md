@@ -208,6 +208,13 @@ The engine is configured with `review.finders` (1–4),
 `review.verifierConcurrency` (1–16), `review.verifyMode` (`verify` or
 `refute`), `review.lowConfidenceThreshold`, and independent model chains:
 
+- An optional top-level `modelPreset` (`anthropic/balanced` or
+  `anthropic/economy`) supplies recommended per-stage Anthropic models and
+  works with direct Anthropic or Vertex (embedded or isolated). `model` is
+  optional when a preset is set; setting both or neither fails
+  `CONFIG_INVALID`. Explicit stage settings override one stage and `--model`
+  replaces all stages. See
+  [docs/configuration.md](docs/configuration.md#model-presets).
 - `review.modelChains.find`, `.verify` and `.summarize` are ordered fallback
   chains passed to Foundry as named model sets. `verifierModel` and
   `summarizerModel` remain single-model aliases.
@@ -390,9 +397,9 @@ host. The model never chooses the review event, comments or labels:
   status; completed verdicts use verifier confidence, `unknown` is reserved for
   unusable verifier outcomes, and refuted verdicts are never downgraded by
   confidence.
-- `review.modelChains`, `review.level`/`review.levels` and `modelMetadata`
-  control stage fallback chains, levels and variant validation; `--model`
-  overrides all stages for one run.
+- `modelPreset`, `review.modelChains`, `review.level`/`review.levels` and
+  `modelMetadata` control preset models, stage fallback chains, levels and
+  variant validation; `--model` overrides all stages for one run.
 - `review.policyFiles` lists repository-relative review policy files to read
   from the base ref.
 - `github.prefetch` enables or disables the PR template, linked issues and

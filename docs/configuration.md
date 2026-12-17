@@ -16,14 +16,15 @@ configuration: fields name environment variables or, for
 
 Run `assay validate-config --config assay.json` (optionally with
 `--workspace <path>`) to validate a file and print the resolved workspace and
-primary model.
+the resolved model chain for `find`, `verify` and `summarize`.
 
 ## Top-level fields
 
 | Field | Required | Default | Description |
 | --- | --- | --- | --- |
 | `version` | yes | none | Contract version; must be the integer `1`. |
-| `model` | yes | none | Primary model reference. |
+| `model` | one of `model`/`modelPreset` | none | Primary model reference used for every stage unless overridden. Set either `model` or `modelPreset`, not both. |
+| `modelPreset` | one of `model`/`modelPreset` | none | Named combination of stage models shipped with Assay; see [model presets](#model-presets). |
 | `modelMetadata` | no | omitted | Declared model variants, grouped by provider id. |
 | `provider` | no | omitted | Provider route and credential environment settings. |
 | `runtime` | no | `{"mode":"embedded"}` | Execution runtime mode and the isolated Vertex provider plugin settings. |
@@ -48,11 +49,14 @@ primary model.
 
 Model resolution:
 
-- `review.modelChains.find` defaults to `[model]`.
+- `review.modelChains.find` defaults to `[model]`, or the preset's find chain
+  when `modelPreset` is set.
 - `review.modelChains.verify` defaults to `[review.verifierModel]` when set,
-  otherwise the find chain.
+  otherwise the preset's verify chain when `modelPreset` is set, otherwise the
+  find chain.
 - `review.modelChains.summarize` defaults to `[review.summarizerModel]` when
-  set, otherwise `[model]`.
+  set, otherwise the preset's summarize chain when `modelPreset` is set,
+  otherwise `[model]`.
 - Each chain has 1–8 entries and no duplicate
   `provider`/`model`/`variant` combinations. Entries are ordered fallback
   choices passed to Foundry as named model sets.
@@ -64,6 +68,73 @@ Model resolution:
   fails with `CONFIG_INVALID`.
 
 See [Provider setup](providers.md) for credentials and current provider limits.
+
+### Model presets
+
+`modelPreset` selects a released, named combination of models for the three
+review stages, so a configuration does not need to spell out model ids per
+stage. `model` is optional when `modelPreset` is set; setting both `model` and
+`modelPreset` fails with `CONFIG_INVALID`, and setting neither fails the same
+way.
+
+| Preset | Find | Verify (and suggestion vetting) | Summarize |
+| --- | --- | --- | --- |
+| `anthropic/balanced` | `claude-opus-5-5` | `claude-sonnet-5-5` | `claude-haiku-5-5` |
+| `anthropic/economy` | `claude-sonnet-5-5` | `claude-sonnet-5-5` | `claude-haiku-5-5` |
+
+Presets are named by model family, not host, and resolve to the provider id
+the configured runtime serves with:
+
+- Embedded runtime: the direct `anthropic` provider.
+- Isolated runtime with `runtime.vertex`: the Vertex plugin route,
+  `runtime.vertex.providerID` (default `vertex`). A custom
+  `runtime.vertex.providerID` is used as-is.
+- Isolated runtime without `runtime.vertex`: the Anthropic preset cannot be
+  served; configuration fails with `CONFIG_INVALID` and lists the valid
+  presets.
+
+The same preset therefore works with a direct Anthropic API key or Anthropic
+on Vertex (embedded `google-vertex` or isolated `runtime.vertex`). Presets may
+include ordered fallbacks (the shipped presets are single-model chains).
+
+Override precedence, highest first:
+
+- `--model provider/model[@variant]` replaces every stage for one local run.
+- `review.levels.<level>.models.<stage>` replaces that stage for that level.
+- `review.modelChains.<stage>` replaces that stage.
+- `review.verifierModel` / `review.summarizerModel` replace the verify /
+  summarize stage.
+- The preset (or `model`) supplies the remaining stages.
+
+An unknown preset, or one the configured runtime cannot serve, fails with
+`CONFIG_INVALID` before any model call and lists the valid presets. Preset
+model ids change only in an Assay release and are listed in the changelog, so
+pinning an Assay version pins the preset.
+
+Example:
+
+```json
+{
+  "version": 1,
+  "modelPreset": "anthropic/balanced",
+  "runtime": {
+    "mode": "isolated",
+    "vertex": { "project": "my-project", "location": "global" }
+  }
+}
+```
+
+Override only the verifier while keeping the preset for find and summarize:
+
+```json
+{
+  "version": 1,
+  "modelPreset": "anthropic/economy",
+  "review": {
+    "verifierModel": { "provider": "anthropic", "model": "claude-opus-5-5" }
+  }
+}
+```
 
 ## Runtime fields
 
@@ -135,7 +206,7 @@ Example:
 | `review.maxFindings` | no | level preset: `25` / `50` / `100` | Integer 1–200. Maximum findings requested per finder and kept after host dedupe. |
 | `review.finders` | no | level preset: `1` / `2` / `4` | Integer 1–4. Number of independent finder steps. |
 | `review.verifierConcurrency` | no | level preset: `2` / `4` / `8` | Integer 1–16. Maximum concurrent verification steps. |
-| `review.modelChains` | no | derived from `model` and aliases | Object with optional `find`, `verify` and `summarize` chains; see model references. |
+| `review.modelChains` | no | derived from `model`/`modelPreset` and aliases | Object with optional `find`, `verify` and `summarize` chains; see model references. |
 | `review.verifierModel` | no | find chain | Model reference used by verification (and suggestion vetting) when `review.modelChains.verify` is not set. |
 | `review.verifyMode` | no | `verify` | `verify` checks whether the finding is real; `refute` asks the verifier to disprove it first. |
 | `review.lowConfidenceThreshold` | no | `0.5` | Number 0–1. A completed confirmation with verifier confidence below this threshold becomes `low_confidence` (not `unknown`), cannot block, forces `comment`, and is not published. Refuted verdicts are unaffected by confidence; finder confidence does not downgrade a completed verifier verdict. |
@@ -388,6 +459,7 @@ and review tooling (`<level>` is `quick`, `standard` or `deep`; `<stage>` is
 - **github:** `github.apiUrl`, `github.graphqlUrl`, `github.prefetch.linkedIssues`, `github.prefetch.priorThreads`, `github.prefetch.template`, `github.tokenEnv`
 - **limits:** `limits.maxCostUsd`, `limits.maxDiffBytes`, `limits.maxFiles`, `limits.maxTokens`, `limits.maxTurns`, `limits.timeoutMs`
 - **model:** `model.model`, `model.provider`, `model.variant`
+- **modelPreset:** `modelPreset`
 - **modelMetadata:** `modelMetadata.<provider>[].id`, `modelMetadata.<provider>[].variants[]`
 - **paths:** `paths.workspace`
 - **provider:** `provider.apiKeyEnv`, `provider.baseUrl`, `provider.includeUsage`

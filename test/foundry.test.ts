@@ -84,7 +84,9 @@ function fakeFoundry(
             sessionID: "session",
             output,
             status: "completed",
-            ...(usage === undefined ? {} : { usage: { model: usage } }),
+            ...(usage === undefined
+              ? {}
+              : { usage: { inputTokens: 0, outputTokens: 0, cost: 0, model: usage } }),
           },
         };
       })(),

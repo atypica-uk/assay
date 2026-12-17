@@ -93,8 +93,12 @@ set:
 
 - Criterion labels are restricted to configured built-in/custom criterion ids
   plus `policy`; unknown values become `other`.
-- Model labels are restricted to configured model chains; unknown values become
-  `other`. Only `provider/model[@variant]`-shaped values are kept.
+- Model labels are restricted to configured model chains (including resolved
+  preset chains); unknown values become `other`. Only
+  `provider/model[@variant]`-shaped values are kept. `metrics.modelsByStage`
+  records the same bounded labels per stage (`find`, `verify`, `summarize`)
+  from runtime run usage so the job summary can show which model ran each
+  stage.
 - Failure codes must match an uppercase `^[A-Z][A-Z0-9_]{0,63}$` shape; other
   codes become `other`.
 - Severity, verdict, verification status, span name and span status are closed
@@ -110,7 +114,11 @@ set:
   confirmed anchored findings ahead of the payload.
 - When `GITHUB_STEP_SUMMARY` is set (GitHub Actions always sets it), the CLI
   appends a markdown job summary built from the same final payload and
-  telemetry snapshot. The Action passes `--annotations`; verdict exit codes are
+  telemetry snapshot. The summary includes a `Models:` line naming the model
+  that ran each stage (`find`, `verify`, `summarize`) from runtime run usage,
+  so a fallback model is visible; when a run reports no usage model (for
+  example the noop engine or scripted fixtures), the configured chain head is
+  shown instead. The Action passes `--annotations`; verdict exit codes are
   reported through annotations/summary while runtime errors remain failures.
 - Metrics or job-summary write failures print a warning and never fail a
   review.

@@ -143,6 +143,13 @@ isolated mode the dedicated route is provided by
 }
 ```
 
+Instead of a single `model`, you can use an Anthropic model preset such as
+`"modelPreset": "anthropic/balanced"`; the same preset resolves to the direct
+`anthropic` provider in embedded mode or to `runtime.vertex.providerID`
+(default `vertex`) in isolated Vertex mode. See
+[model presets](configuration.md#model-presets) for the preset model table and
+override rules.
+
 The plugin registers a route whose provider id defaults to `vertex`, supports
 regional endpoints and ADC/Workload Identity Federation via
 `google-auth-library`, mints tokens host-side and inherits `google-vertex`
