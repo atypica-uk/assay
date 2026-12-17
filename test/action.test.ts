@@ -201,4 +201,65 @@ describe("action metadata", () => {
     const version = readFileSync(path.join(repoRoot, ".node-version"), "utf8").trim();
     expect(version).toMatch(/^26\.\d+/);
   });
+
+  it("sets up Node from the action's .node-version via a resolved node-version input", () => {
+    const parsed = parse(readFileSync(path.join(repoRoot, "action.yml"), "utf8")) as {
+      runs: {
+        steps: Array<{
+          id?: string;
+          uses?: string;
+          shell?: string;
+          run?: string;
+          with?: Record<string, string>;
+        }>;
+      };
+    };
+    const setup = parsed.runs.steps.find((step) => step.uses?.startsWith("actions/setup-node@"));
+    expect(setup).toBeDefined();
+    // setup-node joins node-version-file onto GITHUB_WORKSPACE, which breaks
+    // absolute paths such as github.action_path; pass a resolved node-version.
+    expect(setup?.with?.["node-version-file"]).toBeUndefined();
+    expect(setup?.with?.["node-version"]).toMatch(/^\$\{\{\s*steps\.[a-zA-Z0-9_-]+\.outputs\.version\s*\}\}$/);
+    const readerId = /steps\.([a-zA-Z0-9_-]+)\.outputs\.version/.exec(
+      setup?.with?.["node-version"] ?? "",
+    )?.[1];
+    const reader = parsed.runs.steps.find((step) => step.id === readerId);
+    expect(reader?.shell).toBe("bash");
+    expect(reader?.run).toBeDefined();
+    expect(parsed.runs.steps.indexOf(reader!)).toBeLessThan(parsed.runs.steps.indexOf(setup!));
+    expect(reader?.run).not.toContain("${{ github.action_path }}");
+    expect(reader?.run).toContain('$GITHUB_ACTION_PATH/.node-version');
+
+    const dir = mkdtempSync(path.join(tmpdir(), "assay-action-node-"));
+    const outputFile = path.join(dir, "github_output");
+    try {
+      writeFileSync(outputFile, "");
+      const result = spawnSync("bash", ["-c", reader!.run!], {
+        env: {
+          ...process.env,
+          GITHUB_ACTION_PATH: repoRoot,
+          GITHUB_OUTPUT: outputFile,
+        },
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(0);
+      expect(readFileSync(outputFile, "utf8").trim()).toBe(
+        `version=${readFileSync(path.join(repoRoot, ".node-version"), "utf8").trim()}`,
+      );
+
+      writeFileSync(outputFile, "");
+      const missing = spawnSync("bash", ["-c", reader!.run!], {
+        env: {
+          ...process.env,
+          GITHUB_ACTION_PATH: path.join(dir, "missing-action"),
+          GITHUB_OUTPUT: outputFile,
+        },
+        encoding: "utf8",
+      });
+      expect(missing.status).not.toBe(0);
+      expect(readFileSync(outputFile, "utf8")).toBe("");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
