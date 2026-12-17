@@ -48,6 +48,36 @@ describe("release packaging", () => {
     expect(mismatch.stderr).toContain("does not match package version");
   });
 
+  it("accepts a Release Please generated changelog heading", () => {
+    const tempDir = temp();
+    const root = path.join(tempDir, "repo");
+    mkdirSync(path.join(root, "src"), { recursive: true });
+    mkdirSync(path.join(root, "scripts"), { recursive: true });
+    writeFileSync(
+      path.join(root, "package.json"),
+      JSON.stringify({ name: "@atypica/assay", version: "0.4.0", files: ["dist"] }),
+    );
+    writeFileSync(
+      path.join(root, "src", "version.ts"),
+      'export const VERSION = "0.4.0"; // x-release-please-version\n',
+    );
+    writeFileSync(
+      path.join(root, "CHANGELOG.md"),
+      "# Changelog\n\n## [0.4.0](https://github.com/atypica-uk/assay/compare/v0.3.1...v0.4.0) (2026-12-17)\n\n### Features\n\n* add model presets ([#90](https://github.com/atypica-uk/assay/pull/90))\n\n## [0.3.1] - 2026-12-16\n",
+    );
+    writeFileSync(
+      path.join(root, "scripts", "check-release.mjs"),
+      readFileSync(path.join(repoRoot, "scripts", "check-release.mjs"), "utf8"),
+    );
+    const result = spawnSync(
+      process.execPath,
+      [path.join(root, "scripts", "check-release.mjs"), "v0.4.0"],
+      { cwd: root, encoding: "utf8" },
+    );
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Release check passed for v0.4.0");
+  });
+
   it("finds the top versioned changelog section under an Unreleased heading", () => {
     const tempDir = temp();
     const script = path.join(repoRoot, "scripts", "check-release.mjs");
@@ -229,9 +259,22 @@ describe("release packaging", () => {
       releaseSteps.find((step) => step.uses?.startsWith("googleapis/release-please-action@"))
         ?.with?.["manifest-file"],
     ).toBe(".release-please-manifest.json");
-    const releaseCleans = releaseSteps.map((step) => step.run ?? "").join("\n");
-    expect(releaseCleans).toContain("autorelease: pending");
-    expect(releaseCleans).toContain("gh release create");
+    const releaseRuns = releaseSteps.map((step) => step.run ?? "").join("\n");
+    expect(releaseRuns).toContain("RELEASE_APP_ID");
+    expect(releaseRuns).toContain("RELEASE_APP_PRIVATE_KEY");
+    expect(releaseRuns).toContain("autorelease: pending");
+    expect(releaseRuns).toContain("gh release create");
+    expect(
+      releaseSteps.find((step) => step.uses?.startsWith("googleapis/release-please-action@"))
+        ?.with?.token,
+    ).toBe("${{ steps.app-token.outputs.token }}");
+    const fallbackStep = releaseSteps.find((step) =>
+      (step.run ?? "").includes("autorelease: pending"),
+    );
+    expect(fallbackStep?.if).toContain("steps.release.outputs.release_created");
+    expect(
+      releaseSteps.some((step) => step.uses?.startsWith("actions/create-github-app-token@")),
+    ).toBe(true);
 
     const checkoutSteps = publishSteps.filter((step) =>
       step.uses?.startsWith("actions/checkout@"),
@@ -247,12 +290,17 @@ describe("release packaging", () => {
     expect(publishRuns).toContain("npm run check");
     expect(publishRuns).toContain("scripts/check-release.mjs");
     expect(publishRuns).toContain("npm run smoke:pack");
-    expect(publishRuns).toContain("sha256sum *.tgz > SHA256SUMS");
+    expect(publishRuns).toContain("sha256sum ./*.tgz > SHA256SUMS");
     expect(publishRuns).toContain("sha256sum -c SHA256SUMS");
     expect(publishRuns).toContain("npm publish");
     expect(publishRuns).toContain("--provenance");
     expect(publishRuns).toContain("gh release upload");
     expect(publishRuns).toContain("refs/tags/$major");
+    expect(publishRuns).toContain("git rev-parse");
+    expect(publishRuns).toContain("$tag_sha");
+    expect(publishRuns).not.toContain("$GITHUB_SHA");
+    expect(publishRuns).toMatch(/v\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+/);
+    expect(publishRuns).toContain("Release tag does not exist");
     expect(publishRuns).not.toContain("NPM_TOKEN");
     expect(publishRuns).not.toContain("NODE_AUTH_TOKEN");
   });

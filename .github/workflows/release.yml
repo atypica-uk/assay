@@ -29,19 +29,17 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created == 'true' && 'true' || steps.fallback.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.release_created == 'true' && steps.release.outputs.tag_name || steps.fallback.outputs.tag_name }}
     steps:
-      - name: Check for a release app
-        id: release-app
+      - name: Require a release app
         env:
           APP_ID: ${{ secrets.RELEASE_APP_ID }}
+          APP_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
         run: |
-          if [ -n "$APP_ID" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
+          if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
+            echo "::error::Release Please needs a GitHub App token on this repository: without it the release PR cannot trigger the required check workflow or create tags and releases. Set RELEASE_APP_ID and RELEASE_APP_PRIVATE_KEY repository secrets (see docs/release.md)." >&2
+            exit 1
           fi
       - name: Create a GitHub App token
         id: app-token
-        if: steps.release-app.outputs.configured == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}
@@ -51,13 +49,14 @@ jobs:
       - id: release
         uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         with:
-          token: ${{ steps.app-token.outputs.token || github.token }}
+          token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
       - name: Recover an untagged merged release PR
         id: fallback
+        if: steps.release.outputs.release_created != 'true'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -85,7 +84,8 @@ jobs:
               --title "$tag" --notes "$notes"
           fi
           gh pr edit "$number" --repo "$REPO" \
-            --remove-label "autorelease: pending" --add-label "autorelease: tagged"
+            --remove-label "autorelease: pending" --add-label "autorelease: tagged" \
+            || echo "::warning::could not update the autorelease label on #$number"
           echo "release_created=true" >> "$GITHUB_OUTPUT"
           echo "tag_name=$tag" >> "$GITHUB_OUTPUT"
 
@@ -105,6 +105,20 @@ jobs:
     env:
       TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
     steps:
+      - name: Validate release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag: $TAG" >&2
+            exit 1
+          fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "Release tag does not exist: $TAG" >&2
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.TAG }}
@@ -130,36 +144,44 @@ jobs:
         run: |
           mkdir -p release
           npm pack --pack-destination release
-          (cd release && sha256sum *.tgz > SHA256SUMS && cat SHA256SUMS)
+          (cd release && sha256sum ./*.tgz > SHA256SUMS && cat SHA256SUMS)
 
       - name: Publish to npm with provenance
         run: |
           set -euo pipefail
           (cd release && sha256sum -c SHA256SUMS)
-          tarball="$(ls "$PWD"/release/atypica-assay-*.tgz)"
-          npm publish "$tarball" --provenance --access public
+          shopt -s nullglob
+          tarballs=(release/atypica-assay-*.tgz)
+          if [ "${#tarballs[@]}" -ne 1 ]; then
+            echo "Expected one release tarball, found ${#tarballs[@]}" >&2
+            exit 1
+          fi
+          npm publish "${tarballs[0]}" --provenance --access public
 
       - name: Upload release assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release upload "$TAG" release/atypica-assay-*.tgz release/SHA256SUMS --clobber
+          shopt -s nullglob
+          tarballs=(release/atypica-assay-*.tgz)
+          if [ "${#tarballs[@]}" -ne 1 ]; then
+            echo "Expected one release tarball, found ${#tarballs[@]}" >&2
+            exit 1
+          fi
+          gh release upload "$TAG" "${tarballs[0]}" release/SHA256SUMS --clobber
 
       - name: Update major version tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          tag_sha=$(git rev-parse "HEAD^{commit}")
           major="${TAG%%.*}"
-          if [[ "$major" == "$TAG" ]]; then
-            echo "Invalid release tag: $TAG" >&2
-            exit 1
-          fi
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$major" >/dev/null 2>&1; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" \
-              -f sha="$GITHUB_SHA" -F force=true >/dev/null
+              -f sha="$tag_sha" -F force=true >/dev/null
           else
             gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
-              -f ref="refs/tags/$major" -f sha="$GITHUB_SHA" >/dev/null
+              -f ref="refs/tags/$major" -f sha="$tag_sha" >/dev/null
           fi

@@ -14,7 +14,7 @@ Closes #
 
 - [ ] Tests added or updated for behaviour changes (see [docs/testing.md](../docs/testing.md))
 - [ ] Relevant docs updated (`README.md`, `docs/`, or an issue)
-- [ ] `CHANGELOG.md` updated under `[Unreleased]` when user-visible
+- [ ] User-visible changes use a Conventional Commit PR title (`feat:`, `fix:`, ...) so Release Please includes them in `CHANGELOG.md`
 - [ ] `npm run check` passes locally (typecheck, tests, build, docs-check)
 - [ ] No credentials, machine-specific paths, or customer/repository names in the diff
 
