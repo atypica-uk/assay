@@ -429,7 +429,7 @@ See [action and access policy](action.md#access-policy) for the decision rules.
 
 | Field | Required | Default | Validation and behaviour |
 | --- | --- | --- | --- |
-| `submit.display.cost` | no | `false` | Boolean. Show the total model cost (USD) in the collapsed `Review details` block of the posted body. |
+| `submit.display.cost` | no | `false` | Boolean. Show the total model cost (USD) in the collapsed `Review details` block of the posted body; shows `unknown (runtime reported no cost)` when tokens were used without a reported cost. |
 | `submit.display.models` | no | `false` | Boolean. Show the model used per stage (`find`, `verify`, `summarize`) in `Review details`, falling back to the configured chain head when no runtime model was reported. |
 | `submit.display.pipeline` | no | `false` | Boolean. Show pipeline counts in `Review details`: finders, confirmed, refuted, unverified and deduplicated candidates. |
 | `submit.display.refuted` | no | `false` | Boolean. Show refuted candidate titles in a nested collapsed list in `Review details`. |

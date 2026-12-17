@@ -114,7 +114,7 @@ verifications do not. The aggregate
   expected ground-truth findings (1 when a case expects none); the accuracy
   metrics are `null` when no case declares the expectation they measure;
 - `coverage.{filesReviewed,changedFiles,ratio}`;
-- `usage.{inputTokens,outputTokens,totalTokens,costUsd,turns,attempts}`;
+- `usage.{inputTokens,outputTokens,totalTokens,costUsd,costSource,turns,attempts}`;
 - `latency.{totalMs,p50Ms,p95Ms}` — wall-clock timing is noisy on every
   machine, so latency metrics are **neutral** for baseline comparison (shown
   when they move, never gating). Gate them with explicit threshold rules when a

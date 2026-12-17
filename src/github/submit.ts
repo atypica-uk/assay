@@ -55,6 +55,8 @@ export interface SubmissionPlan {
 /** Runtime data shown only in the optional "Review details" block. */
 export interface ReviewDisplayData {
   costUsd?: number;
+  /** `unknown` renders cost as unknown when the runtime reported no cost. */
+  costSource?: "reported" | "unknown" | "none";
   /** Observed per-stage model counts; may be empty when nothing was reported. */
   modelsByStage?: Partial<Record<"find" | "verify" | "summarize", Record<string, number>>>;
   /** Configured stage chains used when no model was observed for a stage. */
@@ -279,8 +281,11 @@ function reviewDetailsBlock(
   );
   const lines: string[] = [];
   if (display.cost) {
-    const cost = data?.costUsd;
-    if (cost !== undefined) lines.push(`- **Cost:** ${formatCost(cost)}`);
+    if (data?.costSource === "unknown") {
+      lines.push("- **Cost:** unknown (runtime reported no cost)");
+    } else if (data?.costUsd !== undefined) {
+      lines.push(`- **Cost:** ${formatCost(data.costUsd)}`);
+    }
   }
   if (display.models) {
     const stageLine = (["find", "verify", "summarize"] as const)

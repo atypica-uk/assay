@@ -466,6 +466,7 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
       env: io.env,
       display: {
         costUsd: run.telemetry.metrics.usage.costUsd,
+        costSource: run.telemetry.metrics.usage.costSource,
         modelsByStage: run.telemetry.metrics.modelsByStage,
         modelFallbacks: fallbacks,
       },

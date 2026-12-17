@@ -127,7 +127,16 @@ export function renderPrometheus(snapshot: TelemetrySnapshot): string {
   lines.push(line("assay_review_tokens_total", { kind: "input" }, metrics.usage.inputTokens));
   lines.push(line("assay_review_tokens_total", { kind: "output" }, metrics.usage.outputTokens));
   lines.push(line("assay_review_tokens_total", { kind: "total" }, metrics.usage.totalTokens));
-  lines.push(line("assay_review_cost_usd_total", undefined, metrics.usage.costUsd));
+  if (metrics.usage.costSource !== "unknown") {
+    lines.push(line("assay_review_cost_usd_total", undefined, metrics.usage.costUsd));
+  }
+  if (metrics.usage.costSource === "unknown") {
+    lines.push(
+      "# HELP assay_review_cost_unknown Reviews whose tokens were not assigned a cost.",
+      "# TYPE assay_review_cost_unknown gauge",
+    );
+    lines.push(line("assay_review_cost_unknown", undefined, 1));
+  }
   lines.push(line("assay_review_turns_total", undefined, metrics.usage.turns));
   lines.push(line("assay_review_attempts_total", undefined, metrics.usage.attempts));
   for (const [model, runs] of Object.entries(metrics.models).sort()) {
@@ -148,6 +157,13 @@ export function renderPrometheus(snapshot: TelemetrySnapshot): string {
   return `${lines.join("\n")}\n`;
 }
 
+/** Formats usage cost, saying "unknown" when the runtime reported no cost. */
+export function formatUsageCost(usage: { costUsd: number; costSource?: string }): string {
+  return usage.costSource === "unknown"
+    ? "cost unknown (runtime reported no cost)"
+    : `$${usage.costUsd.toFixed(4)}`;
+}
+
 /** Compact single-line run summary for job logs/stderr. */
 export function renderCompactSummary(snapshot: TelemetrySnapshot): string {
   const { metrics } = snapshot;
@@ -157,7 +173,7 @@ export function renderCompactSummary(snapshot: TelemetrySnapshot): string {
     `${metrics.verifications.confirmed} confirmed, ${metrics.verifications.unverified} unverified,`,
     `${metrics.verifications.lowConfidence} low-confidence,`,
     `${metrics.coverage.filesReviewed} file(s),`,
-    `${metrics.usage.totalTokens} tokens, $${metrics.usage.costUsd.toFixed(4)},`,
+    `${metrics.usage.totalTokens} tokens, ${formatUsageCost(metrics.usage)},`,
     `${metrics.usage.turns} turn(s)`,
   ].join(" ");
 }
@@ -186,7 +202,7 @@ export function renderJobSummary(
     `- **Coverage:** ${metrics.coverage.finders} finder(s), ${metrics.coverage.filesReviewed} file(s) reviewed, ${metrics.coverage.filesSkipped} skipped`,
     `- **Suggestions:** ${metrics.suggestions}`,
     `- **Reconciliation duplicates:** ${metrics.duplicates}`,
-    `- **Usage:** ${metrics.usage.totalTokens} tokens, $${metrics.usage.costUsd.toFixed(4)}, ${metrics.usage.turns} turn(s), ${metrics.toolCalls.completed} tool call(s)`,
+    `- **Usage:** ${metrics.usage.totalTokens} tokens, ${formatUsageCost(metrics.usage)}, ${metrics.usage.turns} turn(s), ${metrics.toolCalls.completed} tool call(s)`,
   ];
   const stageLine = REVIEW_MODEL_STAGES.map((stage) => {
     const models = stageModels(snapshot, stage, options.modelsByStage);
