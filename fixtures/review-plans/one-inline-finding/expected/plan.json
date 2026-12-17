@@ -2,7 +2,7 @@
   "key": "5c60c131c445a7207c466a54",
   "marker": "<!-- assay-review:5c60c131c445a7207c466a54 -->",
   "event": "REQUEST_CHANGES",
-  "body": "Adds bounded retry handling; one confirmed blocking issue.\n\n1 major finding: Retry deadline is not enforced\n\n**Verdict:** request changes\n\n<!-- assay-review:5c60c131c445a7207c466a54 -->",
+  "body": "Adds bounded retry handling; one confirmed blocking issue.\n\n1 major finding (1 blocking): Retry deadline is not enforced\n\n**Verdict:** request changes\n\n<!-- assay-review:5c60c131c445a7207c466a54 -->",
   "comments": [
     {
       "path": "src/fetch.ts",

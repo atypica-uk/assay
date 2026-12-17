@@ -166,6 +166,11 @@ function sanitizeUntrusted(text: string): string {
   return text.replace(/<!--\s*assay-/gi, "&lt;!-- assay-");
 }
 
+/** Escapes raw HTML in untrusted text so it cannot close Assay's <details> wrappers. */
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 function truncateText(text: string, max: number): string {
   if (text.length <= max) return text;
   return `${text.slice(0, max)}\n[truncated]`;
@@ -202,19 +207,27 @@ function confirmedFindings(payload: ReviewPayload): Array<{
   return confirmed;
 }
 
-function firstSentence(text: string): string {
+function firstSentence(text: string, maxChars = 300): string {
   const normalized = text.replace(/\s+/g, " ").trim();
   if (normalized === "") return "";
-  const match = /^.+?[.!?](?=\s|$)/.exec(normalized);
-  return match === null ? normalized : match[0];
+  const match = /^.+?(?<![A-Za-z])[.!?](?=\s|$)/.exec(normalized);
+  const sentence = match === null ? normalized : match[0];
+  if (sentence.length <= maxChars) return sentence;
+  return `${sentence.slice(0, maxChars - 1).trimEnd()}…`;
 }
 
 function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
   return count === 1 ? singular : pluralForm;
 }
 
-function severitySummary(confirmed: ReadonlyArray<{ finding: Finding }>): string {
+function severitySummary(
+  confirmed: ReadonlyArray<{ finding: Finding }>,
+  blockingFindingIds: readonly string[],
+): string {
   if (confirmed.length === 0) return "No confirmed findings.";
+  const blockingIds = new Set(blockingFindingIds);
+  const blocking = confirmed.filter(({ finding }) => blockingIds.has(finding.id)).length;
+  const blockingSuffix = blocking > 0 ? ` (${blocking} blocking)` : "";
   const order = ["blocker", "major", "minor", "nit"] as const;
   const counts = new Map<string, number>();
   for (const { finding } of confirmed) {
@@ -225,14 +238,13 @@ function severitySummary(confirmed: ReadonlyArray<{ finding: Finding }>): string
     .map((severity) => `${counts.get(severity)} ${severity}`);
   if (confirmed.length === 1) {
     const only = confirmed[0]!.finding;
-    const blocking = only.severity === "blocker" || only.severity === "major" ? "" : "";
-    return `1 ${only.severity} finding${blocking}: ${sanitizeUntrusted(firstSentence(only.title))}`;
+    return `1 ${only.severity} finding${blockingSuffix}: ${escapeHtml(firstSentence(only.title))}`;
   }
-  return `${confirmed.length} findings: ${parts.join(", ")}`;
+  return `${confirmed.length} findings: ${parts.join(", ")}${blockingSuffix}`;
 }
 
 function criterionLabel(criterion: string): string {
-  return criterion.replace(/-/g, " ");
+  return criterion.replace(/-/g, " ").replace(/[*_`\\]/g, (char) => `\\${char}`);
 }
 
 function percent(value: number): string {
@@ -253,7 +265,7 @@ function stageModelLine(
       bCount === aCount ? aName.localeCompare(bName) : bCount - aCount,
     )
     .map(([model]) => model);
-  const resolved = names.length > 0 ? names : (fallback ?? []);
+  const resolved = names.length > 0 ? names : (fallback ?? []).slice(0, 1);
   return resolved.length === 0 ? undefined : `${stage}=${resolved.join(" / ")}`;
 }
 
@@ -279,16 +291,20 @@ function reviewDetailsBlock(
     if (stageLine.length > 0) lines.push(`- **Models:** ${stageLine.join(", ")}`);
   }
   if (display.pipeline) {
+    const duplicateIds = new Set(
+      (payload.reconciliation?.outcomes ?? [])
+        .filter((outcome) => outcome.status === "duplicate")
+        .flatMap((outcome) => (outcome.findingId === null ? [] : [outcome.findingId])),
+    );
     const counts = { confirmed: 0, refuted: 0, unverified: 0 };
     for (const finding of payload.findings) {
+      if (duplicateIds.has(finding.id)) continue;
       const status = verificationOf(finding, verifications)?.status ?? "unknown";
       if (status === "confirmed") counts.confirmed += 1;
       else if (status === "refuted") counts.refuted += 1;
       else counts.unverified += 1;
     }
-    const duplicates = (payload.reconciliation?.outcomes ?? []).filter(
-      (outcome) => outcome.status === "duplicate",
-    ).length;
+    const duplicates = duplicateIds.size;
     lines.push(
       `- **Pipeline:** ${payload.summary.coverage.finders} ${plural(payload.summary.coverage.finders, "finder")}, ${counts.confirmed} confirmed, ${counts.refuted} refuted, ${counts.unverified} unverified, ${duplicates} deduplicated`,
     );
@@ -299,7 +315,7 @@ function reviewDetailsBlock(
     );
     if (refuted.length > 0) {
       const titles = refuted
-        .map((finding) => `  - ${sanitizeUntrusted(finding.title)}`)
+        .map((finding) => `    - ${escapeHtml(sanitizeUntrusted(firstSentence(finding.title)))}`)
         .join("\n");
       lines.push(
         `- **Refuted candidates (${refuted.length}):**\n  <details><summary>Show ${refuted.length} ${plural(refuted.length, "title")}</summary>\n\n${titles}\n\n  </details>`,
@@ -336,7 +352,7 @@ function reviewBody(
     policy === undefined ? "" : ` (${formatPolicyOutcome(policy)})`;
   const blocks: string[] = [
     sanitizeUntrusted(shortOverview === "" ? "Review completed." : shortOverview),
-    severitySummary(confirmed),
+    severitySummary(confirmed, payload.summary.blockingFindingIds),
     `**Verdict:** ${payload.summary.verdict.replace("_", " ")}${verdictSuffix}`,
   ];
   const disclosures: string[] = [];
@@ -362,7 +378,9 @@ function reviewBody(
       const blocking = payload.summary.blockingFindingIds.includes(finding.id)
         ? " · blocking"
         : "";
-      const category = display.category ? ` · ${sanitizeUntrusted(criterionLabel(finding.criterion))}` : "";
+      const category = display.category
+        ? ` · ${sanitizeUntrusted(criterionLabel(finding.criterion))}`
+        : "";
       findingLines.push(
         `- **${finding.severity}**${category} · ${sanitizeUntrusted(finding.title)} — ${sanitizeUntrusted(findingLocation(finding))} · confirmed${blocking}`,
       );
@@ -416,7 +434,7 @@ function reviewBody(
   const details = reviewDetailsBlock(payload, display, data);
   if (details !== undefined) blocks.push(details);
   const body = blocks.join("\n\n");
-  return `${truncateText(body, MAX_BODY_CHARS - marker.length - 2)}\n\n${marker}`;
+  return `${truncateMarkdown(body, MAX_BODY_CHARS - marker.length - 2)}\n\n${marker}`;
 }
 
 function longestBacktickRun(text: string): number {
@@ -439,6 +457,20 @@ function suggestionFence(replacement: string, committable: boolean): string {
   return replacement === "" ? `${opening}\n${fence}` : `${opening}\n${replacement}\n${fence}`;
 }
 
+/** Truncates markdown while closing any <details> blocks opened before the cut. */
+function truncateMarkdown(base: string, available: number): string {
+  if (base.length <= available) return base;
+  const tail = "\n[truncated]";
+  let slice = base.slice(0, Math.max(0, available - tail.length - 12)).trimEnd();
+  const lastOpen = slice.lastIndexOf("<");
+  const lastClose = slice.lastIndexOf(">");
+  if (lastOpen > lastClose) slice = slice.slice(0, lastOpen).trimEnd();
+  const openCount = (slice.match(/<details>/g) ?? []).length;
+  const closeCount = (slice.match(/<\/details>/g) ?? []).length;
+  const closers = "\n</details>".repeat(Math.max(0, openCount - closeCount));
+  return `${slice}${closers}${tail}`;
+}
+
 function buildInlineCommentBody(
   finding: Finding,
   allowCommittable: boolean,
@@ -457,14 +489,14 @@ function buildInlineCommentBody(
       }`
     : "";
   const sections: string[] = [
-    `**${finding.severity}**${category} · ${sanitizeUntrusted(finding.title)}${confidence}`,
+    `**${finding.severity}**${category} · ${escapeHtml(sanitizeUntrusted(finding.title))}${confidence}`,
     "",
-    sanitizeUntrusted(finding.body),
+    escapeHtml(sanitizeUntrusted(finding.body)),
   ];
   if (verification?.reason !== undefined && verification.reason.trim() !== "") {
     sections.push(
       "",
-      `<details><summary>Why</summary>\n\n${sanitizeUntrusted(verification.reason)}\n\n</details>`,
+      `<details><summary>Why</summary>\n\n${escapeHtml(sanitizeUntrusted(verification.reason))}\n\n</details>`,
     );
   }
   const evidence = finding.evidence.filter(
@@ -474,10 +506,14 @@ function buildInlineCommentBody(
     const evidenceLines: string[] = [];
     for (const entry of evidence) {
       const where = entry.path
-        ? ` (${sanitizeUntrusted(entry.path)}${entry.line === undefined ? "" : `:${entry.line}`})`
+        ? ` (${display.evidence === "open" ? sanitizeUntrusted(entry.path) : escapeHtml(sanitizeUntrusted(entry.path))}${entry.line === undefined ? "" : `:${entry.line}`})`
         : "";
       evidenceLines.push(
-        `- *${entry.kind}*${where}: ${sanitizeUntrusted(entry.detail)}`,
+        `- *${entry.kind}*${where}: ${
+          display.evidence === "open"
+            ? sanitizeUntrusted(entry.detail)
+            : escapeHtml(sanitizeUntrusted(entry.detail))
+        }`,
       );
     }
     if (display.evidence === "open") {
@@ -496,7 +532,7 @@ function buildInlineCommentBody(
     const body =
       base.length <= available
         ? base
-        : `${base.slice(0, Math.max(0, available - 12)).trimEnd()}\n[truncated]`;
+        : truncateMarkdown(base, available);
     return { body: `${body}\n\n${marker}`, committable: false };
   }
   const verbatim = sanitizeUntrusted(suggestion.replacement) === suggestion.replacement;
@@ -517,7 +553,7 @@ function buildInlineCommentBody(
   if (base.length <= available) {
     return { body: `${base}\n\n${marker}`, committable: false };
   }
-  const truncated = `${base.slice(0, Math.max(0, available - 12)).trimEnd()}\n[truncated]`;
+  const truncated = truncateMarkdown(base, available);
   return { body: `${truncated}\n\n${marker}`, committable: false };
 }
 

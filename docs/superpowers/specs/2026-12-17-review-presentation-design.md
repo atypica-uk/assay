@@ -41,7 +41,7 @@ review shows.
 ## Approaches
 
 1. **Render-time config only, summary untouched** (picked). `reviewBody` and
-   `buildInlineCommentBody` take a `ReviewDisplayOptions` derived from
+   `buildInlineCommentBody` take a `ReviewDisplayData` derived from
    `config.submit.display` plus optional runtime display data (cost, stage
    models, pipeline counts) threaded from the CLI. Short body summary = first
    sentence of the bounded overview + derived outcome line.
