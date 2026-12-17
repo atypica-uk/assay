@@ -1,7 +1,7 @@
 import { appendFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { abortExitCode } from "./signals.js";
-import { loadConfig, type AssayModel } from "../config/config.js";
+import { loadConfig, type AssayModel, type LoadedConfig } from "../config/config.js";
 import { AssayError } from "../errors.js";
 import { assertAccess, evaluateAccess } from "../github/access.js";
 import { readGitHubEvent } from "../github/event.js";
@@ -19,6 +19,7 @@ import {
   renderCompactSummary,
   renderJobSummary,
   renderPrometheus,
+  type StageModelFallbacks,
 } from "../telemetry/render.js";
 import { VERSION } from "../version.js";
 
@@ -279,11 +280,35 @@ function parseValidateConfigArgs(args: readonly string[]): ValidateConfigArgs {
   return parsed;
 }
 
+function stageModelFallbacks(
+  config: LoadedConfig["config"],
+  modelOverride: AssayModel | undefined,
+): StageModelFallbacks {
+  try {
+    const chains = resolveReviewProfile(config, undefined, {
+      ...(modelOverride === undefined ? {} : { modelOverride }),
+    }).config.review.modelChains;
+    const format = (chain: readonly AssayModel[]): string[] =>
+      chain.map(
+        (model) =>
+          `${model.provider}/${model.model}${model.variant === undefined ? "" : `@${model.variant}`}`,
+      );
+    return {
+      find: format(chains.find),
+      verify: format(chains.verify),
+      summarize: format(chains.summarize),
+    };
+  } catch {
+    return {};
+  }
+}
+
 function writeTelemetryOutputs(
   parsed: ReviewArgs,
   io: CliIO,
   payload: ReviewPayload,
   snapshot: TelemetrySnapshot,
+  models: StageModelFallbacks = {},
 ): void {
   if (parsed.metrics !== undefined) {
     const output = path.resolve(io.cwd, parsed.metrics);
@@ -296,7 +321,7 @@ function writeTelemetryOutputs(
   const summaryPath = io.env.GITHUB_STEP_SUMMARY;
   if (summaryPath !== undefined && summaryPath.trim() !== "") {
     try {
-      appendFileSync(summaryPath, renderJobSummary(payload, snapshot), "utf8");
+      appendFileSync(summaryPath, renderJobSummary(payload, snapshot, { modelsByStage: models }), "utf8");
     } catch {
       io.stderr("assay: job summary could not be written\n");
     }
@@ -412,8 +437,9 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
       });
     }
   }
+  const fallbacks = stageModelFallbacks(config.config, parsed.model);
   if (parsed.dryRun || target === undefined) {
-    writeTelemetryOutputs(parsed, io, run.payload, run.telemetry);
+    writeTelemetryOutputs(parsed, io, run.payload, run.telemetry, fallbacks);
     io.stderr(`assay: dry run (${run.engine} engine); nothing submitted\n`);
     return verdictExitCode(run.payload.summary.verdict);
   }
@@ -448,7 +474,7 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
     }
   }
   const snapshot = telemetry.snapshot(run.payload);
-  writeTelemetryOutputs(parsed, io, run.payload, snapshot);
+  writeTelemetryOutputs(parsed, io, run.payload, snapshot, fallbacks);
   io.stderr(
     `assay: ${submission.created ? "submitted" : "already submitted"} review ${submission.reviewId ?? "?"} (${submission.event})\n`,
   );

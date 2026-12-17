@@ -400,6 +400,85 @@ describe("review telemetry", () => {
     });
   });
 
+  it("attributes the model that ran each stage from run usage", () => {
+    const settings = assayConfigSchema.parse({
+      version: 1,
+      modelPreset: "anthropic/balanced",
+    });
+    const collector = createTelemetryForConfig(settings);
+    collector.observeWorkflowEvent({
+      type: "step.event",
+      workflowID: "assay-find",
+      stepID: "finder-1",
+      event: {
+        type: "run.completed",
+        result: { usage: { model: { providerID: "anthropic", modelID: "claude-opus-5-5" } } },
+      },
+    });
+    collector.observeWorkflowEvent({
+      type: "step.event",
+      workflowID: "assay-find",
+      stepID: "verifier",
+      event: {
+        type: "run.completed",
+        result: { usage: { model: { providerID: "anthropic", modelID: "claude-sonnet-5-5" } } },
+      },
+    });
+    collector.observeWorkflowEvent({
+      type: "step.event",
+      workflowID: "assay-suggest",
+      stepID: "suggester",
+      event: {
+        type: "run.completed",
+        result: { usage: { model: { providerID: "anthropic", modelID: "claude-sonnet-5-5" } } },
+      },
+    });
+    collector.observeWorkflowEvent({
+      type: "step.event",
+      workflowID: "assay-summary",
+      stepID: "summarize",
+      event: {
+        type: "run.completed",
+        result: { usage: { model: { providerID: "anthropic", modelID: "claude-haiku-5-5" } } },
+      },
+    });
+    const snapshot = collector.snapshot(payload());
+    expect(snapshot.metrics.modelsByStage).toEqual({
+      find: { "anthropic/claude-opus-5-5": 1 },
+      verify: { "anthropic/claude-sonnet-5-5": 2 },
+      summarize: { "anthropic/claude-haiku-5-5": 1 },
+    });
+  });
+
+  it("shows per-stage models and fallbacks in the job summary", () => {
+    const settings = assayConfigSchema.parse({
+      version: 1,
+      modelPreset: "anthropic/balanced",
+    });
+    const collector = createTelemetryForConfig(settings);
+    collector.observeWorkflowEvent({
+      type: "step.event",
+      workflowID: "assay-find",
+      stepID: "finder-1",
+      event: {
+        type: "run.completed",
+        result: { usage: { model: { providerID: "anthropic", modelID: "claude-sonnet-5-5" } } },
+      },
+    });
+    const review = payload();
+    const snapshot = collector.snapshot(review);
+    const job = renderJobSummary(review, snapshot, {
+      modelsByStage: {
+        find: ["anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5"],
+        verify: ["anthropic/claude-sonnet-5-5"],
+        summarize: ["anthropic/claude-haiku-5-5"],
+      },
+    });
+    expect(job).toContain(
+      "- **Models:** find=anthropic/claude-sonnet-5-5, verify=anthropic/claude-sonnet-5-5, summarize=anthropic/claude-haiku-5-5",
+    );
+  });
+
   it("records bounded brokered tool audit entries with attribution", () => {
     const collector = new ReviewTelemetry();
     collector.recordToolAudit({

@@ -27,6 +27,10 @@ export interface TelemetryUsage {
   attempts: number;
 }
 
+/** Stage keys used for per-stage model attribution. */
+export const REVIEW_MODEL_STAGES = ["find", "verify", "summarize"] as const;
+export type ReviewModelStage = (typeof REVIEW_MODEL_STAGES)[number];
+
 export interface ReviewMetrics {
   verdict: ReviewVerdict;
   findings: {
@@ -53,6 +57,7 @@ export interface ReviewMetrics {
   toolCalls: { started: number; completed: number; failed: number };
   toolErrors: number;
   models: Record<string, number>;
+  modelsByStage: Record<ReviewModelStage, Record<string, number>>;
   usage: TelemetryUsage;
   failureCode?: string;
 }
@@ -130,6 +135,11 @@ export class ReviewTelemetry {
   readonly #completedWorkflows = new Set<string>();
   readonly #runModels = new Map<string, number>();
   readonly #usageModels = new Map<string, number>();
+  readonly #stageModels: Record<ReviewModelStage, Map<string, number>> = {
+    find: new Map(),
+    verify: new Map(),
+    summarize: new Map(),
+  };
   #usage: TelemetryUsage = {
     inputTokens: 0,
     outputTokens: 0,
@@ -304,6 +314,23 @@ export class ReviewTelemetry {
     this.#runModels.set(label, (this.#runModels.get(label) ?? 0) + 1);
   }
 
+  #addStageModel(stage: ReviewModelStage, raw: unknown): void {
+    const label = this.#modelLabel(raw);
+    if (label === undefined) return;
+    const counts = this.#stageModels[stage];
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+
+  #stageForStep(workflowID: string | undefined, stepID: string | undefined): ReviewModelStage | undefined {
+    if (workflowID === "assay-summary") return "summarize";
+    if (workflowID === "assay-suggest") return "verify";
+    if (workflowID === "assay-find") {
+      if (stepID === "verifier") return "verify";
+      if (stepID !== undefined && stepID.startsWith("finder-")) return "find";
+    }
+    return undefined;
+  }
+
   #noteUsageModel(raw: unknown): void {
     const label = this.#modelLabel(raw);
     if (label === undefined) return;
@@ -392,6 +419,13 @@ export class ReviewTelemetry {
       }
       if (type === "step.event") {
         this.#observeRun(event.event);
+        const inner = record(event.event);
+        const stage = this.#stageForStep(workflowID, text(event.stepID));
+        if (stage !== undefined && text(inner?.type) === "run.completed") {
+          const result = record(inner?.result);
+          const usage = record(result?.usage);
+          if (usage !== undefined) this.#addStageModel(stage, usage.model);
+        }
         return;
       }
       if (type === "workflow.completed") {
@@ -493,6 +527,20 @@ export class ReviewTelemetry {
     )) {
       models[model] = count;
     }
+    const sortedCounts = (values: Map<string, number>): Record<string, number> => {
+      const result: Record<string, number> = {};
+      for (const [model, count] of [...values.entries()].sort(([a], [b]) =>
+        a.localeCompare(b),
+      )) {
+        result[model] = count;
+      }
+      return result;
+    };
+    const modelsByStage: Record<ReviewModelStage, Record<string, number>> = {
+      find: sortedCounts(this.#stageModels.find),
+      verify: sortedCounts(this.#stageModels.verify),
+      summarize: sortedCounts(this.#stageModels.summarize),
+    };
     const spans = TELEMETRY_SPAN_NAMES.flatMap((name) => {
       const span = this.#spans.get(name);
       return span === undefined ? [] : [span];
@@ -526,6 +574,7 @@ export class ReviewTelemetry {
         toolCalls: { ...this.#toolCalls },
         toolErrors: this.#toolCalls.failed,
         models,
+        modelsByStage,
         usage: { ...this.#usage },
         ...(failureCode === undefined ? {} : { failureCode }),
       },

@@ -342,6 +342,32 @@ describe("cli", () => {
     expect(failedMetrics.stderr()).toContain("metrics could not be written");
   });
 
+  it("shows the configured preset models per stage in the job summary", async () => {
+    root = mkdtempSync(path.join(tmpdir(), "assay-cli-preset-summary-"));
+    const configFile = path.join(root, "assay.json");
+    const summaryPath = path.join(root, "summary.md");
+    writeFileSync(configFile, JSON.stringify({ version: 1, modelPreset: "anthropic/balanced" }));
+    const run = capture({ GITHUB_STEP_SUMMARY: summaryPath });
+    const code = await runCli(
+      [
+        "review",
+        "--config",
+        configFile,
+        "--fixture",
+        path.join(repoRoot, "fixtures/pr-basic"),
+        "--engine",
+        "noop",
+        "--dry-run",
+      ],
+      run.io,
+    );
+    expect(code).toBe(10);
+    const summary = readFileSync(summaryPath, "utf8");
+    expect(summary).toContain(
+      "- **Models:** find=anthropic/claude-opus-5-5, verify=anthropic/claude-sonnet-5-5, summarize=anthropic/claude-haiku-5-5",
+    );
+  });
+
   it("writes the payload to an output file", async () => {
     root = mkdtempSync(path.join(tmpdir(), "assay-cli-"));
     const output = path.join(root, "review.json");
