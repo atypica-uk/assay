@@ -161,6 +161,7 @@ describe("release packaging", () => {
       "bump-minor-pre-major": boolean;
       "bump-patch-for-minor-pre-major": boolean;
       "include-component-in-tag": boolean;
+      "group-pull-request-title-pattern": string;
       packages: Record<
         string,
         { "changelog-path": string; "extra-files": Array<{ type: string; path: string }> }
@@ -170,6 +171,7 @@ describe("release packaging", () => {
     expect(config["bump-minor-pre-major"]).toBe(true);
     expect(config["bump-patch-for-minor-pre-major"]).toBe(false);
     expect(config["include-component-in-tag"]).toBe(false);
+    expect(config["group-pull-request-title-pattern"]).toBe("chore: release v${version}");
     expect(config.packages["."]?.["changelog-path"]).toBe("CHANGELOG.md");
     expect(config.packages["."]?.["extra-files"]).toEqual([
       { type: "generic", path: "src/version.ts" },
