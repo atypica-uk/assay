@@ -28,57 +28,67 @@ lifecycle script execution on the runner.
 
 ## Versioning and tags
 
-- Versions follow Semantic Versioning (`MAJOR.MINOR.PATCH`).
-- `package.json`, `src/version.ts`, and the top `CHANGELOG.md` section must
-  agree; `npm run release:check` verifies them.
+- Versions follow Semantic Versioning (`MAJOR.MINOR.PATCH`). Pre-1.0 `feat:`
+  commits bump the minor version and `fix:` commits bump the patch version.
+- `package.json`, `src/version.ts`, `.release-please-manifest.json` and the top
+  `CHANGELOG.md` section must agree; `npm run release:check` verifies them.
 - Releases are immutable tags `vX.Y.Z`, e.g. `v0.1.0`.
 - Each release also moves the compatible major tag `vX` (initially `v0`) to the
   same commit. Consumers can pin the immutable exact tag (`@v0.1.0`), the major
   tag (`@v0`), or a full commit SHA. Pinning an exact tag or SHA is recommended
   for production workflows.
-- Release notes are generated from the commit history and the tarball plus
-  `SHA256SUMS` are attached to the GitHub release.
+- `CHANGELOG.md` release sections are generated from Conventional Commit
+  subjects, and the tarball plus `SHA256SUMS` are attached to the GitHub
+  release.
 
 ## Release workflow
 
+Releases are automated with
+[Release Please](https://github.com/googleapis/release-please). The
+configuration lives in [`release-please-config.json`](../release-please-config.json)
+and [`.release-please-manifest.json`](../.release-please-manifest.json);
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) runs on
-`v*.*.*` tag pushes and on manual `workflow_dispatch` dry runs.
+pushes to `main` and on manual `workflow_dispatch` with an existing tag.
 
-The `build` job has read-only permissions and runs the full verification path:
+1. On every push to `main`, `googleapis/release-please-action` reads the
+   Conventional Commits since the last tag and opens or updates a
+   `release-please--branches--main` pull request. The pull request bumps
+   `package.json`, `package-lock.json`, `src/version.ts` (via the
+   `x-release-please-version` annotation) and `.release-please-manifest.json`,
+   and adds the generated release section to `CHANGELOG.md`. Only `feat:`,
+   `fix:`, `perf:`, `revert:` and breaking-change entries are listed by the
+   default preset; `docs:`, `chore:`, `ci:`, `test:` and similar are hidden.
+2. Merging that pull request makes Release Please create the `vX.Y.Z` tag and
+   the GitHub release with the generated notes. Release Please only creates
+   tags and releases with a token that can push tags; configure the optional
+   `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY` GitHub App secrets for that.
+   Without the app, the workflow's fallback step creates the tag and GitHub
+   release for a merged `autorelease: pending` release pull request and swaps
+   the label to `autorelease: tagged`.
+3. The `publish` job then checks out the release tag, runs `npm run check`,
+   `scripts/check-release.mjs` (tag, version and changelog agreement) and
+   `npm run smoke:pack`, builds the tarball and `SHA256SUMS`, publishes the
+   tarball to npm with OIDC provenance, uploads the tarball and `SHA256SUMS` to
+   the GitHub release, and moves the major-version tag through the GitHub API.
 
-1. Check out with persisted credentials disabled, install from the lockfile and
-   run `npm run check`.
-2. Verify `package.json`, `src/version.ts`, the top `CHANGELOG.md` section and
-   the tag match.
-3. Run `npm run smoke:pack`: build, `npm pack`, install the tarball into a clean
-   project with scripts disabled, and exercise both the `assay` CLI and the
-   package's library exports.
-4. Build the release tarball and `SHA256SUMS` (relative filenames so
-   `sha256sum -c` works from the release asset directory) and upload them as
-   the `assay-release` artifact.
+The `publish` job uses the `release` environment and declares only
+`contents: write` (release asset upload and major tag update) and
+`id-token: write` (npm trusted publishing/provenance); checkout credentials
+are not persisted. Top-level permissions remain `contents: read`, and
+third-party actions are pinned by commit SHA.
 
-Manual `workflow_dispatch` runs the build job only, so a dry run exercises the
-same verify, pack and smoke steps and produces the same tarball without
-publishing—even if dispatched against a tag ref.
-
-The `publish` job runs only for `push` events on `v*.*.*` tags, needs `build`,
-and uses the `release` environment. It checks the downloaded artifact checksum,
-publishes that tarball to npm with OIDC provenance, creates the GitHub release
-with the same tarball and `SHA256SUMS`, and moves the major-version tag through
-the GitHub API. It declares only `contents: write` (GitHub release and tag
-update) and `id-token: write` (npm trusted publishing/provenance); checkout
-credentials are not persisted. Top-level and build permissions remain
-`contents: read`, and third-party actions are pinned by commit SHA.
+`workflow_dispatch` with an existing release tag runs only the `publish` job
+for that tag, which republishes and re-uploads the release assets.
 
 ## Trusted publishing setup
 
 Publishing uses npm trusted publishing rather than a long-lived `NPM_TOKEN`.
-One-time maintainer setup before the first tag:
+One-time maintainer setup:
 
 npm OIDC trusted publishing requires the package to exist on npm before a
 trusted publisher can be configured. If `@atypica/assay` is brand new, bootstrap
-it once outside the tag workflow with a maintainer-authenticated publish (for
-example a one-off initial version), then configure trusted publishing for
+it once outside the release workflow with a maintainer-authenticated publish
+(for example a one-off initial version), then configure trusted publishing for
 subsequent versions; do not push a tag for a version that was already published
 manually.
 
@@ -87,7 +97,11 @@ manually.
    `release`.
 2. Create the `release` environment in GitHub repository settings (optionally
    add required reviewers or restrict tag deployments).
-3. Push a `vX.Y.Z` tag matching `package.json` and `CHANGELOG.md`.
+3. Optionally create a GitHub App with `contents: write`, `issues: write` and
+   `pull-requests: write` on this repository and store its id and private key
+   as `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY` repository secrets so
+   Release Please's pull requests trigger CI and can create tags/releases.
+4. Merge the Release Please pull request to tag and publish `vX.Y.Z`.
 
 ## Upgrade and deprecation policy
 
