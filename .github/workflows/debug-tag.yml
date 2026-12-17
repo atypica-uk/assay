@@ -1,0 +1,32 @@
+name: Debug tag update
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Probe tag ref API
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          echo "GET ref:"
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0" 2>&1 | head -c 500; echo
+          echo "PATCH ref (no-op):"
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0" --jq .object.sha)
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/v0" -f sha="$sha" -F force=true 2>&1 | head -c 500; echo
+          echo "POST scratch ref:"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/debug-tag-test" -f sha="$sha" 2>&1 | head -c 500; echo
+          echo "DELETE scratch ref:"
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/debug-tag-test" 2>&1 | head -c 300; echo
+          echo "PATCH scratch ref:"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/debug-tag-test" -f sha="$sha" >/dev/null 2>&1
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/debug-tag-test" -f sha="$sha" -F force=true 2>&1 | head -c 500; echo
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/debug-tag-test" >/dev/null 2>&1
