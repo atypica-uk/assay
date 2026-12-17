@@ -335,6 +335,78 @@ describe("policy gate and classifiers", () => {
     expect(result.payload.summary.verdict).toBe("approve");
     expect(result.decision.clamps).toEqual([]);
   });
+
+  it("records the ungated verdict when a gate rule changes the verdict", () => {
+    const result = runPolicy(
+      { version: 1, gate: { comment: { always: true } } },
+      { payload: payload("approve") },
+    );
+    expect(result.payload.summary.verdict).toBe("comment");
+    expect(result.payload.summary.policy).toEqual({
+      verdict: "comment",
+      rule: "comment",
+      ungatedVerdict: "approve",
+    });
+    expect(result.decision.ungatedVerdict).toBe("approve");
+
+    const approved = runPolicy(
+      { version: 1, gate: { approve: { always: true } } },
+      { payload: payload("comment") },
+    );
+    expect(approved.payload.summary.verdict).toBe("approve");
+    expect(approved.payload.summary.policy).toEqual({
+      verdict: "approve",
+      rule: "approve",
+      ungatedVerdict: "comment",
+    });
+  });
+
+  it("omits the policy outcome when no rule matches or the verdict is unchanged", () => {
+    const noRule = runPolicy(
+      { version: 1, gate: { comment: { minFiles: 100 } } },
+      { payload: payload("approve") },
+    );
+    expect(noRule.payload.summary.verdict).toBe("approve");
+    expect(noRule.payload.summary.policy).toBeUndefined();
+    expect(noRule.decision.ungatedVerdict).toBeUndefined();
+
+    const same = runPolicy(
+      { version: 1, gate: { comment: { always: true } } },
+      { payload: payload("comment") },
+    );
+    expect(same.payload.summary.verdict).toBe("comment");
+    expect(same.payload.summary.policy).toBeUndefined();
+
+    const noPolicy = applyPolicy({
+      payload: payload("approve"),
+      context: baseContext,
+      config: config(null),
+    });
+    expect(noPolicy.decision.ungatedVerdict).toBeUndefined();
+  });
+
+  it("applies safety clamps to the ungated verdict", () => {
+    const clamped = payload("approve");
+    clamped.verifications = clamped.verifications.map((entry) => ({
+      ...entry,
+      status: "unknown" as const,
+    }));
+    const result = runPolicy(
+      { version: 1, gate: { comment: { always: true } } },
+      { payload: clamped },
+    );
+    expect(result.payload.summary.verdict).toBe("comment");
+    expect(result.payload.summary.policy).toBeUndefined();
+    expect(result.decision.ungatedVerdict).toBeUndefined();
+
+    const self = runPolicy(
+      { version: 1, gate: { comment: { always: true } } },
+      { payload: payload("approve"), actor: "octocat" },
+    );
+    expect(self.payload.summary.verdict).toBe("comment");
+    expect(self.payload.summary.policy).toBeUndefined();
+    expect(self.decision.clamps.join(" ")).toContain("self-authored");
+  });
 });
 
 describe("policy safety clamps", () => {

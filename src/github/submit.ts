@@ -208,9 +208,14 @@ function reviewBody(
     else if (status === "low_confidence") lowConfidenceCandidates += 1;
   }
   const boundedOverview = boundOverview(payload.summary.overview);
+  const policy = payload.summary.policy;
+  const verdictSuffix =
+    policy === undefined
+      ? ""
+      : ` (policy gate; would have been: ${policy.ungatedVerdict.replace("_", " ")})`;
   const blocks: string[] = [
     sanitizeUntrusted(boundedOverview === "" ? "Review completed." : boundedOverview),
-    `**Verdict:** ${payload.summary.verdict.replace("_", " ")}`,
+    `**Verdict:** ${payload.summary.verdict.replace("_", " ")}${verdictSuffix}`,
   ];
   const disclosures: string[] = [];
   if (unknownCandidates > 0) {

@@ -104,6 +104,34 @@ describe("review contract", () => {
     invalid(badSuggestion, /endLine/);
   });
 
+  it("accepts a policy gate outcome only when it changes the verdict", () => {
+    const valid = payload();
+    valid.summary.verdict = "comment";
+    valid.summary.blockingFindingIds = [];
+    valid.summary.policy = {
+      verdict: "comment",
+      rule: "comment",
+      ungatedVerdict: "approve",
+    };
+    expect(parseReviewPayload(valid).summary.policy).toEqual(valid.summary.policy);
+
+    const mismatched = payload();
+    mismatched.summary.policy = {
+      verdict: "approve",
+      rule: "approve",
+      ungatedVerdict: "comment",
+    };
+    invalid(mismatched, /summary\.policy\.verdict/);
+
+    const unchanged = payload();
+    unchanged.summary.policy = {
+      verdict: "request_changes",
+      rule: "request_changes",
+      ungatedVerdict: "request_changes",
+    };
+    invalid(unchanged, /ungatedVerdict/);
+  });
+
   it("accepts reconciliation outcomes and rejects invalid ones", () => {
     const withOutcome = payload();
     withOutcome.reconciliation = {

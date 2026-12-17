@@ -244,6 +244,39 @@ describe("review telemetry", () => {
     expect(job).toContain("- **Verification:** 1 confirmed, 0 refuted, 1 unverified");
   });
 
+  it("exposes a policy gate verdict change in metrics and the job summary", () => {
+    const review = payload();
+    review.summary.verdict = "comment";
+    review.summary.blockingFindingIds = [];
+    review.summary.policy = {
+      verdict: "comment",
+      rule: "comment",
+      ungatedVerdict: "approve",
+    };
+    const collector = new ReviewTelemetry({ allowedCriteria: ["correctness"] });
+    const snapshot = collector.snapshot(review);
+    expect(snapshot.metrics.policy).toEqual({
+      verdict: "comment",
+      rule: "comment",
+      ungatedVerdict: "approve",
+    });
+    const metrics = renderPrometheus(snapshot);
+    expect(metrics).toContain(
+      'assay_review_policy_gate{rule="comment",ungated_verdict="approve",verdict="comment"} 1',
+    );
+    expect(metrics).toContain('assay_review_info{verdict="comment"} 1');
+    const job = renderJobSummary(review, snapshot);
+    expect(job).toContain(
+      "## Assay review: comment (policy gate; would have been: approve)",
+    );
+
+    const gated = payload();
+    const plainSnapshot = new ReviewTelemetry({ allowedCriteria: ["correctness"] }).snapshot(gated);
+    expect(plainSnapshot.metrics.policy).toBeUndefined();
+    expect(renderPrometheus(plainSnapshot)).not.toContain("assay_review_policy_gate");
+    expect(renderJobSummary(gated, plainSnapshot)).not.toContain("would have been");
+  });
+
   it("reports low-confidence confirmations separately in metrics and summaries", () => {
     const review = payload();
     review.verifications[1]!.status = "low_confidence";

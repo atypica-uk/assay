@@ -50,6 +50,8 @@ export interface PolicyDecision {
   policyFile?: string;
   matchedRule?: "request_changes" | "comment" | "approve";
   policyVerdict?: ReviewVerdict;
+  /** The verdict without the matched gate rule, clamps applied; set when a rule changed it. */
+  ungatedVerdict?: ReviewVerdict;
   clamps: string[];
   finalVerdict: ReviewVerdict;
 }
@@ -384,6 +386,14 @@ export function applyPolicy(options: ApplyPolicyOptions): PolicyResult {
 
   const requested = policyVerdict ?? payload.summary.verdict;
   const finalVerdict = floor === undefined ? requested : stricter(requested, floor) ?? requested;
+  const ungatedVerdict =
+    floor === undefined
+      ? payload.summary.verdict
+      : stricter(payload.summary.verdict, floor) ?? payload.summary.verdict;
+  const gateOutcome =
+    matchedRule !== undefined && ungatedVerdict !== finalVerdict
+      ? { verdict: finalVerdict, rule: matchedRule, ungatedVerdict }
+      : undefined;
 
   const findings = [...payload.findings];
   const verifications = [...payload.verifications];
@@ -440,6 +450,7 @@ export function applyPolicy(options: ApplyPolicyOptions): PolicyResult {
     summary: {
       ...payload.summary,
       verdict: finalVerdict,
+      ...(gateOutcome === undefined ? {} : { policy: gateOutcome }),
       blockingFindingIds,
       coverage: {
         ...payload.summary.coverage,
@@ -453,6 +464,7 @@ export function applyPolicy(options: ApplyPolicyOptions): PolicyResult {
       ...(policyFile === undefined ? {} : { policyFile }),
       ...(matchedRule === undefined ? {} : { matchedRule }),
       ...(policyVerdict === undefined ? {} : { policyVerdict }),
+      ...(gateOutcome === undefined ? {} : { ungatedVerdict }),
       clamps,
       finalVerdict,
     },

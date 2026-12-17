@@ -51,6 +51,23 @@ export function renderPrometheus(snapshot: TelemetrySnapshot): string {
   const lines: string[] = [];
   lines.push("# HELP assay_review_info Final review verdict.", "# TYPE assay_review_info gauge");
   lines.push(line("assay_review_info", { verdict: metrics.verdict }, 1));
+  if (metrics.policy !== undefined) {
+    lines.push(
+      "# HELP assay_review_policy_gate Reviews whose verdict was changed by a policy gate rule.",
+      "# TYPE assay_review_policy_gate gauge",
+    );
+    lines.push(
+      line(
+        "assay_review_policy_gate",
+        {
+          verdict: metrics.policy.verdict,
+          rule: metrics.policy.rule,
+          ungated_verdict: metrics.policy.ungatedVerdict,
+        },
+        1,
+      ),
+    );
+  }
   lines.push(
     "# HELP assay_review_findings_total Findings in the final payload.",
     "# TYPE assay_review_findings_total gauge",
@@ -152,8 +169,12 @@ export function renderJobSummary(
   const { metrics, spans } = snapshot;
   const escape = (value: string): string =>
     value.replace(/[<>]/g, (char) => (char === "<" ? "&lt;" : "&gt;")).slice(0, 500);
+  const policy = metrics.policy ?? payload.summary.policy;
+  const header = policy === undefined
+    ? `## Assay review: ${metrics.verdict}`
+    : `## Assay review: ${metrics.verdict} (policy gate; would have been: ${policy.ungatedVerdict.replace("_", " ")})`;
   const lines = [
-    `## Assay review: ${metrics.verdict}`,
+    header,
     "",
     escape(payload.summary.overview),
     "",
