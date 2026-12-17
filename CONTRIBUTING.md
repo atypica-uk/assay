@@ -24,6 +24,13 @@ Add tests for behaviour changes and update the relevant docs or issues. Keep
 issues and documentation free of credentials, machine-specific paths and
 customer or repository names.
 
+## Releases
+
+Use Conventional Commit PR titles (`feat:`, `fix:`, `docs:`, `chore:`, ...):
+[Release Please](https://github.com/googleapis/release-please) generates the
+changelog, version bump and release PR from them. See
+[docs/release.md](docs/release.md).
+
 ## Scope
 
 Open an issue before a large feature. Small fixes and documentation changes can
