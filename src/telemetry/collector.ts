@@ -33,11 +33,12 @@ export type ReviewModelStage = (typeof REVIEW_MODEL_STAGES)[number];
 
 export interface ReviewMetrics {
   verdict: ReviewVerdict;
-  /** Present when a policy gate rule changed the verdict. */
+  /** Present when a policy gate rule or safety clamp changed the verdict. */
   policy?: {
     verdict: ReviewVerdict;
-    rule: ReviewVerdict;
+    rule?: ReviewVerdict;
     ungatedVerdict: ReviewVerdict;
+    hostVerdict: ReviewVerdict;
   };
   findings: {
     total: number;
@@ -564,8 +565,11 @@ export class ReviewTelemetry {
           : {
               policy: {
                 verdict: payload.summary.policy.verdict,
-                rule: payload.summary.policy.rule,
+                ...(payload.summary.policy.rule === undefined
+                  ? {}
+                  : { rule: payload.summary.policy.rule }),
                 ungatedVerdict: payload.summary.policy.ungatedVerdict,
+                hostVerdict: payload.summary.policy.hostVerdict,
               },
             }),
         findings: {

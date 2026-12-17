@@ -85,41 +85,56 @@ The policy cannot weaken these rules:
 - Low coverage always requires at least `comment`: degraded prefetch, skipped
   files, no finder coverage, no files reviewed, or a failed finder/verification
   note.
-- A self-authored review (the actor equals the PR author) cannot `approve`; it
-  is clamped to at least `comment`. The actor is read from `GITHUB_ACTOR` or
-  passed explicitly by a library caller.
+- A self-authored review cannot `approve`; it is clamped to at least
+  `comment`. The compared identity is the account that submits the review: the
+  CLI resolves the configured GitHub token's login with `GET /user` (or a
+  library caller passes `actor`). Installation tokens — the GitHub Actions
+  `GITHUB_TOKEN` and GitHub App tokens — act as a bot and cannot read `/user`,
+  so they are never treated as the PR author. `GITHUB_ACTOR` is the account
+  that triggered the workflow (for example the person who added a label), not
+  the submitting account, and is not compared.
 - A `request_changes` verdict always has a confirmed blocking finding.
 
 A loose policy cannot approve around these clamps. Active clamps are recorded in
-the policy decision and, when they raise the selected verdict, in the review
-payload coverage notes (`policy clamp: ...`). A matched rule is recorded as
-`policy gate: <verdict>`.
+the policy decision and, when a clamp changed either the host verdict or the
+selected verdict, in the review payload coverage notes (`policy clamp: ...`).
+A matched rule is recorded as `policy gate: <verdict>`. Both notes are shown in
+the submitted review body's Coverage section.
 
-### Ungated verdict
+### Policy outcome and ungated verdict
 
-When a gate rule changes the verdict, the review also records the verdict it
-would have had without the gate rule. The ungated verdict is the host review
-verdict with the same safety clamps applied, so it never reports an `approve`
-that a clamp would have blocked. It is recorded in three places:
+When a gate rule or a safety clamp changes the verdict from the host engine
+verdict, the review records the outcome in four places:
 
 - **Payload:** `summary.policy` alongside `summary.verdict`, for example
-  `{ "verdict": "comment", "rule": "comment", "ungatedVerdict": "approve" }`.
-  `rule` is the matched gate rule and `verdict` matches `summary.verdict`.
-  The ungated verdict is the host verdict before the gate rule in either
-  direction: a gate `approve` rule on a `comment` review reports
-  `ungatedVerdict: "comment"`.
+  `{ "verdict": "comment", "rule": "comment", "ungatedVerdict": "approve", "hostVerdict": "approve" }`.
+  `hostVerdict` is the host review verdict before gate rules and clamps;
+  `ungatedVerdict` is the host verdict with safety clamps applied and without
+  the gate rule, so it never reports an `approve` that a clamp would have
+  blocked; `verdict` matches `summary.verdict`. `rule` is the matched gate rule
+  and is omitted when only a clamp changed the verdict. A clamp-only outcome
+  looks like `{ "verdict": "comment", "ungatedVerdict": "comment", "hostVerdict": "approve" }`.
+  When a clamp and a gate rule hold the same verdict (for example an
+  self-authored `approve` review with a comment-only policy),
+  `ungatedVerdict` equals `verdict` and `hostVerdict` still shows what the
+  review would have been without both.
 - **Review body:** the verdict line names the would-have-been verdict, for
-  example `**Verdict:** comment (policy gate; would have been: approve)`.
+  example `**Verdict:** comment (policy gate; would have been: approve)`, and
+  when a clamp also held it, `**Verdict:** comment (policy clamp; would have
+  been: approve)` or `policy gate and clamp; would have been: approve`. The
+  `policy gate: ...` and `policy clamp: ...` notes appear in the Coverage
+  section.
 - **Job summary and telemetry:** the job summary heading carries the same
   note, and `metrics.policy` and the `assay_review_policy_gate` metric expose
-  it for counting would-have-approved reviews across runs.
+  the outcome for counting would-have-approved reviews across runs.
+- A gate `approve` rule on a `comment` review reports the host verdict in
+  `hostVerdict`/`ungatedVerdict`; the ungated verdict is the pre-gate host
+  verdict in either direction.
 
-When no gate rule matches, or the matched rule does not change the verdict
-(for example because a safety clamp already decided it), nothing extra is
-recorded or shown; the existing `policy clamp: ...` note covers the clamp.
-`summary.policy` is part of the payload and is included in the submission
-review key, so a re-run whose policy outcome changes posts an updated review
-rather than deduplicating against the earlier one.
+When neither a gate rule nor a clamp changes the verdict, nothing extra is
+recorded or shown. `summary.policy` is part of the payload and is included in
+the submission review key, so a re-run whose policy outcome changes posts an
+updated review rather than deduplicating against the earlier one.
 
 ## Exit codes and annotations
 

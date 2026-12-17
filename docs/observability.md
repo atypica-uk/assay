@@ -73,9 +73,11 @@ Prometheus text is written with `--metrics <file>` and exposed in this fixed
 set:
 
 - `assay_review_info{verdict="approve|comment|request_changes"}`
-- `assay_review_policy_gate{rule="...",ungated_verdict="...",verdict="..."}`
-  when a policy gate rule changed the verdict (`metrics.policy` carries the
-  same `{ verdict, rule, ungatedVerdict }` value in the telemetry snapshot)
+- `assay_review_policy_gate{host_verdict="...",rule="...",ungated_verdict="...",verdict="..."}`
+  when a policy gate rule or safety clamp changed the verdict; `rule` is
+  `approve`, `comment`, `request_changes` or `none` (clamp only), and
+  `metrics.policy` carries the same `{ verdict, rule?, ungatedVerdict,
+  hostVerdict }` value in the telemetry snapshot
 - `assay_review_findings_total`, `assay_review_findings_blocking_total`
 - `assay_review_findings_by_criterion_total{criterion="..."}`
 - `assay_review_findings_by_severity_total{severity="blocker|major|minor|nit"}`
@@ -121,9 +123,10 @@ set:
   that ran each stage (`find`, `verify`, `summarize`) from runtime run usage,
   so a fallback model is visible; when a run reports no usage model (for
   example the noop engine or scripted fixtures), the configured chain head is
-  shown instead. When a policy gate rule changed the verdict, the summary
-  heading says so and names the ungated verdict, for example
-  `## Assay review: comment (policy gate; would have been: approve)`. The
+  shown instead. When a policy gate rule or safety clamp changed the verdict,
+  the summary heading says so and names the would-have-been verdict, for
+  example `## Assay review: comment (policy gate; would have been: approve)`
+  or `## Assay review: comment (policy clamp; would have been: approve)`. The
   Action passes `--annotations`; verdict exit codes are reported through
   annotations/summary while runtime errors remain failures.
 - Metrics or job-summary write failures print a warning and never fail a

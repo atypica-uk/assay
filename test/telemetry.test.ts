@@ -252,6 +252,7 @@ describe("review telemetry", () => {
       verdict: "comment",
       rule: "comment",
       ungatedVerdict: "approve",
+      hostVerdict: "approve",
     };
     const collector = new ReviewTelemetry({ allowedCriteria: ["correctness"] });
     const snapshot = collector.snapshot(review);
@@ -259,10 +260,11 @@ describe("review telemetry", () => {
       verdict: "comment",
       rule: "comment",
       ungatedVerdict: "approve",
+      hostVerdict: "approve",
     });
     const metrics = renderPrometheus(snapshot);
     expect(metrics).toContain(
-      'assay_review_policy_gate{rule="comment",ungated_verdict="approve",verdict="comment"} 1',
+      'assay_review_policy_gate{host_verdict="approve",rule="comment",ungated_verdict="approve",verdict="comment"} 1',
     );
     expect(metrics).toContain('assay_review_info{verdict="comment"} 1');
     const job = renderJobSummary(review, snapshot);
@@ -277,15 +279,39 @@ describe("review telemetry", () => {
       verdict: "approve",
       rule: "approve",
       ungatedVerdict: "comment",
+      hostVerdict: "comment",
     };
     const weakeningSnapshot = new ReviewTelemetry({ allowedCriteria: ["correctness"] }).snapshot(
       weakening,
     );
     expect(renderPrometheus(weakeningSnapshot)).toContain(
-      'assay_review_policy_gate{rule="approve",ungated_verdict="comment",verdict="approve"} 1',
+      'assay_review_policy_gate{host_verdict="comment",rule="approve",ungated_verdict="comment",verdict="approve"} 1',
     );
     expect(renderJobSummary(weakening, weakeningSnapshot)).toContain(
       "## Assay review: approve (policy gate; would have been: comment)",
+    );
+
+    const clampOnly = payload();
+    clampOnly.summary.verdict = "comment";
+    clampOnly.summary.blockingFindingIds = [];
+    clampOnly.summary.policy = {
+      verdict: "comment",
+      ungatedVerdict: "comment",
+      hostVerdict: "approve",
+    };
+    const clampSnapshot = new ReviewTelemetry({ allowedCriteria: ["correctness"] }).snapshot(
+      clampOnly,
+    );
+    expect(clampSnapshot.metrics.policy).toEqual({
+      verdict: "comment",
+      ungatedVerdict: "comment",
+      hostVerdict: "approve",
+    });
+    expect(renderPrometheus(clampSnapshot)).toContain(
+      'assay_review_policy_gate{host_verdict="approve",rule="none",ungated_verdict="comment",verdict="comment"} 1',
+    );
+    expect(renderJobSummary(clampOnly, clampSnapshot)).toContain(
+      "## Assay review: comment (policy clamp; would have been: approve)",
     );
 
     const gated = payload();

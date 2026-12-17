@@ -104,7 +104,7 @@ describe("review contract", () => {
     invalid(badSuggestion, /endLine/);
   });
 
-  it("accepts a policy gate outcome only when it changes the verdict", () => {
+  it("accepts a policy outcome only when it changes the verdict", () => {
     const valid = payload();
     valid.summary.verdict = "comment";
     valid.summary.blockingFindingIds = [];
@@ -112,14 +112,26 @@ describe("review contract", () => {
       verdict: "comment",
       rule: "comment",
       ungatedVerdict: "approve",
+      hostVerdict: "approve",
     };
     expect(parseReviewPayload(valid).summary.policy).toEqual(valid.summary.policy);
+
+    const clampOnly = payload();
+    clampOnly.summary.verdict = "comment";
+    clampOnly.summary.blockingFindingIds = [];
+    clampOnly.summary.policy = {
+      verdict: "comment",
+      ungatedVerdict: "comment",
+      hostVerdict: "approve",
+    };
+    expect(parseReviewPayload(clampOnly).summary.policy).toEqual(clampOnly.summary.policy);
 
     const mismatched = payload();
     mismatched.summary.policy = {
       verdict: "approve",
       rule: "approve",
       ungatedVerdict: "comment",
+      hostVerdict: "comment",
     };
     invalid(mismatched, /summary\.policy\.verdict/);
 
@@ -128,17 +140,39 @@ describe("review contract", () => {
       verdict: "request_changes",
       rule: "request_changes",
       ungatedVerdict: "request_changes",
+      hostVerdict: "request_changes",
     };
-    invalid(unchanged, /ungatedVerdict/);
+    invalid(unchanged, /hostVerdict/);
 
-    const missingRule = payload();
-    missingRule.summary.verdict = "comment";
-    missingRule.summary.blockingFindingIds = [];
-    (missingRule.summary as Record<string, unknown>).policy = {
+    const missingHost = payload();
+    missingHost.summary.verdict = "comment";
+    missingHost.summary.blockingFindingIds = [];
+    (missingHost.summary as Record<string, unknown>).policy = {
       verdict: "comment",
+      rule: "comment",
       ungatedVerdict: "approve",
     };
-    invalid(missingRule);
+    invalid(missingHost);
+
+    const weakenedHost = payload();
+    weakenedHost.summary.verdict = "comment";
+    weakenedHost.summary.blockingFindingIds = [];
+    weakenedHost.summary.policy = {
+      verdict: "comment",
+      ungatedVerdict: "approve",
+      hostVerdict: "comment",
+    };
+    invalid(weakenedHost, /hostVerdict|ungatedVerdict/);
+
+    const noRuleMismatch = payload();
+    noRuleMismatch.summary.verdict = "comment";
+    noRuleMismatch.summary.blockingFindingIds = [];
+    noRuleMismatch.summary.policy = {
+      verdict: "comment",
+      ungatedVerdict: "approve",
+      hostVerdict: "approve",
+    };
+    invalid(noRuleMismatch, /ungatedVerdict/);
 
     const extraField = payload();
     extraField.summary.verdict = "comment";
@@ -147,6 +181,7 @@ describe("review contract", () => {
       verdict: "comment",
       rule: "comment",
       ungatedVerdict: "approve",
+      hostVerdict: "approve",
       extra: true,
     };
     invalid(extraField);

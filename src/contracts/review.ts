@@ -125,14 +125,15 @@ export type SummaryDraft = z.infer<typeof summaryDraftSchema>;
 const uniqueStrings = (values: readonly string[]): boolean =>
   new Set(values).size === values.length;
 
-/** The policy gate outcome recorded when a gate rule changes the verdict. */
+/** The policy outcome recorded when a gate rule or safety clamp changes the verdict. */
 export const policyGateOutcomeSchema = z.strictObject({
   verdict: z.enum(reviewVerdicts),
-  rule: z.enum(reviewVerdicts),
+  rule: z.enum(reviewVerdicts).optional(),
   ungatedVerdict: z.enum(reviewVerdicts),
+  hostVerdict: z.enum(reviewVerdicts),
 });
 
-/** One policy gate outcome recorded on the summary. */
+/** One policy outcome recorded on the summary. */
 export type PolicyGateOutcome = z.infer<typeof policyGateOutcomeSchema>;
 
 /** The human-facing summary and coverage record. */
@@ -254,18 +255,33 @@ export const reviewPayloadSchema = z
     }
 
     if (payload.summary.policy !== undefined) {
-      const gate = payload.summary.policy;
-      if (gate.verdict !== payload.summary.verdict) {
+      const policy = payload.summary.policy;
+      if (policy.verdict !== payload.summary.verdict) {
         context.addIssue({
           code: "custom",
           message: "summary.policy.verdict must match summary.verdict",
           path: ["summary", "policy", "verdict"],
         });
       }
-      if (gate.ungatedVerdict === gate.verdict) {
+      if (policy.hostVerdict === policy.verdict) {
         context.addIssue({
           code: "custom",
-          message: "summary.policy.ungatedVerdict must differ from summary.policy.verdict",
+          message: "summary.policy.hostVerdict must differ from summary.policy.verdict",
+          path: ["summary", "policy", "hostVerdict"],
+        });
+      }
+      const rank: Record<ReviewVerdict, number> = { approve: 0, comment: 1, request_changes: 2 };
+      if (rank[policy.ungatedVerdict] < rank[policy.hostVerdict]) {
+        context.addIssue({
+          code: "custom",
+          message: "summary.policy.ungatedVerdict cannot be weaker than summary.policy.hostVerdict",
+          path: ["summary", "policy", "ungatedVerdict"],
+        });
+      }
+      if (policy.rule === undefined && policy.ungatedVerdict !== policy.verdict) {
+        context.addIssue({
+          code: "custom",
+          message: "summary.policy.ungatedVerdict must match summary.policy.verdict when no rule matched",
           path: ["summary", "policy", "ungatedVerdict"],
         });
       }

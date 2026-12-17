@@ -18,6 +18,8 @@ export interface RunReviewOptions {
   signal?: AbortSignal;
   /** Skip the PR-head workspace check and print a warning instead. */
   allowWorkspaceMismatch?: boolean;
+  /** Login of the account that submits the review; compared with the PR author. */
+  actor?: string;
   modelOverride?: AssayModel;
   telemetry?: ReviewTelemetry;
   onEvent?: (event: unknown) => void;
@@ -108,6 +110,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewRun> {
       context,
       config: options.config.config,
       env: options.env ?? process.env,
+      ...(options.actor === undefined ? {} : { actor: options.actor }),
     });
   } catch (error) {
     if (error instanceof AssayError) telemetry.recordFailure(error.code);

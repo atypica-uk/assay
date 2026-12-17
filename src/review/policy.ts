@@ -5,6 +5,7 @@ import type { AssayConfig } from "../config/config.js";
 import {
   findingId,
   type Finding,
+  type PolicyGateOutcome,
   type ReviewPayload,
   type ReviewVerdict,
   type Verification,
@@ -50,8 +51,10 @@ export interface PolicyDecision {
   policyFile?: string;
   matchedRule?: "request_changes" | "comment" | "approve";
   policyVerdict?: ReviewVerdict;
-  /** The verdict without the matched gate rule, clamps applied; set when a rule changed it. */
-  ungatedVerdict?: ReviewVerdict;
+  /** The host payload verdict before policy gate rules and safety clamps. */
+  hostVerdict: ReviewVerdict;
+  /** The host payload verdict with safety clamps applied and without gate rules. */
+  ungatedVerdict: ReviewVerdict;
   clamps: string[];
   finalVerdict: ReviewVerdict;
 }
@@ -60,7 +63,9 @@ export interface ApplyPolicyOptions {
   payload: ReviewPayload;
   context: ReviewContext;
   config: AssayConfig;
+  /** Unused by the policy; kept for compatibility. The submitting identity is `actor`. */
   env?: NodeJS.ProcessEnv;
+  /** The login of the account that submits the review, compared with the PR author. */
   actor?: string;
 }
 
@@ -374,7 +379,7 @@ export function applyPolicy(options: ApplyPolicyOptions): PolicyResult {
     clamps.push(`low coverage (${lowCoverage.join(", ")}) requires comment or stricter`);
     floor = stricter(floor, "comment");
   }
-  const actor = options.actor ?? options.env?.GITHUB_ACTOR;
+  const actor = options.actor;
   if (
     actor !== undefined &&
     actor.trim() !== "" &&
@@ -384,16 +389,22 @@ export function applyPolicy(options: ApplyPolicyOptions): PolicyResult {
     floor = stricter(floor, "comment");
   }
 
-  const requested = policyVerdict ?? payload.summary.verdict;
+  const hostVerdict = payload.summary.verdict;
+  const requested = policyVerdict ?? hostVerdict;
   const finalVerdict = floor === undefined ? requested : stricter(requested, floor) ?? requested;
   const ungatedVerdict =
     floor === undefined
-      ? payload.summary.verdict
-      : stricter(payload.summary.verdict, floor) ?? payload.summary.verdict;
-  const gateOutcome =
-    matchedRule !== undefined && ungatedVerdict !== finalVerdict
-      ? { verdict: finalVerdict, rule: matchedRule, ungatedVerdict }
-      : undefined;
+      ? hostVerdict
+      : stricter(hostVerdict, floor) ?? hostVerdict;
+  const policyOutcome =
+    finalVerdict === hostVerdict
+      ? undefined
+      : {
+          verdict: finalVerdict,
+          ...(matchedRule === undefined ? {} : { rule: matchedRule }),
+          ungatedVerdict,
+          hostVerdict,
+        };
 
   const findings = [...payload.findings];
   const verifications = [...payload.verifications];
@@ -440,7 +451,9 @@ export function applyPolicy(options: ApplyPolicyOptions): PolicyResult {
 
   const notes = [...payload.summary.coverage.notes];
   if (matchedRule !== undefined) notes.push(`policy gate: ${matchedRule}`);
-  if (rankRaised(requested, finalVerdict)) {
+  const clampChangedVerdict =
+    rankRaised(hostVerdict, ungatedVerdict) || rankRaised(requested, finalVerdict);
+  if (clampChangedVerdict) {
     notes.push(`policy clamp: ${clamps.join("; ")}`);
   }
   const nextPayload: ReviewPayload = {
@@ -450,7 +463,7 @@ export function applyPolicy(options: ApplyPolicyOptions): PolicyResult {
     summary: {
       ...payload.summary,
       verdict: finalVerdict,
-      ...(gateOutcome === undefined ? {} : { policy: gateOutcome }),
+      ...(policyOutcome === undefined ? {} : { policy: policyOutcome }),
       blockingFindingIds,
       coverage: {
         ...payload.summary.coverage,
@@ -464,7 +477,8 @@ export function applyPolicy(options: ApplyPolicyOptions): PolicyResult {
       ...(policyFile === undefined ? {} : { policyFile }),
       ...(matchedRule === undefined ? {} : { matchedRule }),
       ...(policyVerdict === undefined ? {} : { policyVerdict }),
-      ...(gateOutcome === undefined ? {} : { ungatedVerdict }),
+      hostVerdict,
+      ungatedVerdict,
       clamps,
       finalVerdict,
     },
@@ -473,6 +487,19 @@ export function applyPolicy(options: ApplyPolicyOptions): PolicyResult {
 
 function rankRaised(before: ReviewVerdict, after: ReviewVerdict): boolean {
   return verdictRank[after] > verdictRank[before];
+}
+
+/** One-line policy note for review bodies and job summaries, e.g. "policy gate; would have been: approve". */
+export function formatPolicyOutcome(policy: PolicyGateOutcome): string {
+  const gateChanged = policy.rule !== undefined && policy.ungatedVerdict !== policy.verdict;
+  const clampChanged = policy.ungatedVerdict !== policy.hostVerdict;
+  const label =
+    gateChanged && clampChanged
+      ? "policy gate and clamp"
+      : gateChanged
+        ? "policy gate"
+        : "policy clamp";
+  return `${label}; would have been: ${policy.hostVerdict.replace("_", " ")}`;
 }
 
 /** Formats CLI annotations for the final payload verdict and key findings. */
