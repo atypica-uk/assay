@@ -16,7 +16,10 @@ configuration: fields name environment variables or, for
 
 Run `assay validate-config --config assay.json` (optionally with
 `--workspace <path>`) to validate a file and print the resolved workspace and
-the resolved model chain for `find`, `verify` and `summarize`.
+the resolved model chain for `find`, `verify` and `summarize`. With
+`review.level: "auto"` the printed chains are the `standard` level, followed
+by a note and any `review.levels.<level>.models` overrides (auto chooses a
+level per PR at review time).
 
 ## Top-level fields
 
@@ -93,9 +96,12 @@ the configured runtime serves with:
   served; configuration fails with `CONFIG_INVALID` and lists the valid
   presets.
 
-The same preset therefore works with a direct Anthropic API key or Anthropic
-on Vertex (embedded `google-vertex` or isolated `runtime.vertex`). Presets may
-include ordered fallbacks (the shipped presets are single-model chains).
+Embedded mode always uses the direct `anthropic` provider id for the
+Anthropic family. To run Anthropic on Vertex, use isolated mode with
+`runtime.vertex` (above), or set an explicit `model`/`modelChains` with the
+embedded `google-vertex` provider id as described in
+[Provider setup](providers.md#vertex). Presets may include ordered fallbacks
+(the shipped presets are single-model chains).
 
 Override precedence, highest first:
 

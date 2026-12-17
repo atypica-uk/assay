@@ -27,7 +27,7 @@ if (!Array.isArray(packageJson.files) || !packageJson.files.includes("dist")) {
 }
 const topChangelogVersion = [...changelog.matchAll(/^## \[([^\]]+)\]/gm)]
   .map((match) => match[1])
-  .find((heading) => /^\d+\.\d+\.\d+$/.test(heading ?? ""));
+  .find((heading) => /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(heading ?? ""));
 if (topChangelogVersion !== version) {
   problems.push(
     `CHANGELOG.md top release section must be "## [${version}]" (found ${topChangelogVersion ?? "none"})`,

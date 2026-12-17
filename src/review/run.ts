@@ -1,4 +1,4 @@
-import type { LoadedConfig } from "../config/config.js";
+import type { AssayModel, LoadedConfig } from "../config/config.js";
 import { parseReviewPayload, type ReviewPayload } from "../contracts/review.js";
 import { loadContext, type ReviewContext } from "../context/context.js";
 import { AssayError } from "../errors.js";
@@ -18,7 +18,7 @@ export interface RunReviewOptions {
   signal?: AbortSignal;
   /** Skip the PR-head workspace check and print a warning instead. */
   allowWorkspaceMismatch?: boolean;
-  modelOverride?: LoadedConfig["config"]["model"];
+  modelOverride?: AssayModel;
   telemetry?: ReviewTelemetry;
   onEvent?: (event: unknown) => void;
   /** Receives non-fatal host warnings, such as a workspace override warning. */

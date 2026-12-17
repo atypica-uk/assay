@@ -2,6 +2,7 @@ import { appendFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { abortExitCode } from "./signals.js";
 import { loadConfig, type AssayModel, type LoadedConfig } from "../config/config.js";
+import type { ReviewContext } from "../context/context.js";
 import { AssayError } from "../errors.js";
 import { assertAccess, evaluateAccess } from "../github/access.js";
 import { readGitHubEvent } from "../github/event.js";
@@ -280,19 +281,20 @@ function parseValidateConfigArgs(args: readonly string[]): ValidateConfigArgs {
   return parsed;
 }
 
+function formatModel(model: AssayModel): string {
+  return `${model.provider}/${model.model}${model.variant === undefined ? "" : `@${model.variant}`}`;
+}
+
 function stageModelFallbacks(
   config: LoadedConfig["config"],
+  context: ReviewContext,
   modelOverride: AssayModel | undefined,
 ): StageModelFallbacks {
   try {
-    const chains = resolveReviewProfile(config, undefined, {
+    const chains = resolveReviewProfile(config, context, {
       ...(modelOverride === undefined ? {} : { modelOverride }),
     }).config.review.modelChains;
-    const format = (chain: readonly AssayModel[]): string[] =>
-      chain.map(
-        (model) =>
-          `${model.provider}/${model.model}${model.variant === undefined ? "" : `@${model.variant}`}`,
-      );
+    const format = (chain: readonly AssayModel[]): string[] => chain.map(formatModel);
     return {
       find: format(chains.find),
       verify: format(chains.verify),
@@ -437,7 +439,7 @@ async function review(args: readonly string[], io: CliIO): Promise<number> {
       });
     }
   }
-  const fallbacks = stageModelFallbacks(config.config, parsed.model);
+  const fallbacks = stageModelFallbacks(config.config, run.context, parsed.model);
   if (parsed.dryRun || target === undefined) {
     writeTelemetryOutputs(parsed, io, run.payload, run.telemetry, fallbacks);
     io.stderr(`assay: dry run (${run.engine} engine); nothing submitted\n`);
@@ -496,23 +498,35 @@ function validateConfig(args: readonly string[], io: CliIO): void {
   }
   const chains = resolved.config.review.modelChains;
   const formatChain = (chain: readonly AssayModel[]): string =>
-    chain
-      .map(
-        (model) =>
-          `${model.provider}/${model.model}${model.variant === undefined ? "" : `@${model.variant}`}`,
-      )
-      .join(", ");
-  io.stdout(
-    [
-      `Configuration valid: ${loaded.path}`,
-      `Workspace: ${loaded.workspace}`,
-      "Models:",
-      `  find: ${formatChain(chains.find)}`,
-      `  verify: ${formatChain(chains.verify)}`,
-      `  summarize: ${formatChain(chains.summarize)}`,
-      "",
-    ].join("\n"),
-  );
+    chain.map(formatModel).join(", ");
+  const lines = [
+    `Configuration valid: ${loaded.path}`,
+    `Workspace: ${loaded.workspace}`,
+    "Models:",
+    `  find: ${formatChain(chains.find)}`,
+    `  verify: ${formatChain(chains.verify)}`,
+    `  summarize: ${formatChain(chains.summarize)}`,
+  ];
+  if (loaded.config.review.level === "auto") {
+    lines.push(
+      "  (standard level shown; review.level auto resolves quick, standard or deep per PR)",
+    );
+    const overrides: string[] = [];
+    for (const level of ["quick", "standard", "deep"] as const) {
+      const models = loaded.config.review.levels?.[level]?.models;
+      if (models === undefined) continue;
+      for (const stage of ["find", "verify", "summarize"] as const) {
+        const chain = models[stage];
+        if (chain === undefined) continue;
+        overrides.push(`  ${level} ${stage}: ${formatChain(chain)}`);
+      }
+    }
+    if (overrides.length > 0) {
+      lines.push("Level model overrides:", ...overrides);
+    }
+  }
+  lines.push("");
+  io.stdout(lines.join("\n"));
 }
 
 /** Runs one CLI invocation and returns its process exit code. */

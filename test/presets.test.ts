@@ -4,6 +4,7 @@ import {
   MODEL_PRESETS,
   MODEL_PRESET_NAMES,
   isModelPresetName,
+  presetFamilyProvider,
   resolvePresetChains,
 } from "../src/review/presets.js";
 
@@ -24,6 +25,13 @@ describe("model presets", () => {
     });
     expect(isModelPresetName("anthropic/balanced")).toBe(true);
     expect(isModelPresetName("google/balanced")).toBe(false);
+  });
+
+  it("maps only the anthropic family in embedded mode", () => {
+    expect(presetFamilyProvider({ mode: "embedded" }, "anthropic")).toBe("anthropic");
+    expect(
+      presetFamilyProvider({ mode: "embedded" }, "google" as never),
+    ).toBeUndefined();
   });
 
   it("resolves the Anthropic family to the direct provider in embedded mode", () => {

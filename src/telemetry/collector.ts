@@ -321,6 +321,7 @@ export class ReviewTelemetry {
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
 
+  /** Maps Foundry workflow/step ids (see foundry/workflow.ts) to review stages. */
   #stageForStep(workflowID: string | undefined, stepID: string | undefined): ReviewModelStage | undefined {
     if (workflowID === "assay-summary") return "summarize";
     if (workflowID === "assay-suggest") return "verify";
