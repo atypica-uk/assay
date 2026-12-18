@@ -29,6 +29,7 @@ import {
   type FindingDraft,
   type Suggestion,
 } from "../../contracts/review.js";
+import { finderResults, groupFinderResults } from "./dedupe.js";
 import {
   finderPrompt,
   FINDER_SYSTEM,
@@ -135,6 +136,8 @@ export const verifierVerdictSchema = z.strictObject({
 export interface VerificationItem {
   key: string;
   draft: FindingDraft;
+  raisedBy: number;
+  finderCount: number;
 }
 
 /** One finding queued for suggestion authoring or vetting. */
@@ -417,18 +420,15 @@ export function buildFindWorkflow(
   const verificationItems = (ctx: {
     artifacts: Readonly<Record<string, unknown>>;
   }): VerificationItem[] => {
-    const items: VerificationItem[] = [];
-    for (let finder = 1; finder <= finderCount; finder += 1) {
-      const drafts = ctx.artifacts[`findings-${finder}`];
-      if (!Array.isArray(drafts)) continue;
-      for (const [index, draft] of drafts.entries()) {
-        items.push({
-          key: `finder-${finder}:${index}`,
-          draft: draft as FindingDraft,
-        });
-      }
-    }
-    return items;
+    const finders = finderResults(config, ctx.artifacts);
+    const groups = groupFinderResults(finders);
+    const completed = finders.filter((finder) => finder.drafts !== undefined).length;
+    return groups.map((group) => ({
+      key: group.key,
+      draft: group.draft,
+      raisedBy: new Set(group.sources.map((source) => source.finder)).size,
+      finderCount: completed,
+    }));
   };
 
   const verifierCapabilities = isolatedCapabilities(
@@ -453,14 +453,17 @@ export function buildFindWorkflow(
             id: "verifier",
             agent: VERIFIER_AGENT,
             produces: { name: "verdict", schema: verifierVerdictSchema },
-            prompt: (ctx: { item?: unknown }) =>
-              verifierPrompt(
-                (ctx.item as VerificationItem).draft,
+            prompt: (ctx: { item?: unknown }) => {
+              const item = ctx.item as VerificationItem;
+              return verifierPrompt(
+                item.draft,
                 config.review.verifyMode,
                 config,
                 hiddenFiles,
                 omittedDirectories,
-              ),
+                { raisedBy: item.raisedBy, finders: item.finderCount },
+              );
+            },
             ...(verifierCapabilities === undefined
               ? {}
               : { capabilities: verifierCapabilities }),

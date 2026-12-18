@@ -1,12 +1,9 @@
-import { z } from "zod";
 import type { AssayConfig } from "../../config/config.js";
 import {
-  findingDraftSchema,
   findingId,
   REVIEW_CONTRACT_VERSION,
   type Evidence,
   type Finding,
-  type FindingDraft,
   type FindingSeverity,
   type ReconciliationOutcome,
   type ReviewPayload,
@@ -17,14 +14,11 @@ import {
 } from "../../contracts/review.js";
 import type { ReviewContext } from "../../context/context.js";
 import { AssayError } from "../../errors.js";
-import { boundOverview, contentTokens, tokenSimilarity } from "../text.js";
+import { boundOverview } from "../text.js";
+import { groupFinderResults, type FinderResult } from "./dedupe.js";
 import type { SummaryInput } from "./prompts.js";
 
-/** The findings one finder produced. */
-export interface FinderResult {
-  id: string;
-  drafts?: unknown;
-}
+export type { FinderResult } from "./dedupe.js";
 
 /** One verifier outcome keyed by finder and draft index. */
 export interface VerifierResult {
@@ -72,103 +66,14 @@ function reviewError(message: string, cause?: unknown): never {
   throw new AssayError({ code: "REVIEW_FAILED", message, cause });
 }
 
-const EXACT_TITLE_SIMILARITY = 0.6;
-const COMBINED_SIMILARITY = 0.35;
-const ANCHOR_LINE_TOLERANCE = 2;
-
-function normalizeTitle(title: string): string {
-  return title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
-function anchorsNear(left: FindingDraft["anchor"], right: FindingDraft["anchor"]): boolean {
-  if (left === null || right === null) return left === right;
-  if (left.path !== right.path || left.side !== right.side) return false;
-  const leftStart = left.startLine;
-  const leftEnd = left.endLine ?? left.startLine;
-  const rightStart = right.startLine;
-  const rightEnd = right.endLine ?? right.startLine;
-  return (
-    leftStart <= rightEnd + ANCHOR_LINE_TOLERANCE &&
-    rightStart <= leftEnd + ANCHOR_LINE_TOLERANCE
-  );
-}
-
-function duplicateScore(left: FindingDraft, right: FindingDraft): number {
-  if (left.criterion !== right.criterion) return 0;
-  if (!anchorsNear(left.anchor, right.anchor)) return 0;
-  const exactTitle = normalizeTitle(left.title) === normalizeTitle(right.title);
-  if (exactTitle) return 1;
-  if (left.anchor === null || right.anchor === null) return 0;
-  const shared = (leftTokens: ReadonlySet<string>, rightTokens: ReadonlySet<string>): number => {
-    let count = 0;
-    for (const token of leftTokens) if (rightTokens.has(token)) count += 1;
-    return count;
-  };
-  const leftTitle = contentTokens(left.title);
-  const rightTitle = contentTokens(right.title);
-  const titleShared = shared(leftTitle, rightTitle);
-  const titleScore = tokenSimilarity(leftTitle, rightTitle);
-  const leftSubset = [...leftTitle].every((token) => rightTitle.has(token));
-  const rightSubset = [...rightTitle].every((token) => leftTitle.has(token));
-  const titleSubset = leftSubset || rightSubset;
-  if (titleScore >= EXACT_TITLE_SIMILARITY && titleShared >= 2 && titleSubset) {
-    return titleScore;
-  }
-  const leftAll = new Set([...leftTitle, ...contentTokens(left.body)]);
-  const rightAll = new Set([...rightTitle, ...contentTokens(right.body)]);
-  const combinedShared = shared(leftAll, rightAll);
-  const combinedScore = tokenSimilarity(leftAll, rightAll);
-  const contrastingTitles =
-    titleScore >= 0.5 &&
-    titleShared >= 1 &&
-    !titleSubset &&
-    leftTitle.size > 0 &&
-    rightTitle.size > 0;
-  const strongBodyMatch = combinedScore >= 0.55 && combinedShared >= 4;
-  if (contrastingTitles && !strongBodyMatch) return 0;
-  if (combinedScore >= COMBINED_SIMILARITY && combinedShared >= 3) {
-    return combinedScore;
-  }
-  return 0;
-}
-
-function mergeDraft(left: FindingDraft, right: FindingDraft): FindingDraft {
-  const evidence = [...left.evidence];
-  const seen = new Set(evidence.map((entry) => JSON.stringify(entry)));
-  for (const entry of right.evidence) {
-    const key = JSON.stringify(entry);
-    if (!seen.has(key)) {
-      seen.add(key);
-      evidence.push(entry);
-    }
-  }
-  return {
-    criterion: left.criterion,
-    severity:
-      severityRank[right.severity] > severityRank[left.severity] ? right.severity : left.severity,
-    title: left.title,
-    body: right.body.length > left.body.length ? right.body : left.body,
-    confidence: Math.max(left.confidence, right.confidence),
-    anchor: left.anchor,
-    evidence,
-    ...(left.suggestion ?? right.suggestion
-      ? { suggestion: left.suggestion ?? right.suggestion! }
-      : {}),
-  };
-}
-
-interface UnionEntry {
-  draft: FindingDraft;
+interface VerdictOutcome {
   status: VerificationStatus;
   reason: string;
   evidence: Evidence[];
   confidence?: number;
 }
 
-function mergeVerdict(entries: readonly UnionEntry[]): {
+function mergeVerdict(entries: readonly VerdictOutcome[]): {
   status: VerificationStatus;
   reason: string;
   evidence: Evidence[];
@@ -251,47 +156,29 @@ export function compileFindings(
     reviewError("No finder completed; refusing to produce a review");
   }
 
-  const groups: Array<{ draft: FindingDraft; entries: UnionEntry[] }> = [];
-  for (const finder of completed) {
-    const drafts = z.array(findingDraftSchema).max(200).safeParse(finder.drafts);
-    if (!drafts.success) {
-      reviewError(`Finder "${finder.id}" produced invalid findings`);
-    }
-    for (const [index, draft] of drafts.data.entries()) {
-      const result = options.verifications?.get(`${finder.id}:${index}`);
-      const status: VerificationStatus = result?.status ?? "unknown";
-      const reason = result?.reason ?? "No verifier completed for this finder.";
-      const evidence = result?.evidence ?? [];
-      const confidence = result?.confidence;
-      const entry: UnionEntry = {
-        draft,
-        status,
-        reason,
-        evidence,
-        ...(confidence === undefined ? {} : { confidence }),
-      };
-      let best: { group: { draft: FindingDraft; entries: UnionEntry[] }; score: number } | undefined;
-      for (const group of groups) {
-        for (const existing of group.entries) {
-          const score = duplicateScore(existing.draft, draft);
-          if (score > 0 && (best === undefined || score > best.score)) {
-            best = { group, score };
-          }
-        }
-      }
-      if (best === undefined) {
-        groups.push({ draft, entries: [entry] });
-      } else {
-        best.group.draft = mergeDraft(best.group.draft, draft);
-        best.group.entries.push(entry);
-      }
-    }
-  }
-
+  const groups = groupFinderResults(completed);
   const threshold = config.review.lowConfidenceThreshold;
   let lowConfidenceCount = 0;
   const entries = groups.map((group) => {
-    const verdict = mergeVerdict(group.entries);
+    const outcomes: VerdictOutcome[] = [];
+    for (const originKey of group.originKeys) {
+      const result = options.verifications?.get(originKey);
+      if (result === undefined) continue;
+      outcomes.push({
+        status: result.status,
+        reason: result.reason,
+        evidence: result.evidence ?? [],
+        ...(result.confidence === undefined ? {} : { confidence: result.confidence }),
+      });
+    }
+    if (outcomes.length === 0) {
+      outcomes.push({
+        status: "unknown",
+        reason: "No verifier completed for this finding.",
+        evidence: [],
+      });
+    }
+    const verdict = mergeVerdict(outcomes);
     const finding: Finding = {
       id: findingId(group.draft),
       ...group.draft,

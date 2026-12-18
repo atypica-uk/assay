@@ -196,16 +196,18 @@ npm run build
 ## Review engines
 
 - **foundry** (default) runs two Foundry workflows. The first runs concurrent
-  finder steps, then one independent verifier per finding with bounded
-  concurrency and per-verifier budgets. The second summarizes the host-deduped
-  confirmed findings. Findings are normalized and deduplicated deterministically
-  in host code: reports of the same issue at overlapping anchors are merged even
-  when worded differently, while distinct issues at the same location stay
-  separate. This is a deterministic lexical heuristic; parallel templated
-  findings and heavily paraphrased duplicates remain a known limitation
-  (FUP-4 in [docs/followups.md](docs/followups.md)). The host owns the verdict,
-  blocking set and coverage, so a model cannot approve around a confirmed
-  blocker.
+  finder steps, merges duplicate candidates in host code, then runs one
+  independent verifier per merged finding with bounded concurrency and
+  per-verifier budgets. Reports of the same issue at overlapping anchors or as
+  file-less findings are merged deterministically before verification even when
+  worded differently, while distinct issues stay separate; the verifier prompt
+  includes the host-calculated finder agreement count as a signal, not proof.
+  The second summarizes the host-deduped confirmed findings. This is a
+  deterministic lexical heuristic; heavily paraphrased or cross-criterion
+  duplicates and false merges of same-template findings remain a known
+  limitation (FUP-4 in [docs/followups.md](docs/followups.md)). The host owns
+  the verdict, blocking set and coverage, so a model cannot approve around a
+  confirmed blocker.
 - **noop** produces a valid, empty `comment` payload with no model calls. Use
   it for keyless smoke tests and CI.
 

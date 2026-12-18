@@ -296,7 +296,7 @@ describe("foundry compile", () => {
     expect(timerDuplicate.findings).toHaveLength(1);
   });
 
-  it("does not merge an unanchored or cross-criterion duplicate fuzzily", () => {
+  it("merges near-identical unanchored findings but not cross-criterion duplicates", () => {
     const left = draft({ title: "Retry loop ignores deadline", anchor: null });
     left.body = "Retries run past the configured deadline because it is never checked.";
     const right = draft({ title: "Timeout not enforced during retry", anchor: null });
@@ -312,7 +312,23 @@ describe("foundry compile", () => {
         ]),
       },
     );
-    expect(compiled.findings).toHaveLength(2);
+    expect(compiled.findings).toHaveLength(1);
+    expect(compiled.findings[0]!.title).toBe("Retry loop ignores deadline");
+
+    const distinct = draft({ title: "Changelog omits the retry limit", anchor: null });
+    distinct.body = "The changelog does not describe the new retry limit or its default value.";
+    const separate = compileFindings(
+      context,
+      config(),
+      [{ id: "finder-1", drafts: [left, distinct] }],
+      {
+        verifications: new Map([
+          ["finder-1:0", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+          ["finder-1:1", { status: "confirmed", reason: "supported", evidence: [], confidence: 0.9 }],
+        ]),
+      },
+    );
+    expect(separate.findings).toHaveLength(2);
 
     const criterionA = draft({ title: "Retry loop ignores deadline", anchor: { path: "src/fetch.ts", startLine: 24 } });
     criterionA.criterion = "correctness";
@@ -330,6 +346,39 @@ describe("foundry compile", () => {
       },
     );
     expect(cross.findings).toHaveLength(2);
+  });
+
+  it("merges file-less near-duplicates and reconciles contradictory verdicts", () => {
+    const left = draft({
+      title: "New `submit.display` keys can't be checked against Assay 0.6.0's schema from this repo",
+      anchor: null,
+      body: "The new submit.display keys are validated against Assay's schema, which is not present in this repository.",
+    });
+    left.criterion = "residual-risk";
+    const right = draft({
+      title: "The new `submit.display` keys can't be checked against a schema in this repository",
+      anchor: null,
+      body: "The new submit.display keys are validated against Assay's schema and cannot be checked from this repository.",
+    });
+    right.criterion = "residual-risk";
+    const compiled = compileFindings(
+      context,
+      config(),
+      [
+        { id: "finder-1", drafts: [left] },
+        { id: "finder-2", drafts: [right] },
+      ],
+      {
+        verifications: new Map([
+          ["finder-1:0", { status: "confirmed", reason: "schema is missing", evidence: [], confidence: 0.9 }],
+          ["finder-2:0", { status: "refuted", reason: "schema is available", evidence: [], confidence: 0.9 }],
+        ]),
+      },
+    );
+    expect(compiled.findings).toHaveLength(1);
+    expect(compiled.verifications).toHaveLength(1);
+    expect(compiled.verifications[0]!.status).toBe("unknown");
+    expect(compiled.verifications[0]!.reason).toContain("Verifiers disagreed");
   });
 
   it("fails closed when verifiers disagree or do not run", () => {
@@ -651,7 +700,7 @@ describe("foundry engine", () => {
     expect(payload.summary.overview).toContain("One blocking issue");
     expect(payload.summary.coverage.finders).toBe(2);
     expect(payload.summary.coverage.filesReviewed).toBe(3);
-    expect(calls["assay-verifier"]).toBe(3);
+    expect(calls["assay-verifier"]).toBe(2);
     expect(calls["assay-summarizer"]).toBe(1);
     expect(closed()).toBe(true);
     const types = events.map((event) => (event as { type?: string }).type);
@@ -1123,24 +1172,52 @@ describe("foundry engine", () => {
     );
   });
 
-  it("marks conflicting verifier verdicts unverified", async () => {
+  it("dedupes near-identical unanchored findings before verification and shows agreement", async () => {
+    const left = draft({
+      title: "New `submit.display` keys can't be checked against Assay 0.6.0's schema from this repo",
+      anchor: null,
+      body: "The new submit.display keys are validated against Assay's schema, which is not present in this repository.",
+    });
+    left.criterion = "residual-risk";
+    const right = draft({
+      title: "The new `submit.display` keys can't be checked against a schema in this repository",
+      anchor: null,
+      body: "The new submit.display keys are validated against Assay's schema and cannot be checked from this repository.",
+    });
+    right.criterion = "residual-risk";
     let verifierCalls = 0;
+    let verifierPrompt = "";
     const { foundry } = fakeFoundry((agent, input) => {
+      if (agent === "assay-finder") {
+        return JSON.stringify(
+          input.prompt.includes("You are finder 2 of 2") ? [right] : [left],
+        );
+      }
       if (agent === "assay-verifier") {
         verifierCalls += 1;
-        return verifierCalls === 1
-          ? JSON.stringify({ verdict: "confirmed", reason: "first", confidence: 0.9, evidence: [] })
-          : JSON.stringify({ verdict: "refuted", reason: "second", confidence: 0.9, evidence: [] });
+        verifierPrompt = input.prompt;
+        return JSON.stringify({
+          verdict: "confirmed",
+          reason: "supported",
+          confidence: 0.9,
+          evidence: [],
+        });
       }
-      return handler()(agent, input);
+      if (agent === "assay-summarizer") {
+        return JSON.stringify({ overview: "One confirmed finding.", residualRisks: [] });
+      }
+      return new Error(`unexpected agent ${agent}`);
     });
     const engine = createFoundryReviewEngine({ create: async () => foundry });
 
     const payload = await review(engine);
-    const target = payload.findings.find((entry) => entry.title === confirmed.title)!;
-    const verdict = payload.verifications.find((entry) => entry.findingId === target.id)!;
-    expect(verdict.status).toBe("unknown");
-    expect(payload.summary.verdict).toBe("comment");
+    expect(verifierCalls).toBe(1);
+    expect(verifierPrompt).toContain("raised by 2 of 2 finders");
+    expect(payload.findings).toHaveLength(1);
+    expect(payload.findings[0]!.title).toBe(left.title);
+    expect(payload.verifications).toHaveLength(1);
+    expect(payload.verifications[0]!.status).toBe("confirmed");
+    expect(payload.summary.verdict).toBe("request_changes");
   });
 
   it("uses configured verifier and summarizer model sets", () => {
@@ -1193,7 +1270,7 @@ describe("foundry engine", () => {
     });
     const snapshot = telemetry.snapshot(payload);
     expect(snapshot.metrics.modelsByStage.find).toEqual({ "anthropic/claude-sonnet-5-5": 2 });
-    expect(snapshot.metrics.modelsByStage.verify).toEqual({ "anthropic/claude-sonnet-5-5": 3 });
+    expect(snapshot.metrics.modelsByStage.verify).toEqual({ "anthropic/claude-sonnet-5-5": 2 });
     expect(snapshot.metrics.modelsByStage.summarize).toEqual({ "anthropic/claude-haiku-5-5": 1 });
     const job = renderJobSummary(payload, snapshot);
     expect(job).toContain(
