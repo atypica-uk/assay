@@ -1,38 +1,82 @@
 # Contributing
 
-Assay is built on Foundry. The Foundry contribution guide and definition of done
-apply here too.
+Thanks for your interest in `@atypica/assay`. This document covers local setup,
+the checks a change must pass, and how changes land. `AGENTS.md` records the
+rules that are easy to lose: small reviewable chunks, independent review before
+merge, and persisting deferred work.
 
-## Local checks
+## Dev setup
+
+Node ≥ 26.4 is pinned by `.node-version` and [mise](https://mise.jdx.dev/):
 
 ```sh
-mise install
-mise run install
-mise run typecheck
-mise run test
-mise run build
+mise install          # install the pinned Node version
+mise run install      # install dependencies (`npm ci`)
+```
 
-npm run test:fixtures   # golden fixture payload, telemetry and event trace
-npm run docs-check      # links, anchors and documentation JSON/YAML examples
+Run tasks with `mise run <task>`:
+
+| Task               | What it does                                              |
+| ------------------ | --------------------------------------------------------- |
+| `install`          | Install dependencies (`npm ci`).                          |
+| `typecheck`        | `tsc --noEmit`.                                           |
+| `test`             | `vitest run` (unit and golden fixture suites).            |
+| `build`            | Bundle with tsup.                                         |
+| `check`            | Typecheck, full test suite, build and `docs-check`.       |
+| `example`          | Build, then run a keyless fixture dry run.                |
+
+Additional scripts:
+
+```sh
+npm run test:unit      # unit tests without the golden fixture suite
+npm run test:fixtures  # golden fixture payload, telemetry and event trace
+npm run fixtures:update # intentionally regenerate golden expectations
+npm run docs-check     # links, anchors and documentation JSON/YAML examples
+npm run smoke:pack     # pack and clean-install smoke test
+npm run release:check  # version, changelog and release metadata agreement
 ```
 
 `mise run check` runs typecheck, the full test suite, build and `docs-check`.
 Test layers, fixture updates and opt-in live checks are described in
-[docs/testing.md](docs/testing.md).
+[docs/testing.md](docs/testing.md). Live tests are opt-in and are not part of
+the default checks.
+
+## Definition of done
+
+A change is ready to merge when:
+
+- [ ] `mise run check` passes.
+- [ ] `npm run test:fixtures` passes when fixtures or golden expectations changed; review intentional `npm run fixtures:update` diffs.
+- [ ] `npm run smoke:pack` passes when packaging, CLI, Action or public API changes.
+- [ ] `npm run release:check` passes when version, changelog or release metadata changes.
+- [ ] Behaviour changes have tests.
+- [ ] New or changed public API, config fields, CLI flags or Action inputs have JSDoc and updated documentation.
+- [ ] Affected `docs/` pages and fixtures/examples are updated.
+- [ ] Deferred findings are fixed, or persisted in `docs/followups.md` or a tracked issue with the location named (see `AGENTS.md`).
+- [ ] No credentials, `.env` files, machine-specific paths or customer/repository names are in the diff.
+- [ ] Independent review completed and an explicit `approve` verdict recorded on the PR (see `AGENTS.md`).
 
 Add tests for behaviour changes and update the relevant docs or issues. Keep
 issues and documentation free of credentials, machine-specific paths and
 customer or repository names.
 
-## Releases
+## PR flow
 
-Use Conventional Commit PR titles (`feat:`, `fix:`, `docs:`, `chore:`, ...):
-[Release Please](https://github.com/googleapis/release-please) generates the
-changelog, version bump and release PR from them. See
-[docs/release.md](docs/release.md).
+- Keep PRs small and focused on a single logical change that can be reviewed
+  and merged on its own. For large work, break it into phases and land one phase
+  per PR; prefer iterative delivery over a single big-bang PR. See `AGENTS.md`.
+- Every PR, including tiny test-only or docs-only fixes, needs an independent
+  reviewer verdict before merge; CI is verification, not review. Address
+  findings and request a fresh re-review of fixes (see `AGENTS.md`).
+- Use Conventional Commit PR titles (`feat:`, `fix:`, `docs:`, `chore:`, ...):
+  [Release Please](https://github.com/googleapis/release-please) generates the
+  changelog, version bump and release PR from them. See
+  [docs/release.md](docs/release.md).
+- PRs are **squash-merged** into `main`.
+- Use the PR template checklist and fill in the summary and reviewer notes.
 
 ## Scope
 
 Open an issue before a large feature. Small fixes and documentation changes can
-go straight to a pull request. Security issues go through `SECURITY.md`, not the
-public issue tracker.
+go straight to a pull request (still with independent review). Security issues go
+through `SECURITY.md`, not the public issue tracker.

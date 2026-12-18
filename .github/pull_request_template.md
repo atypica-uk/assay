@@ -12,11 +12,15 @@ Closes #
 
 ## Checklist
 
+- [ ] `mise run check` passes locally (typecheck, full tests, build, docs-check)
+- [ ] `npm run test:fixtures` passes if fixtures or golden expectations changed
+- [ ] `npm run smoke:pack` passes if packaging, CLI, Action or public API changed
+- [ ] `npm run release:check` passes if version, changelog or release metadata changed
 - [ ] Tests added or updated for behaviour changes (see [docs/testing.md](../docs/testing.md))
-- [ ] Relevant docs updated (`README.md`, `docs/`, or an issue)
-- [ ] User-visible changes use a Conventional Commit PR title (`feat:`, `fix:`, ...) so Release Please includes them in `CHANGELOG.md`
-- [ ] `npm run check` passes locally (typecheck, tests, build, docs-check)
+- [ ] Public API/config/CLI/Action JSDoc and affected docs are updated
+- [ ] Deferred findings fixed, or persisted with the location named (`docs/followups.md` / issue) — see [AGENTS.md](../AGENTS.md)
 - [ ] No credentials, machine-specific paths, or customer/repository names in the diff
+- [ ] Independent review completed and an explicit `approve` verdict recorded on the PR (review/comment naming reviewer) — see [AGENTS.md](../AGENTS.md)
 
 ## Notes for reviewers
 
