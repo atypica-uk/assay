@@ -339,6 +339,14 @@ describe("configured brokered plugins", () => {
       workspace: { path: "/repo", readOnly: true },
     });
 
+    const custom = emptyPlugin("custom.plugin");
+    expect(
+      buildFoundryConfig(isolatedWithoutTools, [custom], { workspace: "/repo" }).runtime,
+    ).toEqual({
+      mode: "isolated",
+      workspace: { path: "/repo", readOnly: true },
+    });
+
     expect(() =>
       brokeredConfig({ runtime: { mode: "embedded" } }),
     ).toThrow(/brokeredTools require runtime.mode to be isolated/i);
@@ -510,6 +518,7 @@ describe("brokered tool wiring with agents and prompts", () => {
         telemetry: new ReviewTelemetry(),
       }),
     ).rejects.toMatchObject({ code: "REVIEW_FAILED" });
+    expect(seen[0]?.runtime).toMatchObject({ broker: { mode: "host" } });
     expect(seen[0]?.plugins?.map((plugin) => plugin.id)).toEqual([
       TELEMETRY_PLUGIN_ID,
       "custom.plugin",

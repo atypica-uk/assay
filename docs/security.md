@@ -71,7 +71,12 @@ handlers execute in the trusted host process with the caller's privileges,
 while the agent container remains isolated and networkless. Foundry's broker
 sidecar path is not used for these callback-based plugins until declarative
 hooks are designed (Foundry FUP-28); review the credentials available to the
-Assay host process accordingly.
+Assay host process accordingly. In host mode `http_get` still enforces exact
+per-stage host allowlists, redirect refusal and preflight rejection of
+private/reserved addresses, but it does not pin the resolved address across
+the fetch (retaining the DNS-rebinding residual) and permits HTTP(S); sidecar
+mode would enforce HTTPS-only and pinned-address SSRF/TLS controls in the host
+relay. Migrating to sidecar mode is tracked as FUP-7.
 
 ## Trust boundaries
 
