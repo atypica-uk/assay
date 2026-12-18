@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChangedFile } from "../src/context/context.js";
-import { assessChangeRisk } from "../src/review/risk.js";
+import { assessChangeRisk, changeRiskKinds } from "../src/review/risk.js";
 
 function file(path: string, overrides: Partial<ChangedFile> = {}): ChangedFile {
   return {
@@ -94,7 +94,9 @@ describe("change-risk assessment", () => {
         blastRadius: "medium",
         tests: "not-touched",
       },
-      reasons: ["untested application change (1 files, 120 changed lines)"],
+      reasons: [
+        "application change without test-file changes (1 file, 120 changed lines)",
+      ],
     });
 
     expect(
@@ -111,6 +113,60 @@ describe("change-risk assessment", () => {
         "test files touched in this change",
         "large change (2 files, 910 changed lines)",
       ],
+    });
+  });
+
+  it("elevates large configuration and dependency changes consistently", () => {
+    expect(
+      assessChangeRisk({
+        files: [
+          file("config/app.yaml", { additions: 450 }),
+          file("test/app.test.ts", { additions: 450 }),
+        ],
+      }),
+    ).toMatchObject({
+      status: "complete",
+      level: "high",
+      dimensions: {
+        change: ["tests", "configuration"],
+        blastRadius: "high",
+        tests: "touched",
+      },
+      reasons: expect.arrayContaining([
+        "changed configuration files",
+        "test files touched in this change",
+        "large change (2 files, 900 changed lines)",
+      ]),
+    });
+
+    expect(
+      assessChangeRisk({
+        files: [file("package-lock.json", { additions: 900 }), file("test/app.test.ts")],
+      }),
+    ).toMatchObject({
+      status: "complete",
+      level: "high",
+      dimensions: {
+        change: ["tests", "dependencies"],
+        blastRadius: "high",
+        tests: "touched",
+      },
+      reasons: expect.arrayContaining([
+        "changed dependency manifests or lockfiles",
+        "large change (2 files, 910 changed lines)",
+      ]),
+    });
+
+    expect(
+      assessChangeRisk({
+        files: [file("config/app.yaml"), file("test/app.test.ts")],
+      }),
+    ).toMatchObject({
+      level: "medium",
+      dimensions: {
+        blastRadius: "medium",
+        tests: "touched",
+      },
     });
   });
 
@@ -147,8 +203,33 @@ describe("change-risk assessment", () => {
         blastRadius: "high",
         tests: "not-touched",
       },
-      reasons: expect.arrayContaining(["changed sensitive or secret-bearing path"]),
+      reasons: expect.arrayContaining(["changed sensitive path (environment file)"]),
     });
+
+    expect(assessChangeRisk({ files: [file("infra/server.pem")] })).toMatchObject({
+      level: "high",
+      dimensions: {
+        change: ["infrastructure"],
+        blastRadius: "high",
+      },
+      reasons: expect.arrayContaining([
+        "changed infrastructure or migration files",
+        "changed sensitive path (key material)",
+      ]),
+    });
+
+    expect(assessChangeRisk({ files: [file("./Dockerfile")] })).toMatchObject({
+      level: "high",
+      dimensions: {
+        change: ["infrastructure"],
+        blastRadius: "high",
+      },
+      reasons: expect.not.arrayContaining(["changed sensitive path (container build)"]),
+    });
+    expect(assessChangeRisk({ files: [file("./Dockerfile")] }).reasons).toEqual([
+      "changed infrastructure or migration files",
+      "behavioral change without test-file changes",
+    ]);
 
     expect(
       assessChangeRisk({
@@ -211,41 +292,65 @@ describe("change-risk assessment", () => {
   it("reports partial and unknown context conservatively", () => {
     expect(
       assessChangeRisk({ files: [file("docs/guide.md")], filesSkipped: 2 }),
-    ).toMatchObject({
+    ).toEqual({
       status: "partial",
       level: "unknown",
       dimensions: {
         change: ["docs"],
-        blastRadius: "low",
-        tests: "not-applicable",
+        blastRadius: "unknown",
+        tests: "unknown",
       },
-      reasons: expect.arrayContaining(["review context incomplete: files skipped"]),
+      reasons: ["review context incomplete: files skipped"],
+    });
+
+    expect(
+      assessChangeRisk({ files: [file("test/guide.test.ts")], filesSkipped: 1 }),
+    ).toEqual({
+      status: "partial",
+      level: "unknown",
+      dimensions: {
+        change: ["tests"],
+        blastRadius: "unknown",
+        tests: "unknown",
+      },
+      reasons: ["review context incomplete: files skipped"],
     });
 
     expect(
       assessChangeRisk({ files: [file("src/app.ts")], truncations: ["diff"] }),
-    ).toMatchObject({
+    ).toEqual({
       status: "partial",
       level: "unknown",
-      reasons: expect.arrayContaining(["review context incomplete: truncated context"]),
+      dimensions: {
+        change: ["application"],
+        blastRadius: "unknown",
+        tests: "unknown",
+      },
+      reasons: [
+        "review context incomplete: truncated context",
+        "changed application files",
+      ],
     });
 
     expect(
       assessChangeRisk({ files: [file("src/app.ts")], degraded: ["template"] }),
-    ).toMatchObject({
+    ).toEqual({
       status: "partial",
       level: "unknown",
-      reasons: expect.arrayContaining(["review context incomplete: degraded prefetch"]),
+      dimensions: {
+        change: ["application"],
+        blastRadius: "unknown",
+        tests: "unknown",
+      },
+      reasons: ["review context incomplete: degraded prefetch", "changed application files"],
     });
 
-    expect(
-      assessChangeRisk({ files: [], filesSkipped: 3 }),
-    ).toEqual({
+    expect(assessChangeRisk({ files: [], filesSkipped: 3 })).toEqual({
       status: "unknown",
       level: "unknown",
       dimensions: {
         change: [],
-        blastRadius: "low",
+        blastRadius: "unknown",
         tests: "unknown",
       },
       reasons: ["review context incomplete: files skipped"],
@@ -261,6 +366,22 @@ describe("change-risk assessment", () => {
       },
       reasons: ["no changed files reported"],
     });
+  });
+
+  it("only emits documented change kinds", () => {
+    const emitted = new Set<string>();
+    for (const files of [
+      [file("docs/guide.md")],
+      [file("test/guide.test.ts")],
+      [file("src/app.ts")],
+      [file("config/app.yaml")],
+      [file("migrations/001_init.sql")],
+      [file(".github/workflows/ci.yml")],
+      [file("package-lock.json")],
+    ]) {
+      for (const kind of assessChangeRisk({ files }).dimensions.change) emitted.add(kind);
+    }
+    expect([...emitted].sort()).toEqual([...changeRiskKinds].sort());
   });
 
   it("bounds reasons to five entries", () => {

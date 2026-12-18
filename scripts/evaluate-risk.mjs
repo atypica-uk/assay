@@ -46,13 +46,10 @@ async function parseArgs(argv) {
     apiUrl: undefined,
     inputFiles: [],
     refs: [],
-    help: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
-    if (arg === "--help" || arg === "-h") {
-      options.help = true;
-    } else if (arg === "--token-env" || arg === "--api-url" || arg === "--input") {
+    if (arg === "--token-env" || arg === "--api-url" || arg === "--input") {
       const value = argv[index + 1];
       if (value === undefined || value.startsWith("--")) {
         throw new Error(`${arg} requires a value`);
@@ -79,11 +76,12 @@ async function parseArgs(argv) {
 }
 
 async function main() {
-  const options = await parseArgs(process.argv.slice(2));
-  if (options.help) {
+  const argv = process.argv.slice(2);
+  if (argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(HELP);
     return 0;
   }
+  const options = await parseArgs(argv);
   if (options.refs.length === 0) {
     throw new Error("Provide at least one PR reference (or --help for usage)");
   }

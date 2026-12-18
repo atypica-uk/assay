@@ -11,7 +11,6 @@ export const changeRiskKinds = [
   "infrastructure",
   "automation",
   "dependencies",
-  "mixed",
 ] as const;
 
 /** One change category produced by the change-risk heuristic. */
@@ -44,7 +43,7 @@ export interface ChangeRiskAssessment {
   level: ChangeRiskLevel;
   dimensions: {
     change: ChangeRiskKind[];
-    blastRadius: "low" | "medium" | "high";
+    blastRadius: "low" | "medium" | "high" | "unknown";
     tests: ChangeRiskTestState;
   };
   reasons: string[];
@@ -58,7 +57,6 @@ const CHANGE_KIND_ORDER: readonly ChangeRiskKind[] = [
   "infrastructure",
   "automation",
   "dependencies",
-  "mixed",
 ];
 
 const TEST_PATTERNS = [
@@ -175,6 +173,10 @@ const UNTESTED_APP_CHANGED_LINES = 100;
 const UNTESTED_APP_FILES = 5;
 const MAX_REASONS = 5;
 
+function countLabel(count: number, singular: string): string {
+  return `${count} ${count === 1 ? singular : `${singular}s`}`;
+}
+
 function matchesAny(filePath: string, patterns: readonly string[]): boolean {
   return patterns.some((pattern) => path.matchesGlob(filePath, pattern));
 }
@@ -219,11 +221,10 @@ export function assessChangeRisk(input: ChangeRiskInput): ChangeRiskAssessment {
   const change = CHANGE_KIND_ORDER.filter((kind) => kinds.has(kind));
   const hasBehavior = change.some((kind) => BEHAVIOR_KINDS.has(kind));
   const hasTests = kinds.has("tests");
-  const tests: ChangeRiskTestState =
-    files.length === 0
-      ? status === "complete"
-        ? "not-applicable"
-        : "unknown"
+  const tests: ChangeRiskTestState = incomplete
+    ? "unknown"
+    : files.length === 0
+      ? "not-applicable"
       : !hasBehavior
         ? "not-applicable"
         : hasTests
@@ -248,8 +249,9 @@ export function assessChangeRisk(input: ChangeRiskInput): ChangeRiskAssessment {
     hasApplication &&
     tests === "not-touched" &&
     (changedLines >= UNTESTED_APP_CHANGED_LINES || fileCount >= UNTESTED_APP_FILES);
-  const blastRadius: ChangeRiskAssessment["dimensions"]["blastRadius"] =
-    hasSensitive || hasInfrastructure || hasAutomation || large
+  const blastRadius: ChangeRiskAssessment["dimensions"]["blastRadius"] = incomplete
+    ? "unknown"
+    : hasSensitive || hasInfrastructure || hasAutomation || large
       ? "high"
       : hasApplication || hasConfiguration || hasDependencies
         ? "medium"
@@ -258,11 +260,11 @@ export function assessChangeRisk(input: ChangeRiskInput): ChangeRiskAssessment {
   let level: ChangeRiskLevel;
   if (incomplete) level = "unknown";
   else if (files.length === 0) level = "low";
-  else if (hasSensitive || hasInfrastructure || hasAutomation) level = "high";
+  else if (hasSensitive || hasInfrastructure || hasAutomation || large) level = "high";
   else if (hasConfiguration || hasDependencies) {
     level = tests === "touched" ? "medium" : "high";
   } else if (hasApplication) {
-    level = large || untestedApplication ? "high" : "medium";
+    level = untestedApplication ? "high" : "medium";
   } else level = "low";
 
   const reasons: string[] = [];
@@ -273,16 +275,32 @@ export function assessChangeRisk(input: ChangeRiskInput): ChangeRiskAssessment {
   if (truncations.length > 0) addReason("review context incomplete: truncated context");
   if (degraded.length > 0) addReason("review context incomplete: degraded prefetch");
   if (files.length === 0 && !incomplete) addReason("no changed files reported");
-  const sensitiveSpecific = sensitive.some(
-    (entry) =>
-      !isAutomationPath(entry.path) && !matchesAny(entry.path, INFRASTRUCTURE_PATTERNS),
-  );
-  if (sensitiveSpecific) addReason("changed sensitive or secret-bearing path");
+  const sensitiveReasons = Array.from(
+    new Set(
+      sensitive
+        .map((entry) => ({
+          path: entry.path.replace(/^\.\//, ""),
+          reason: entry.reason,
+        }))
+        .filter(
+          (entry) => !isAutomationPath(entry.path) && entry.reason !== "container build",
+        )
+        .map((entry) => entry.reason),
+    ),
+  ).sort();
+  if (sensitiveReasons.length > 0) {
+    addReason(`changed sensitive path (${sensitiveReasons.join(", ")})`);
+  }
   if (hasAutomation) addReason("changed automation/CI configuration");
   if (hasInfrastructure) addReason("changed infrastructure or migration files");
   if (hasDependencies) addReason("changed dependency manifests or lockfiles");
   if (hasConfiguration) addReason("changed configuration files");
-  if (change.length > 0 && change.every((kind) => kind === "docs" || kind === "tests")) {
+  if (incomplete && hasApplication) addReason("changed application files");
+  if (
+    !incomplete &&
+    change.length > 0 &&
+    change.every((kind) => kind === "docs" || kind === "tests")
+  ) {
     if (kinds.has("docs") && kinds.has("tests")) {
       addReason("documentation and test-file changes only");
     } else if (kinds.has("docs")) {
@@ -291,17 +309,21 @@ export function assessChangeRisk(input: ChangeRiskInput): ChangeRiskAssessment {
       addReason("test-only change");
     }
   }
-  if (hasBehavior) {
+  if (hasBehavior && !incomplete) {
     if (tests === "touched") addReason("test files touched in this change");
     else if (tests === "not-touched") {
       addReason(
         untestedApplication
-          ? `untested application change (${fileCount} files, ${changedLines} changed lines)`
+          ? `application change without test-file changes (${countLabel(fileCount, "file")}, ${countLabel(changedLines, "changed line")})`
           : "behavioral change without test-file changes",
       );
     }
   }
-  if (large) addReason(`large change (${fileCount} files, ${changedLines} changed lines)`);
+  if (large && !incomplete) {
+    addReason(
+      `large change (${countLabel(fileCount, "file")}, ${countLabel(changedLines, "changed line")})`,
+    );
+  }
 
   return {
     status,

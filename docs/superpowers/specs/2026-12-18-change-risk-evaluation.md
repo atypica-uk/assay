@@ -24,9 +24,9 @@ Assay reports finding `severity` and verifier `confidence`. Neither answers "how
 
 Per-PR, separate dimensions, with an optional derived display level:
 
-- `change`: one or more of `docs`, `tests`, `application`, `configuration`, `infrastructure`, `automation`, `dependencies`, `mixed`.
-- `blastRadius`: `low`, `medium` or `high` from sensitive/shared paths, cross-cutting scope, size and configuration/infrastructure involvement.
-- `tests`: `touched`, `not-touched` or `not-applicable` (for example docs-only changes). "Tests touched" must not be presented as "covered".
+- `change`: one or more concrete categories from `docs`, `tests`, `application`, `configuration`, `infrastructure`, `automation`, `dependencies` (multiple categories are listed directly, e.g. `application` + `automation`).
+- `blastRadius`: `low`, `medium` or `high` from sensitive/shared paths, cross-cutting scope, size and configuration/infrastructure involvement; `unknown` when the context is incomplete.
+- `tests`: `touched`, `not-touched`, `not-applicable` (for example docs-only changes) or `unknown` when the context is incomplete. "Tests touched" must not be presented as "covered".
 - `level`: `low`, `medium`, `high` or `unknown` derived from the dimensions for compact display.
 - `status`: `complete`, `partial` or `unknown` for context completeness.
 - `reasons`: a small bounded list of fixed explanations, for example "changed automation/CI configuration" or "application code changed without test-file changes".
@@ -40,7 +40,7 @@ Deterministic host heuristics first:
 - Pure function over `ReviewContext` (bounded changed-file metadata, diff statistics and truncation/degraded markers), reusing existing risk helpers and path categories.
 - Repository-specific path categories belong in config or policy classifiers rather than hardcoded universal rules. Generic defaults should cover common documentation, test, dependency-lockfile, IaC/migration and CI paths, but projects vary.
 - No extra model call or prompt in v1: deterministic output is explainable, testable, cheap and has no new prompt-injection surface.
-- If the context is truncated or degraded (for example `filesSkipped > 0`, diff truncation or `degraded` entries), set `status` to `partial` and `level` to `unknown` with an "incomplete review context" reason; if no usable metadata exists use `status: "unknown"`. Missing files must not look safe.
+- If the context is truncated or degraded (for example `filesSkipped > 0`, diff truncation or `degraded` entries), set `status` to `partial`, `level` and `blastRadius` to `unknown` and `tests` to `unknown` with an "incomplete review context" reason, and avoid definitive docs/test-only reasons; if no usable metadata exists use `status: "unknown"`. Missing files must not look safe.
 - Keep PR size as a separate input/reason, not the risk score itself: a large docs-only PR is not high risk.
 
 ### Policy gate or display/telemetry only?
@@ -107,7 +107,7 @@ Keep evaluation inputs out of the repository if they contain private content, an
 The unintegrated evaluation mechanism is available now:
 
 - `assessChangeRisk` (`src/review/risk.ts`, exported from the package root) is a pure deterministic function over `ReviewContext`-compatible fields; it has no config, prompt, payload or verdict wiring.
-- `scripts/evaluate-risk.mjs` (also `npm run risk:eval -- ...`) fetches bounded context for accessible PRs with a read-only token, runs the assessor and prints one JSON result per PR. It disables optional linked-issue, template and prior-review reads, performs no writes and prints neither token nor diff content.
+- `scripts/evaluate-risk.mjs` (also `npm run risk:eval -- ...`) fetches bounded context for accessible PRs with a read-only token, runs the assessor and prints a JSON array with one result per PR. It disables optional linked-issue, template and prior-review reads, performs no writes and prints neither token nor diff content.
 
 ```sh
 npm run build
