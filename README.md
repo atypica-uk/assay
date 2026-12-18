@@ -320,12 +320,14 @@ host. The model never chooses the review event, comments or labels:
   shown only when it was reduced (skipped files,
   failed finders, degraded prefetch, truncated context); residual risks are not
   included in the posted body. `submit.display` can opt into cost, models,
-  pipeline counts (candidates → merged findings, confirmed/refuted/unverified
-  and reconciliation duplicates) and a refuted list in one collapsed
-  `Review details` block; merged findings show `raised by N of M finders` and
-  refuted candidates list their finder indices. Full detail, including
-  per-finding `sources` attribution, stays in the JSON payload; the job summary
-  keeps the bounded overview, counts, coverage and usage.
+  pipeline counts (candidates → merged findings, confirmed/low-confidence/
+  unverified/refuted and reconciliation duplicates), a refuted list and
+  held-back lists (`submit.display.held`) in one collapsed `Review details`
+  block; merged findings show `raised by N of M finders`, refuted candidates
+  list their finder indices, and held-back candidates list finder attribution
+  and verifier confidence when present. Full detail, including per-finding
+  `sources` attribution, stays in the JSON payload; the job summary keeps the
+  bounded overview, counts, coverage and usage.
 - Confirmed anchored findings become concise inline comments with severity,
   criterion, title, the finding statement, a collapsed `Why` block with the
   verifier's reasoning, collapsible `Evidence (n)` and the suggestion;
@@ -339,7 +341,8 @@ host. The model never chooses the review event, comments or labels:
 - Confirmed unanchored findings are listed in the review body. Refuted,
   unverified and low-confidence confirmation candidates stay in the payload for
   debugging and evaluation but are not published; unknown candidates and
-  low-confidence confirmations are disclosed in separate one-line counts.
+  low-confidence confirmations are disclosed in separate one-line counts, and
+  `submit.display.held` lists their titles in `Review details`.
 - Reviews carry a deterministic marker derived from the payload. Retries look
   up that marker first, so a lost response or repeated run does not create a
   second review or duplicate comments.

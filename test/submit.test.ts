@@ -763,7 +763,7 @@ describe("submission plan", () => {
       "- **Models:** find=anthropic/claude-opus, verify=anthropic/claude-sonnet, summarize=anthropic/claude-haiku",
     );
     expect(custom.body).toContain(
-      "- **Pipeline:** 2 finders, 2 candidates, 1 confirmed, 1 refuted, 0 unverified, 0 reconciliation duplicates",
+      "- **Pipeline:** 2 finders, 2 candidates, 1 confirmed, 0 low-confidence, 0 unverified, 1 refuted, 0 reconciliation duplicates",
     );
     expect(custom.body).toContain("**Refuted candidates (1):**");
     expect(custom.body).toContain("<details><summary>Show 1 title</summary>");
@@ -848,6 +848,18 @@ describe("submission plan", () => {
     const openDetails = (truncated.match(/<details>/g) ?? []).length;
     const closeDetails = (truncated.match(/<\/details>/g) ?? []).length;
     expect(closeDetails).toBeGreaterThanOrEqual(openDetails);
+
+    const held = payload();
+    held.findings[0]!.title = "Held </details> title";
+    held.verifications[0]!.status = "low_confidence";
+    held.verifications[0]!.confidence = 0.4;
+    held.summary.verdict = "comment";
+    held.summary.blockingFindingIds = [];
+    const heldPlan = planSubmission(held, config({ submit: { display: { held: true } } }));
+    expect(heldPlan.body).toContain("Held &lt;/details&gt; title");
+    expect(heldPlan.body.split("<details>").length).toBe(
+      heldPlan.body.split("</details>").length,
+    );
   });
 
   it("shows blocking counts and excludes deduplicated candidates from pipeline unverified", () => {
@@ -885,8 +897,13 @@ describe("submission plan", () => {
     const plan = planSubmission(source, config({ submit: { display: { pipeline: true } } }));
     expect(plan.body).toContain("2 findings: 1 major, 1 minor (1 blocking)");
     expect(plan.body).toContain(
-      "- **Pipeline:** 2 finders, 4 candidates, 2 confirmed, 1 refuted, 0 unverified, 1 reconciliation duplicate",
+      "- **Pipeline:** 2 finders, 4 candidates, 2 confirmed, 0 low-confidence, 0 unverified, 1 refuted, 1 reconciliation duplicate",
     );
+    const heldPlan = planSubmission(
+      source,
+      config({ submit: { display: { pipeline: true, held: true } } }),
+    );
+    expect(heldPlan.body).not.toContain("**Unverified candidates");
 
     source.findings[source.findings.length - 1]!.sources = [
       { finder: 1, findingId: "F-dddddddddddd" },
@@ -897,8 +914,65 @@ describe("submission plan", () => {
       config({ submit: { display: { pipeline: true } } }),
     );
     expect(mergedDuplicate.body).toContain(
-      "- **Pipeline:** 2 finders, 5 candidates → 4 after dedupe (1 merged), 2 confirmed, 1 refuted, 0 unverified, 1 reconciliation duplicate",
+      "- **Pipeline:** 2 finders, 5 candidates → 4 after dedupe (1 merged), 2 confirmed, 0 low-confidence, 0 unverified, 1 refuted, 1 reconciliation duplicate",
     );
+  });
+
+  it("separates low-confidence and unverified counts and lists held-back candidates", () => {
+    const source = payload();
+    source.verifications[0] = {
+      ...source.verifications[0]!,
+      status: "low_confidence",
+      reason: "Low confidence confirmation (0.42 below 0.50): supported.",
+      confidence: 0.42,
+    };
+    source.findings[1]!.title = "Refuted candidate";
+    const unknown = structuredClone(source.findings[1]!);
+    unknown.id = "F-bbbbbbbbbbbb";
+    unknown.title = "Unverified candidate";
+    source.findings.push(unknown);
+    source.verifications.push({
+      findingId: unknown.id,
+      status: "unknown",
+      reason: "Verifier failed.",
+      evidence: [],
+    });
+    source.summary.verdict = "comment";
+    source.summary.blockingFindingIds = [];
+
+    const settings = config({
+      submit: { display: { pipeline: true, refuted: true, held: true } },
+    });
+    const plan = planSubmission(source, settings);
+    expect(plan.body).toContain(
+      "1 candidate finding had low-confidence confirmation and was not published.",
+    );
+    expect(plan.body).toContain(
+      "1 candidate finding could not be verified and was not published.",
+    );
+    expect(plan.body).toContain(
+      "- **Pipeline:** 2 finders, 3 candidates, 0 confirmed, 1 low-confidence, 1 unverified, 1 refuted, 0 reconciliation duplicates",
+    );
+    expect(plan.body).toContain("**Refuted candidates (1):**");
+    expect(plan.body).toContain("  - Refuted candidate · finder 2");
+    expect(plan.body).toContain("**Low-confidence candidates (1):**");
+    expect(plan.body).toContain(
+      "  - Retry loop can exceed the configured deadline · finder 1 · verified 42%",
+    );
+    expect(plan.body).toContain("**Unverified candidates (1):**");
+    expect(plan.body).toContain("  - Unverified candidate · finder 2");
+    expect(plan.body).not.toContain("Low confidence confirmation (0.42");
+    expect(plan.body.split("<details>").length).toBe(plan.body.split("</details>").length);
+
+    const defaultPlan = planSubmission(
+      source,
+      config({ submit: { display: { pipeline: true, refuted: true } } }),
+    );
+    expect(defaultPlan.body).toContain(
+      "- **Pipeline:** 2 finders, 3 candidates, 0 confirmed, 1 low-confidence, 1 unverified, 1 refuted, 0 reconciliation duplicates",
+    );
+    expect(defaultPlan.body).not.toContain("**Low-confidence candidates");
+    expect(defaultPlan.body).not.toContain("**Unverified candidates");
   });
 
   it("shows merged sources and agreement in review details and findings", () => {
@@ -914,7 +988,7 @@ describe("submission plan", () => {
     );
     expect(plan.comments[0]!.body).toContain("· raised by 2 of 2 finders");
     expect(plan.body).toContain(
-      "- **Pipeline:** 2 finders, 3 candidates → 2 after dedupe (1 merged), 1 confirmed, 1 refuted, 0 unverified, 0 reconciliation duplicates",
+      "- **Pipeline:** 2 finders, 3 candidates → 2 after dedupe (1 merged), 1 confirmed, 0 low-confidence, 0 unverified, 1 refuted, 0 reconciliation duplicates",
     );
     expect(plan.body).toContain("  - No test covers cancelled retries · finder 2");
 
@@ -936,7 +1010,7 @@ describe("submission plan", () => {
       config({ submit: { display: { pipeline: true, refuted: true } } }),
     );
     expect(legacyPlan.body).toContain(
-      "- **Pipeline:** 2 finders, 2 candidates, 1 confirmed, 1 refuted, 0 unverified, 0 reconciliation duplicates",
+      "- **Pipeline:** 2 finders, 2 candidates, 1 confirmed, 0 low-confidence, 0 unverified, 1 refuted, 0 reconciliation duplicates",
     );
     expect(legacyPlan.body).toContain("  - No test covers cancelled retries\n");
     expect(legacyPlan.body).not.toContain("· finder ");

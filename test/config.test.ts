@@ -90,6 +90,7 @@ describe("config", () => {
         models: false,
         pipeline: false,
         refuted: false,
+        held: false,
         confidence: false,
         evidence: "collapsed",
         category: true,
