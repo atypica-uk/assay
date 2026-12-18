@@ -856,11 +856,11 @@ describe("tracked files in dependency directories", () => {
     }
   });
 
-  it("disables background Git maintenance in test repositories", () => {
+  it("runs Git commands with auto-maintenance disabled", () => {
     const dir = temp();
     git(dir, "init", "-q");
-    expect(git(dir, "config", "--get", "gc.auto")).toBe("0");
-    expect(git(dir, "config", "--get", "maintenance.auto")).toBe("false");
+    expect(git(dir, "config", "--type=int", "--get", "gc.auto")).toBe("0");
+    expect(git(dir, "config", "--type=bool", "--get", "maintenance.auto")).toBe("false");
   });
 
   it("reports tracked symlinks omitted from skipped directories", () => {
