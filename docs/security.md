@@ -65,7 +65,13 @@ Foundry plugins: `github_api` keeps the GitHub token host-side and allows reads
 under per-stage repository scope (writes disabled), while `http_get` enforces an
 exact per-stage host allowlist, SSRF guards, redirect refusal and bounded text
 responses. Both are policy-checked per stage and audited in the telemetry
-snapshot.
+snapshot. Because these plugins rely on host policy/audit callbacks, Assay
+passes Foundry's explicit `runtime.broker.mode: "host"` compatibility option:
+handlers execute in the trusted host process with the caller's privileges,
+while the agent container remains isolated and networkless. Foundry's broker
+sidecar path is not used for these callback-based plugins until declarative
+hooks are designed (Foundry FUP-28); review the credentials available to the
+Assay host process accordingly.
 
 ## Trust boundaries
 

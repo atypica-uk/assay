@@ -379,6 +379,14 @@ Example:
 | `brokeredTools.httpGet.stages.verify.hosts[]` | required when stage present | none | Same exact host allowlist for verifiers (`verify` stage). |
 | `brokeredTools.httpGet.stages.suggest.hosts[]` | required when stage present | none | Same exact host allowlist for suggestion author/vetter runs (`suggest` stage). |
 
+Because these first-party plugins accept host-process policy/audit callbacks,
+and Foundry 0.2.17 omits the sidecar descriptor fail-closed for callback-based
+configurations, Assay sets Foundry's explicit `runtime.broker.mode: "host"`
+compatibility option whenever `brokeredTools` is enabled. The agent container
+remains isolated and networkless; brokered handlers run in the trusted host
+process under the per-stage policy until Foundry's narrowly typed declarative
+hooks replace those callbacks (Foundry FUP-28).
+
 The GitHub tool uses the host-side GitHub-shaped token from
 `github.tokenEnv`; a missing or non-GitHub token fails before Foundry starts.
 `http_get` redirects are refused (`maxRedirects: 0`). Tool calls are

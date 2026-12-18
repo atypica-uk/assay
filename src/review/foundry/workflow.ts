@@ -46,6 +46,7 @@ import {
   SUMMARIZER_AGENT,
   VERIFIER_AGENT,
   brokeredToolNamesForStage,
+  hasBrokeredTools,
   type BrokeredStage,
 } from "./stages.js";
 
@@ -259,6 +260,9 @@ function runtimeConfig(
     ...(config.runtime.containerCommand === undefined
       ? {}
       : { containerCommand: config.runtime.containerCommand }),
+    ...(hasBrokeredTools(config)
+      ? { broker: { mode: "host" as const } }
+      : {}),
   };
 }
 

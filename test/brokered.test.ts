@@ -14,6 +14,7 @@ import {
 import {
   buildAgents,
   buildFindWorkflow,
+  buildFoundryConfig,
   buildSuggestionWorkflow,
 } from "../src/review/foundry/workflow.js";
 import { createTelemetryPlugin, TELEMETRY_PLUGIN_ID } from "../src/telemetry/plugin.js";
@@ -115,8 +116,9 @@ describe("configured brokered plugins", () => {
     expect(plugin).toBeDefined();
     const tool = plugin?.brokeredTools?.[0];
     expect(tool?.name).toBe("github_api");
+    expect(tool?.sidecar).toBeUndefined();
 
-    const allowed = await tool!.execute(
+    const allowed = await tool!.execute!(
       { method: "GET", path: "/repos/acme/app/pulls/12/files" },
       toolContext("assay-finder", "call-find"),
     );
@@ -136,7 +138,7 @@ describe("configured brokered plugins", () => {
       policy: "allow",
     });
 
-    const wrongRepo = await tool!.execute(
+    const wrongRepo = await tool!.execute!(
       { method: "GET", path: "/repos/other/app/pulls/12" },
       toolContext("assay-finder", "call-wrong-repo"),
     );
@@ -149,28 +151,28 @@ describe("configured brokered plugins", () => {
       error: "policy denied",
     });
 
-    const search = await tool!.execute(
+    const search = await tool!.execute!(
       { method: "GET", path: "/search/code", query: { q: "needle" } },
       toolContext("assay-finder"),
     );
     expect(search.isError).toBe(true);
     expect(fetch).toHaveBeenCalledOnce();
 
-    const verify = await tool!.execute(
+    const verify = await tool!.execute!(
       { method: "GET", path: "/repos/other/app/pulls/12" },
       toolContext("assay-verifier", "call-verify"),
     );
     expect(verify.isError).toBeUndefined();
     expect(fetch).toHaveBeenCalledTimes(2);
 
-    const suggest = await tool!.execute(
+    const suggest = await tool!.execute!(
       { method: "GET", path: "/repos/acme/app" },
       toolContext("assay-suggester", "call-suggest"),
     );
     expect(suggest.isError).toBe(true);
     expect(suggest.content).toContain("denied by policy");
 
-    const write = await tool!.execute(
+    const write = await tool!.execute!(
       { method: "POST", path: "/repos/acme/app/issues/1/comments", body: { body: "x" } },
       toolContext("assay-finder", "call-write"),
     );
@@ -249,13 +251,14 @@ describe("configured brokered plugins", () => {
     );
     const plugin = plugins.find((entry) => entry.id === "atypica.http-get");
     expect(plugin?.brokeredTools?.[0]?.name).toBe("http_get");
+    expect(plugin?.brokeredTools?.[0]?.sidecar).toBeUndefined();
     expect(plugin?.brokeredTools?.[0]?.egress?.hosts).toEqual([
       "api.example.com",
       "docs.example.com",
     ]);
     const tool = plugin!.brokeredTools![0]!;
 
-    const allowed = await tool.execute(
+    const allowed = await tool.execute!(
       { url: "https://docs.example.com/guide?token=sensitive-query" },
       toolContext("assay-finder", "call-doc"),
     );
@@ -274,7 +277,7 @@ describe("configured brokered plugins", () => {
     expect(JSON.stringify(audits)).not.toContain("docs body");
     expect(JSON.stringify(audits)).not.toContain("sensitive-query");
 
-    const wrongHost = await tool.execute(
+    const wrongHost = await tool.execute!(
       { url: "https://api.example.com/guide" },
 
       toolContext("assay-finder", "call-wrong-host"),
@@ -290,14 +293,14 @@ describe("configured brokered plugins", () => {
     });
     expect(audits[1]).not.toHaveProperty("policy");
 
-    const verified = await tool.execute(
+    const verified = await tool.execute!(
       { url: "https://api.example.com/guide" },
       toolContext("assay-verifier"),
     );
     expect(verified).toEqual({ content: "api body" });
     expect(fetch).toHaveBeenCalledTimes(2);
 
-    const redirected = await tool.execute(
+    const redirected = await tool.execute!(
       { url: "https://docs.example.com/start" },
       toolContext("assay-finder", "call-redirect"),
     );
@@ -310,6 +313,35 @@ describe("configured brokered plugins", () => {
       authorized: true,
       error: "too many redirects",
     });
+  });
+
+  it("selects Foundry host broker compatibility mode only when brokered tools are configured", () => {
+    const isolatedWithTools = resolveReviewProfile(brokeredConfig()).config;
+    expect(
+      buildFoundryConfig(isolatedWithTools, [], { workspace: "/repo" }).runtime,
+    ).toEqual({
+      mode: "isolated",
+      workspace: { path: "/repo", readOnly: true },
+      broker: { mode: "host" },
+    });
+
+    const isolatedWithoutTools = resolveReviewProfile(
+      assayConfigSchema.parse({
+        version: 1,
+        model: { provider: "test", model: "test-model" },
+        runtime: { mode: "isolated" },
+      }),
+    ).config;
+    expect(
+      buildFoundryConfig(isolatedWithoutTools, [], { workspace: "/repo" }).runtime,
+    ).toEqual({
+      mode: "isolated",
+      workspace: { path: "/repo", readOnly: true },
+    });
+
+    expect(() =>
+      brokeredConfig({ runtime: { mode: "embedded" } }),
+    ).toThrow(/brokeredTools require runtime.mode to be isolated/i);
   });
 
   it("rejects colliding plugin ids before Foundry starts", () => {

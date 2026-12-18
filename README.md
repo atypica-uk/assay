@@ -26,8 +26,9 @@ GitHub review.
 > and scan or masking failures stop the run before any model call. Per-stage
 > guard allowlists, per-turn capabilities and optional plugin-based brokered
 > `github_api`/`http_get` tools are configured per stage; brokered tools require
-> isolated mode. Caller-supplied Foundry plugins are also accepted by the
-> engine.
+> isolated mode and use Foundry's explicit host-broker compatibility mode
+> (`runtime.broker.mode: "host"`) because they supply host policy/audit
+> callbacks. Caller-supplied Foundry plugins are also accepted by the engine.
 > Run embedded mode only in a trusted development environment or a
 > least-privilege CI job. See [Security model and limitations](docs/security.md)
 > and the [threat model](docs/threat-model.md).
@@ -97,7 +98,11 @@ runs in Foundry's embedded runtime with `read`/`glob`/`grep` tools. Isolated
 mode (`runtime.mode: "isolated"`) is available with a read-only workspace,
 explicit per-stage guard allowlists/capabilities and the Vertex plugin route.
 Optional isolated-only `brokeredTools` enable the first-party GitHub and HTTP
-plugins per stage with repository/host allowlists and audit records.
+plugins per stage with repository/host allowlists and audit records. Assay sets
+Foundry's explicit host broker compatibility mode for those callback-based
+plugins; the agent container stays isolated, but handlers run in the trusted
+host process rather than the broker sidecar until Foundry adds declarative
+policy/audit hooks.
 
 ## Quickstart
 
