@@ -153,7 +153,8 @@ Rules are modeled as an external JSON/YAML file per repository for evaluation (`
 }
 ```
 
-- Rules are ordered path globs; the first matching rule per field sets `kind`, `blastRadius` or `testExpectation` for a changed path, and all matching rule `reason` strings are included. Put more specific rules before broader ones.
-- Unmatched paths keep the built-in classification and blast-radius defaults. Sensitive path detection still forces high blast radius.
-- `testExpectation` defaults to `expected` for behavioral changes. `not-expected` means missing tests do not raise risk and yields `tests: "not-expected"` when all behavioral files share it.
+- Rules are ordered path globs; the first matching rule per field sets `kind`, `blastRadius` or `testExpectation` for each changed path (including `previousPath`). Put more specific rules before broader ones.
+- Each current/previous path is resolved independently: unmatched paths keep the built-in classification and blast-radius defaults, then the file/PR combines kinds by union and blast radius by maximum. Sensitive path detection still forces high blast radius.
+- `testExpectation` defaults to `expected` for each behavioral path. `not-expected` means missing tests do not raise risk and yields `tests: "not-expected"` only when every behavioral path shares it; mixed or unmatched behavioral paths remain `not-touched` when tests were not changed.
+- Rule `reason` strings are deduplicated in rule order and appended after incomplete-context, sensitive-path and category reasons. The overall reason list is capped at five, so later reasons may be omitted.
 - Optional `thresholds` override the large/untested defaults per repository.

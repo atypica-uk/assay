@@ -101,6 +101,21 @@ async function main() {
     throw new Error(`Missing GitHub token: set ${options.tokenEnv}`);
   }
 
+  let rawRules;
+  if (options.rulesFile !== undefined) {
+    let rulesText;
+    try {
+      rulesText = await readFile(options.rulesFile, "utf8");
+    } catch {
+      throw new Error(`Rules file could not be read: ${options.rulesFile}`);
+    }
+    try {
+      rawRules = parseYaml(rulesText);
+    } catch {
+      throw new Error(`Rules file is not valid JSON/YAML: ${options.rulesFile}`);
+    }
+  }
+
   let assay;
   try {
     assay = await import(new URL("../dist/index.js", import.meta.url).href);
@@ -117,19 +132,7 @@ async function main() {
     },
   });
   let rules;
-  if (options.rulesFile !== undefined) {
-    let rulesText;
-    try {
-      rulesText = await readFile(options.rulesFile, "utf8");
-    } catch {
-      throw new Error(`Rules file could not be read: ${options.rulesFile}`);
-    }
-    let rawRules;
-    try {
-      rawRules = parseYaml(rulesText);
-    } catch {
-      throw new Error(`Rules file is not valid JSON/YAML: ${options.rulesFile}`);
-    }
+  if (rawRules !== undefined) {
     const parsedRules = assay.changeRiskRulesSchema.safeParse(rawRules);
     if (!parsedRules.success) {
       const issue = parsedRules.error.issues[0];

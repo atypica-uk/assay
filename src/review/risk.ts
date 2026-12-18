@@ -258,8 +258,8 @@ function maxBlast(values: readonly BlastRadius[]): BlastRadius {
 
 function assessPath(filePath: string, rules: ChangeRiskRules | undefined): {
   kind: ChangeRiskKind;
-  blastRadius?: BlastRadius;
-  testExpectation?: "expected" | "not-expected";
+  blastRadius: BlastRadius;
+  testExpectation: "expected" | "not-expected";
 } {
   const normalized = normalizePath(filePath);
   let kind: ChangeRiskKind | undefined;
@@ -275,41 +275,41 @@ function assessPath(filePath: string, rules: ChangeRiskRules | undefined): {
       testExpectation = rule.testExpectation;
     }
   }
+  const resolvedKind = kind ?? classifyPath(filePath);
+  const builtInBlast: BlastRadius =
+    resolvedKind === "automation" || resolvedKind === "infrastructure"
+      ? "high"
+      : resolvedKind === "application" ||
+          resolvedKind === "configuration" ||
+          resolvedKind === "dependencies"
+        ? "medium"
+        : "low";
   return {
-    kind: kind ?? classifyPath(filePath),
-    ...(blastRadius === undefined ? {} : { blastRadius }),
-    ...(testExpectation === undefined ? {} : { testExpectation }),
+    kind: resolvedKind,
+    blastRadius: blastRadius ?? builtInBlast,
+    testExpectation: testExpectation ?? "expected",
   };
 }
 
 interface FileRisk {
   kinds: Set<ChangeRiskKind>;
   blastRadius: BlastRadius;
-  testExpectation: "expected" | "not-expected";
+  behaviorExpectations: Array<"expected" | "not-expected">;
 }
 
 function assessFile(file: ChangedFile, rules: ChangeRiskRules | undefined): FileRisk {
   const candidates = [file.path, ...(file.previousPath === undefined ? [] : [file.previousPath])];
   const paths = candidates.map((candidate) => assessPath(candidate, rules));
-  const kinds = new Set(paths.map((entry) => entry.kind));
   const sensitive = detectSensitiveFiles([file]).length > 0;
-  const builtInBlast: BlastRadius =
-    sensitive || kinds.has("automation") || kinds.has("infrastructure")
+  return {
+    kinds: new Set(paths.map((entry) => entry.kind)),
+    blastRadius: sensitive
       ? "high"
-      : kinds.has("application") || kinds.has("configuration") || kinds.has("dependencies")
-        ? "medium"
-        : "low";
-  const ruleBlasts = paths
-    .map((entry) => entry.blastRadius)
-    .filter((entry): entry is BlastRadius => entry !== undefined);
-  const blastRadius: BlastRadius = sensitive
-    ? "high"
-    : ruleBlasts.length > 0
-      ? maxBlast(ruleBlasts)
-      : builtInBlast;
-  const testExpectation =
-    paths.find((entry) => entry.testExpectation !== undefined)?.testExpectation ?? "expected";
-  return { kinds, blastRadius, testExpectation };
+      : maxBlast(paths.map((entry) => entry.blastRadius)),
+    behaviorExpectations: paths
+      .filter((entry) => BEHAVIOR_KINDS.has(entry.kind))
+      .map((entry) => entry.testExpectation),
+  };
 }
 
 function matchingRuleReasons(
@@ -331,7 +331,11 @@ function matchingRuleReasons(
   return reasons;
 }
 
-/** Returns a deterministic change-risk assessment without config, model or network input. */
+/**
+ * Returns a deterministic change-risk assessment without config, model or network input.
+ * Optional repository-specific `rules` override path classification, blast radius, test
+ * expectations, reasons and thresholds.
+ */
 export function assessChangeRisk(
   input: ChangeRiskInput,
   rules?: ChangeRiskRules,
@@ -356,9 +360,7 @@ export function assessChangeRisk(
   const change = CHANGE_KIND_ORDER.filter((kind) => kinds.has(kind));
   const hasBehavior = change.some((kind) => BEHAVIOR_KINDS.has(kind));
   const hasTests = kinds.has("tests");
-  const behaviorExpectations = risks
-    .filter((risk) => [...risk.kinds].some((kind) => BEHAVIOR_KINDS.has(kind)))
-    .map((risk) => risk.testExpectation);
+  const behaviorExpectations = risks.flatMap((risk) => risk.behaviorExpectations);
   const tests: ChangeRiskTestState = incomplete
     ? "unknown"
     : files.length === 0 || !hasBehavior
@@ -370,7 +372,6 @@ export function assessChangeRisk(
           : "not-touched";
 
   const sensitive = detectSensitiveFiles(files);
-  const hasSensitive = sensitive.length > 0;
   const hasInfrastructure = kinds.has("infrastructure");
   const hasAutomation = kinds.has("automation");
   const hasApplication = kinds.has("application");
@@ -420,7 +421,6 @@ export function assessChangeRisk(
   if (truncations.length > 0) addReason("review context incomplete: truncated context");
   if (degraded.length > 0) addReason("review context incomplete: degraded prefetch");
   if (files.length === 0 && !incomplete) addReason("no changed files reported");
-  for (const reason of matchingRuleReasons(files, parsedRules)) addReason(reason);
   const sensitiveReasons = Array.from(
     new Set(
       sensitive
@@ -442,6 +442,7 @@ export function assessChangeRisk(
   if (hasDependencies) addReason("changed dependency manifests or lockfiles");
   if (hasConfiguration) addReason("changed configuration files");
   if (incomplete && hasApplication) addReason("changed application files");
+  for (const reason of matchingRuleReasons(files, parsedRules)) addReason(reason);
   if (
     !incomplete &&
     change.length > 0 &&

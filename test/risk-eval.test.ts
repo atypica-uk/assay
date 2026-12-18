@@ -68,6 +68,27 @@ describe("risk evaluation script", () => {
     }
   });
 
+  it("reports rule file read and parse errors before fetching", () => {
+    const missing = run(
+      ["--rules", "missing-risk-rules.json", "owner/repo#1"],
+      { GITHUB_TOKEN: "dummy-token" },
+    );
+    expect(missing.status).toBe(2);
+    expect(missing.stderr).toContain("Rules file could not be read");
+    expect(missing.stderr).not.toContain("dummy-token");
+
+    tempRoot = mkdtempSync(path.join(tmpdir(), "assay-risk-eval-"));
+    const malformed = path.join(tempRoot, "rules.yaml");
+    writeFileSync(malformed, "version: 1\nrules: [unterminated\n", "utf8");
+    const invalid = run(
+      ["--rules", malformed, "owner/repo#1"],
+      { GITHUB_TOKEN: "dummy-token" },
+    );
+    expect(invalid.status).toBe(2);
+    expect(invalid.stderr).toContain("Rules file is not valid JSON/YAML");
+    expect(invalid.stderr).not.toContain("dummy-token");
+  });
+
   it("reads refs from an input file after skipping comments and blanks", () => {
     tempRoot = mkdtempSync(path.join(tmpdir(), "assay-risk-eval-"));
     const input = path.join(tempRoot, "prs.txt");
