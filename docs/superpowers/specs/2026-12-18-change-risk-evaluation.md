@@ -2,6 +2,8 @@
 
 Issue: [#109](https://github.com/atypica-uk/assay/issues/109)
 
+> **Outcome:** evaluated and closed as not worth building; the prototype was removed. See [change-risk evaluation outcome](2026-12-18-change-risk-evaluation-outcome.md).
+
 ## Status
 
 Evaluation and design record only. This spec proposes a deterministic change-risk signal and how to validate it against real pull requests before implementing it.

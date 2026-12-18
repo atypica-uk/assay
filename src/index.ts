@@ -174,17 +174,4 @@ export {
   type FoundryEngineOptions,
 } from "./review/foundry/engine.js";
 export { runReview, type ReviewRun, type RunReviewOptions } from "./review/run.js";
-export {
-  assessChangeRisk,
-  changeRiskKinds,
-  changeRiskRulesSchema,
-  type ChangeRiskAssessment,
-  type ChangeRiskInput,
-  type ChangeRiskKind,
-  type ChangeRiskLevel,
-  type ChangeRiskRule,
-  type ChangeRiskRules,
-  type ChangeRiskStatus,
-  type ChangeRiskTestState,
-} from "./review/risk.js";
 export { VERSION } from "./version.js";
