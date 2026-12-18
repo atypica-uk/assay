@@ -356,6 +356,8 @@ export function buildPayload(
   compiled: CompiledReview,
   summary: SummaryDraft | undefined,
 ): ReviewPayload {
+  const boundedOverview = summary === undefined ? "" : boundOverview(summary.overview);
+  const usedFallback = boundedOverview === "";
   const residualRisks = Array.from(
     new Set([...(summary?.residualRisks ?? []), ...compiled.residualRisks]),
   ).slice(0, 20);
@@ -373,16 +375,18 @@ export function buildPayload(
     verifications: compiled.verifications,
     summary: {
       verdict: compiled.verdict,
-      overview:
-        summary === undefined
-          ? fallbackOverview(compiled)
-          : boundOverview(summary.overview) || fallbackOverview(compiled),
+      overview: usedFallback ? fallbackOverview(compiled) : boundedOverview,
       blockingFindingIds: compiled.blockingFindingIds,
       coverage: {
         finders: compiled.counts.finders,
         filesReviewed: compiled.counts.filesReviewed,
         filesSkipped: compiled.counts.filesSkipped,
-        notes: [...new Set(compiled.notes)].slice(0, 20),
+        notes: [
+          ...new Set([
+            ...compiled.notes,
+            ...(usedFallback ? ["summary step failed; used deterministic overview"] : []),
+          ]),
+        ].slice(0, 20),
       },
       residualRisks,
     },

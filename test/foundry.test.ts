@@ -595,6 +595,7 @@ describe("foundry compile", () => {
     expect(prompt).not.toContain("Refuted issue");
     expect(prompt).not.toContain("Unverified issue");
     expect(prompt).not.toContain("Low confidence issue");
+    expect(prompt).toContain("When there are no confirmed findings, state that briefly");
     expect(compiled.counts.lowConfidence).toBe(1);
   });
 
@@ -612,6 +613,9 @@ describe("foundry compile", () => {
     expect(payload.summary.overview).not.toContain("No confirmed findings");
     expect(payload.summary.overview).not.toContain("refuted");
     expect(payload.summary.overview).not.toContain("unverified");
+    expect(payload.summary.coverage.notes).toContain(
+      "summary step failed; used deterministic overview",
+    );
   });
 
   it("never approves around a blocker and honors maxFindings", () => {

@@ -313,9 +313,11 @@ host. The model never chooses the review event, comments or labels:
 
 - Payload verdicts map to `APPROVE`, `REQUEST_CHANGES` or `COMMENT`.
 - The posted review body is concise: the first sentence of the bounded
-  overview, a one-line outcome (`1 minor finding: <title>`), the verdict with
-  any policy outcome in plain words, and only confirmed findings that were not
-  posted inline. Coverage is shown only when it was reduced (skipped files,
+  overview, a one-line outcome when there are confirmed findings (for example
+  `1 minor finding: <title>`) or when the deterministic fallback overview is
+  used (`No confirmed findings.`), the verdict with any policy outcome in plain
+  words, and only confirmed findings that were not posted inline. Coverage is
+  shown only when it was reduced (skipped files,
   failed finders, degraded prefetch, truncated context); residual risks are not
   included in the posted body. `submit.display` can opt into cost, models,
   pipeline counts (candidates → merged findings, confirmed/refuted/unverified

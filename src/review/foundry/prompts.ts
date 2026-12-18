@@ -21,7 +21,7 @@ import { resolveCriteria } from "../criteria/index.js";
 import type { CredentialFinding } from "../preflight.js";
 
 /** Version of the prompt assets, bumped when instructions change materially. */
-export const PROMPT_VERSION = 1;
+export const PROMPT_VERSION = 2;
 
 const PROMPT_DIFF_CHARS = 120_000;
 const PROMPT_COMMIT_LIMIT = 50;
@@ -353,8 +353,9 @@ export function summarizerPrompt(input: SummaryInput): string {
   return `Summarize the review below for the pull-request author.
 
 Write a concise overview of what changed and the outcome in at most 3 sentences and 500
-characters. Mention only confirmed findings; do not restate coverage counts or residual risks in
-the overview. Do not invent findings, do not state a verdict, and do not claim that code was run.
+characters. When there are no confirmed findings, state that briefly; otherwise mention only
+confirmed findings. Do not restate coverage counts or residual risks in the overview, do not
+invent findings, do not state a verdict, and do not claim that code was run.
 List only distinct residual risks that are not already findings or the pull request description.
 
 Return exactly one JSON object:
