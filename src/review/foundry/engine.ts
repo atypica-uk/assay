@@ -30,13 +30,9 @@ import { reconcileCompiled } from "../reconcile.js";
 import type { ReviewTelemetry } from "../../telemetry/collector.js";
 import { createTelemetryPlugin } from "../../telemetry/plugin.js";
 import type { ReviewEngine, ReviewEngineOptions } from "../engine.js";
-import {
-  buildPayload,
-  compileFindings,
-  summaryInput,
-  type FinderResult,
-  type VerifierResult,
-} from "./compile.js";
+import { buildPayload, compileFindings, summaryInput } from "./compile.js";
+import { finderResults, groupFinderResults } from "./dedupe.js";
+import type { VerifierResult } from "./compile.js";
 import { contextForPrompt } from "./prompts.js";
 import {
   applySuggestionResults,
@@ -91,16 +87,6 @@ async function runToResult(
   return result;
 }
 
-function finderResults(
-  config: ResolvedAssayConfig,
-  artifacts: Readonly<Record<string, unknown>>,
-): FinderResult[] {
-  return Array.from({ length: config.review.finders }, (_, index) => ({
-    id: `finder-${index + 1}`,
-    drafts: artifacts[`findings-${index + 1}`],
-  }));
-}
-
 const verificationArtifactSchema = z.array(
   z.looseObject({
     item: z.looseObject({ key: z.string().min(1) }),
@@ -110,7 +96,7 @@ const verificationArtifactSchema = z.array(
 
 function verificationResults(
   artifact: unknown,
-  finders: readonly FinderResult[],
+  groupKeys: readonly string[],
 ): { verifications: Map<string, VerifierResult>; failures: string[] } {
   const verifications = new Map<string, VerifierResult>();
   const failures: string[] = [];
@@ -132,17 +118,13 @@ function verificationResults(
       failures.push(entry.item.key);
     }
   }
-  for (const finder of finders) {
-    if (!Array.isArray(finder.drafts)) continue;
-    for (let index = 0; index < finder.drafts.length; index += 1) {
-      const key = `${finder.id}:${index}`;
-      if (verifications.has(key)) continue;
-      verifications.set(key, {
-        status: "unknown",
-        reason: "Verifier failed or returned an invalid verdict.",
-      });
-      failures.push(key);
-    }
+  for (const key of groupKeys) {
+    if (verifications.has(key)) continue;
+    verifications.set(key, {
+      status: "unknown",
+      reason: "Verifier failed or returned an invalid verdict.",
+    });
+    failures.push(key);
   }
   return { verifications, failures };
 }
@@ -333,9 +315,10 @@ async function reviewWithFoundry(
       message: `No finder completed; refusing to produce a review${reasons === "" ? "" : ` (${reasons})`}`,
     });
   }
+  const groups = groupFinderResults(finderOutputs);
   const verified = verificationResults(
     findResult.artifacts["verification-results"],
-    finderOutputs,
+    groups.map((group) => group.key),
   );
   const dedupeStarted = Date.now();
   let compiled;

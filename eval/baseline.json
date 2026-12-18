@@ -29,17 +29,18 @@
     "ratio": 1
   },
   "usage": {
-    "inputTokens": 1210,
-    "outputTokens": 245,
-    "totalTokens": 1455,
-    "costUsd": 0.012400000000000001,
-    "turns": 12,
-    "attempts": 12
+    "inputTokens": 1090,
+    "outputTokens": 215,
+    "totalTokens": 1305,
+    "costUsd": 0.0109,
+    "costSource": "reported",
+    "turns": 11,
+    "attempts": 11
   },
   "latency": {
-    "totalMs": 11,
+    "totalMs": 13,
     "p50Ms": 1,
-    "p95Ms": 7
+    "p95Ms": 8
   },
   "perCase": [
     {
@@ -69,10 +70,11 @@
         "outputTokens": 20,
         "totalTokens": 180,
         "costUsd": 0.001,
+        "costSource": "reported",
         "turns": 2,
         "attempts": 2
       },
-      "wallMs": 7
+      "wallMs": 8
     },
     {
       "id": "deadline-escape",
@@ -115,10 +117,11 @@
         "outputTokens": 60,
         "totalTokens": 360,
         "costUsd": 0.003,
+        "costSource": "reported",
         "turns": 3,
         "attempts": 3
       },
-      "wallMs": 2
+      "wallMs": 3
     },
     {
       "id": "duplicate-drafts",
@@ -157,12 +160,13 @@
         "changedFiles": 2
       },
       "usage": {
-        "inputTokens": 480,
-        "outputTokens": 120,
-        "totalTokens": 600,
-        "costUsd": 0.006,
-        "turns": 4,
-        "attempts": 4
+        "inputTokens": 360,
+        "outputTokens": 90,
+        "totalTokens": 450,
+        "costUsd": 0.0045000000000000005,
+        "costSource": "reported",
+        "turns": 3,
+        "attempts": 3
       },
       "wallMs": 1
     },
@@ -193,11 +197,12 @@
         "outputTokens": 45,
         "totalTokens": 315,
         "costUsd": 0.0024000000000000002,
+        "costSource": "reported",
         "turns": 3,
         "attempts": 3
       },
       "wallMs": 1
     }
   ],
-  "recordedAt": "2026-12-15T10:42:38.578Z"
+  "recordedAt": "2026-12-18T09:43:32.856Z"
 }

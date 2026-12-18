@@ -365,6 +365,12 @@ ${untrusted(compact)}
 <<<END UNTRUSTED REVIEW DATA>>>`;
 }
 
+/** Finder agreement shown to the verifier as a signal, never as proof. */
+export interface VerifierAgreement {
+  raisedBy: number;
+  finders: number;
+}
+
 /** Builds the isolated verifier prompt for one finding and mode. */
 export function verifierPrompt(
   draft: FindingDraft,
@@ -372,6 +378,7 @@ export function verifierPrompt(
   config?: AssayConfig,
   hiddenFiles: readonly CredentialFinding[] = [],
   omittedDirectories: readonly string[] = [],
+  agreement?: VerifierAgreement,
 ): string {
   const instruction =
     mode === "refute"
@@ -380,9 +387,15 @@ export function verifierPrompt(
   const toolGuidance =
     config === undefined ? undefined : brokeredToolGuidance(config, "verify");
   const hiddenGuidance = workspaceGuidance(hiddenFiles, omittedDirectories);
+  const agreementLine =
+    agreement === undefined || agreement.finders <= 0
+      ? ""
+      : agreement.raisedBy > 1
+        ? `This candidate was independently raised by ${agreement.raisedBy} of ${agreement.finders} finders; treat agreement as a signal, not proof.`
+        : `This candidate was raised by ${agreement.raisedBy} of ${agreement.finders} finders.`;
   return `${instruction}
 
-${hiddenGuidance === "" ? "" : `${hiddenGuidance}\n`}${toolGuidance === undefined ? "" : `${toolGuidance}\n`}Return exactly one strict JSON object and no other text:
+${agreementLine === "" ? "" : `${agreementLine}\n`}${hiddenGuidance === "" ? "" : `${hiddenGuidance}\n`}${toolGuidance === undefined ? "" : `${toolGuidance}\n`}Return exactly one strict JSON object and no other text:
 {
   "verdict": "confirmed" | "refuted",
   "reason": "concise explanation grounded in the repository",
