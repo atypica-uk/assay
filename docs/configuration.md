@@ -379,6 +379,24 @@ Example:
 | `brokeredTools.httpGet.stages.verify.hosts[]` | required when stage present | none | Same exact host allowlist for verifiers (`verify` stage). |
 | `brokeredTools.httpGet.stages.suggest.hosts[]` | required when stage present | none | Same exact host allowlist for suggestion author/vetter runs (`suggest` stage). |
 
+Because these first-party plugins accept host-process policy/audit callbacks,
+and their 0.2.0 releases omit the sidecar descriptor fail-closed when callbacks
+are configured, Assay sets Foundry's explicit `runtime.broker.mode: "host"`
+compatibility option whenever `brokeredTools` is enabled. Foundry 0.2.17
+defaults isolated mode to its sidecar broker and rejects callback-only plugin
+descriptors in that mode; host mode remains valid because the plugins also
+supply `execute`. The agent container remains isolated and networkless;
+brokered handlers run in the trusted host process under the per-stage policy
+until Foundry's narrowly typed declarative hooks replace those callbacks
+(Foundry FUP-28).
+
+In that host compatibility mode `http_get` still enforces the exact per-stage
+host allowlist, redirect refusal and preflight rejection of private/reserved
+addresses, but it does not pin the resolved address across the fetch (the
+DNS-rebinding residual) and permits HTTP(S); Foundry sidecar mode would enforce
+HTTPS-only and pinned-address SSRF/TLS controls in the host relay. Migrating
+Assay to sidecar mode is tracked as FUP-7.
+
 The GitHub tool uses the host-side GitHub-shaped token from
 `github.tokenEnv`; a missing or non-GitHub token fails before Foundry starts.
 `http_get` redirects are refused (`maxRedirects: 0`). Tool calls are

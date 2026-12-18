@@ -179,7 +179,8 @@ Vertex token minting. See [Action](action.md#google-authentication-with-google-g
 for the workflow order and permissions. The embedded runtime shares the host
 environment, so ADC files and host OpenCode plugins are readable by the agent;
 the isolated mode credential boundary ships with isolated mode, and optional
-brokered tools use the host-side plugin broker. See [Troubleshooting](troubleshooting.md#model-errors)
+brokered tools use the host-side plugin broker compatibility mode
+(`runtime.broker.mode: "host"`, required for their policy/audit callbacks). See [Troubleshooting](troubleshooting.md#model-errors)
 for `REVIEW_FAILED` diagnostics and [Security](security.md) for the credential
 boundary.
 

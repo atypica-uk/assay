@@ -45,7 +45,13 @@ const engine = createFoundryReviewEngine({
 Caller-supplied plugins execute trusted host code in every runtime mode; treat
 adding one as adding a dependency. Brokered-tool plugins remain isolated-only
 and are configured separately through `brokeredTools` (see
-[Configuration](configuration.md#brokered-tool-fields)).
+[Configuration](configuration.md#brokered-tool-fields)). Assay enables Foundry's
+host broker compatibility mode only when its own `brokeredTools` are configured;
+that mode is global for the run, so caller-supplied brokered tools alongside
+Assay's built-in ones must supply `execute`. When Assay's `brokeredTools` are
+off, Foundry's default sidecar broker remains selected and caller-supplied
+brokered tools must supply a sidecar descriptor (callback-only plugins fail
+closed).
 
 Assay intentionally does not resolve arbitrary plugin package names from
 `assay.json`. `assay.json` is trusted repository configuration for the declared

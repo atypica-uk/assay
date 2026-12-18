@@ -49,9 +49,9 @@
     "check": "npm run typecheck && npm test && npm run build && npm run docs-check"
   },
   "dependencies": {
-    "@atypica/foundry": "0.2.16",
-    "@atypica/foundry-plugin-github": "0.1.1",
-    "@atypica/foundry-plugin-http-get": "0.1.2",
+    "@atypica/foundry": "0.2.17",
+    "@atypica/foundry-plugin-github": "0.2.0",
+    "@atypica/foundry-plugin-http-get": "0.2.0",
     "@atypica/foundry-plugin-vertex": "0.1.2",
     "@opencode/client": "2.5.1",
     "@opencode/sdk": "2.5.1",
