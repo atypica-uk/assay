@@ -528,7 +528,7 @@ into public issues.
 ```sh
 mise install
 mise run install
-mise run check   # typecheck, tests, build
+mise run check   # typecheck, tests, build, docs-check
 ```
 
 Unit and workflow tests use a scripted Foundry runtime and stubbed GitHub API,
