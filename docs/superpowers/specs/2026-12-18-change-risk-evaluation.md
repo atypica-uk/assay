@@ -14,9 +14,9 @@ Assay reports finding `severity` and verifier `confidence`. Neither answers "how
 
 - `src/context/risk.ts` detects sensitive paths (`.env`, credential paths, key material, CI workflows, container builds) and automation/CI paths.
 - `review.level: auto` (`src/review/profile.ts`) already uses draft state, sensitive files, file count and diff size to choose review depth.
-- `ReviewContext.files` carries per-file path, previous path, status, additions, deletions and binary state, alongside the diff, commits, PR metadata and truncation/degraded markers.
+- `ReviewContext.files` carries per-file path, previous path, status, additions, deletions and binary state; the context also carries the diff, commits, PR metadata and top-level `truncations`, `degraded` and `filesSkipped` markers.
 - Policy conditions (`docs/policy.md`) already support `classifiers`, `sensitivePaths`, `automation`, `minFiles` and `minChangedLines`.
-- `submit.display` controls detail blocks in `Review details`, but there is no risk or size display option today.
+- `submit.display` controls the optional detail blocks and inline/body detail options, but there is no risk or size display option today.
 
 ## Proposed answers to the evaluation questions
 
@@ -27,7 +27,8 @@ Per-PR, separate dimensions, with an optional derived display level:
 - `change`: one or more of `docs`, `tests`, `application`, `configuration`, `infrastructure`, `automation`, `dependencies`, `mixed`.
 - `blastRadius`: `low`, `medium` or `high` from sensitive/shared paths, cross-cutting scope, size and configuration/infrastructure involvement.
 - `tests`: `touched`, `not-touched` or `not-applicable` (for example docs-only changes). "Tests touched" must not be presented as "covered".
-- `level`: `low`, `medium` or `high` derived from the dimensions for compact display.
+- `level`: `low`, `medium`, `high` or `unknown` derived from the dimensions for compact display.
+- `status`: `complete`, `partial` or `unknown` for context completeness.
 - `reasons`: a small bounded list of fixed explanations, for example "changed automation/CI configuration" or "application code changed without test-file changes".
 
 Avoid a numeric 0–100 score until calibration data exists. It implies precision the heuristics cannot support. Do not attach risk per finding: findings already carry severity and confidence, and a finding can be real (high confidence) while low impact.
@@ -36,10 +37,10 @@ Avoid a numeric 0–100 score until calibration data exists. It implies precisio
 
 Deterministic host heuristics first:
 
-- Pure function over `ReviewContext` (bounded files, nodes, diff statistics and truncation/degraded markers), reusing existing risk helpers and path categories.
+- Pure function over `ReviewContext` (bounded changed-file metadata, diff statistics and truncation/degraded markers), reusing existing risk helpers and path categories.
 - Repository-specific path categories belong in config or policy classifiers rather than hardcoded universal rules. Generic defaults should cover common documentation, test, dependency-lockfile, IaC/migration and CI paths, but projects vary.
 - No extra model call or prompt in v1: deterministic output is explainable, testable, cheap and has no new prompt-injection surface.
-- If the context is truncated or degraded, report `unknown`/`partial` instead of `low`. Missing files must not look safe.
+- If the context is truncated or degraded (for example `filesSkipped > 0`, diff truncation or `degraded` entries), set `status` to `partial` and `level` to `unknown` with an "incomplete review context" reason; if no usable metadata exists use `status: "unknown"`. Missing files must not look safe.
 - Keep PR size as a separate input/reason, not the risk score itself: a large docs-only PR is not high risk.
 
 ### Policy gate or display/telemetry only?
@@ -58,6 +59,7 @@ Display/telemetry only at first, off by default. Existing policy conditions can 
 
 ```json
 {
+  "status": "complete",
   "level": "high",
   "dimensions": {
     "change": ["application", "automation"],
