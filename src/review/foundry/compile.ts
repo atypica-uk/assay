@@ -14,6 +14,7 @@ import {
 } from "../../contracts/review.js";
 import type { ReviewContext } from "../../context/context.js";
 import { AssayError } from "../../errors.js";
+import { DETERMINISTIC_SUMMARY_NOTE } from "../notes.js";
 import { boundOverview } from "../text.js";
 import { groupFinderResults, type FinderResult } from "./dedupe.js";
 import type { SummaryInput } from "./prompts.js";
@@ -356,6 +357,8 @@ export function buildPayload(
   compiled: CompiledReview,
   summary: SummaryDraft | undefined,
 ): ReviewPayload {
+  const boundedOverview = summary === undefined ? "" : boundOverview(summary.overview);
+  const usedFallback = boundedOverview === "";
   const residualRisks = Array.from(
     new Set([...(summary?.residualRisks ?? []), ...compiled.residualRisks]),
   ).slice(0, 20);
@@ -373,16 +376,18 @@ export function buildPayload(
     verifications: compiled.verifications,
     summary: {
       verdict: compiled.verdict,
-      overview:
-        summary === undefined
-          ? fallbackOverview(compiled)
-          : boundOverview(summary.overview) || fallbackOverview(compiled),
+      overview: usedFallback ? fallbackOverview(compiled) : boundedOverview,
       blockingFindingIds: compiled.blockingFindingIds,
       coverage: {
         finders: compiled.counts.finders,
         filesReviewed: compiled.counts.filesReviewed,
         filesSkipped: compiled.counts.filesSkipped,
-        notes: [...new Set(compiled.notes)].slice(0, 20),
+        notes: [
+          ...new Set([
+            ...(usedFallback ? [DETERMINISTIC_SUMMARY_NOTE] : []),
+            ...compiled.notes,
+          ]),
+        ].slice(0, 20),
       },
       residualRisks,
     },

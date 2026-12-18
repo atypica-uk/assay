@@ -445,7 +445,7 @@ describe("submission plan", () => {
     expect(plan.body.length).toBeLessThan(600);
   });
 
-  it("says no confirmed findings when every candidate was refuted or unverified", () => {
+  it("omits the standalone no-confirmed-findings line when the overview states the outcome", () => {
     const refutedOnly = payload();
     const confirmedId = refutedOnly.findings[0]!.id;
     refutedOnly.findings = refutedOnly.findings.filter((finding) => finding.id !== confirmedId);
@@ -454,9 +454,11 @@ describe("submission plan", () => {
     );
     refutedOnly.summary.verdict = "approve";
     refutedOnly.summary.blockingFindingIds = [];
-    refutedOnly.summary.overview = "Review complete.";
+    refutedOnly.summary.overview = "The review reported no confirmed findings.";
     const refutedPlan = planSubmission(refutedOnly, config());
-    expect(refutedPlan.body).toContain("No confirmed findings.");
+    expect(refutedPlan.body).toBe(
+      `The review reported no confirmed findings.\n\n**Verdict:** approve\n\n${refutedPlan.marker}`,
+    );
     expect(refutedPlan.body).not.toContain("could not be verified");
     expect(refutedPlan.body).not.toContain("No test covers cancelled retries");
     expect(refutedPlan.comments).toEqual([]);
@@ -469,12 +471,29 @@ describe("submission plan", () => {
     }));
     unverifiedOnly.summary.verdict = "comment";
     const unverifiedPlan = planSubmission(unverifiedOnly, config());
-    expect(unverifiedPlan.body).toContain("No confirmed findings.");
     expect(unverifiedPlan.body).toContain(
-      "1 candidate finding could not be verified and was not published.",
+      "The review reported no confirmed findings.\n\n**Verdict:** comment\n\n1 candidate finding could not be verified and was not published.",
     );
+    expect(unverifiedPlan.body).not.toContain("No confirmed findings.");
     expect(unverifiedPlan.body).not.toContain("No test covers cancelled retries");
     expect(unverifiedPlan.comments).toEqual([]);
+  });
+
+  it("keeps the no-confirmed-findings outcome line for the deterministic fallback overview", () => {
+    const fallback = payload();
+    const confirmedId = fallback.findings[0]!.id;
+    fallback.findings = fallback.findings.filter((finding) => finding.id !== confirmedId);
+    fallback.verifications = fallback.verifications.filter(
+      (entry) => entry.findingId !== confirmedId,
+    );
+    fallback.summary.verdict = "approve";
+    fallback.summary.blockingFindingIds = [];
+    fallback.summary.overview = "Reviewed 2 file(s) with 1 finder(s).";
+    fallback.summary.coverage.notes = ["summary step failed; used deterministic overview"];
+    const plan = planSubmission(fallback, config());
+    expect(plan.body).toContain(
+      "Reviewed 2 file(s) with 1 finder(s).\n\nNo confirmed findings.\n\n**Verdict:** approve",
+    );
   });
 
   it("keeps the disclosure line before truncated findings and hides internal failure notes", () => {

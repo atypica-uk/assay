@@ -9,6 +9,7 @@ import {
 import type { ReviewContext } from "../context/context.js";
 import { AssayError } from "../errors.js";
 import { parseDiffChangedLines, suggestionAnchorValid } from "../review/diff.js";
+import { DETERMINISTIC_SUMMARY_NOTE } from "../review/notes.js";
 import { formatPolicyOutcome } from "../review/policy.js";
 import { boundOverview, isRepetitiveDetail } from "../review/text.js";
 import { GitHubApiError, GitHubClient, type GitHubResponse } from "./client.js";
@@ -388,11 +389,18 @@ function reviewBody(
   const policy = payload.summary.policy;
   const verdictSuffix =
     policy === undefined ? "" : ` (${formatPolicyOutcome(policy)})`;
+  const deterministicFallback = payload.summary.coverage.notes.includes(
+    DETERMINISTIC_SUMMARY_NOTE,
+  );
   const blocks: string[] = [
     sanitizeUntrusted(shortOverview === "" ? "Review completed." : shortOverview),
-    severitySummary(confirmed, payload.summary.blockingFindingIds),
-    `**Verdict:** ${payload.summary.verdict.replace("_", " ")}${verdictSuffix}`,
   ];
+  if (confirmed.length > 0 || deterministicFallback) {
+    blocks.push(severitySummary(confirmed, payload.summary.blockingFindingIds));
+  }
+  blocks.push(
+    `**Verdict:** ${payload.summary.verdict.replace("_", " ")}${verdictSuffix}`,
+  );
   const disclosures: string[] = [];
   if (unknownCandidates > 0) {
     const noun = unknownCandidates === 1 ? "candidate finding" : "candidate findings";

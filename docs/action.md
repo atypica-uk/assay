@@ -65,10 +65,12 @@ The host owns all writes:
 
 - Payload verdicts map to `APPROVE`, `REQUEST_CHANGES` or `COMMENT`.
 - The posted review body is concise: the first sentence of the bounded
-  overview, one outcome line (for example `1 minor finding: <title>` or
-  `2 findings: 1 major, 1 minor`), the verdict with any policy outcome in plain
-  words (for example `(policy gate; would have been: approve)`), and only
-  confirmed findings that could not be posted inline. Coverage appears only
+  overview, one outcome line when there are confirmed findings (for example
+  `1 minor finding: <title>` or `2 findings: 1 major, 1 minor`) or when the
+  deterministic fallback overview is used (`No confirmed findings.`), the
+  verdict with any policy outcome in plain words (for example
+  `(policy gate; would have been: approve)`), and only confirmed findings that
+  could not be posted inline. Coverage appears only
   when it was reduced (skipped files, failed finders, degraded prefetch,
   truncated context) and is omitted from the body when
   `submit.display.coverageNotes` is `summaryOnly`; policy gate/clamp notes stay
