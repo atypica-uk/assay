@@ -9,7 +9,11 @@ import {
 } from "@atypica/foundry";
 import { describe, expect, it } from "vitest";
 import { limitsSchema, assayConfigSchema } from "../src/config/config.js";
-import { parseReviewPayload, type ReviewPayload } from "../src/contracts/review.js";
+import {
+  findingId,
+  parseReviewPayload,
+  type ReviewPayload,
+} from "../src/contracts/review.js";
 import { loadContext } from "../src/context/context.js";
 import { AssayError } from "../src/errors.js";
 import {
@@ -376,6 +380,10 @@ describe("foundry compile", () => {
       },
     );
     expect(compiled.findings).toHaveLength(1);
+    expect(compiled.findings[0]!.sources).toEqual([
+      { finder: 1, findingId: findingId(left) },
+      { finder: 2, findingId: findingId(right) },
+    ]);
     expect(compiled.verifications).toHaveLength(1);
     expect(compiled.verifications[0]!.status).toBe("unknown");
     expect(compiled.verifications[0]!.reason).toContain("Verifiers disagreed");
@@ -1215,6 +1223,7 @@ describe("foundry engine", () => {
     expect(verifierPrompt).toContain("raised by 2 of 2 finders");
     expect(payload.findings).toHaveLength(1);
     expect(payload.findings[0]!.title).toBe(left.title);
+    expect(payload.findings[0]!.sources?.map((source) => source.finder)).toEqual([1, 2]);
     expect(payload.verifications).toHaveLength(1);
     expect(payload.verifications[0]!.status).toBe("confirmed");
     expect(payload.summary.verdict).toBe("request_changes");

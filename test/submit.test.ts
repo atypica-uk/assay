@@ -744,11 +744,11 @@ describe("submission plan", () => {
       "- **Models:** find=anthropic/claude-opus, verify=anthropic/claude-sonnet, summarize=anthropic/claude-haiku",
     );
     expect(custom.body).toContain(
-      "- **Pipeline:** 2 finders, 1 confirmed, 1 refuted, 0 unverified, 0 deduplicated",
+      "- **Pipeline:** 2 finders, 2 candidates, 1 confirmed, 1 refuted, 0 unverified, 0 reconciliation duplicates",
     );
     expect(custom.body).toContain("**Refuted candidates (1):**");
     expect(custom.body).toContain("<details><summary>Show 1 title</summary>");
-    expect(custom.body).toContain("  - No test covers cancelled retries");
+    expect(custom.body).toContain("  - No test covers cancelled retries · finder 2");
     expect(custom.body).not.toContain("Cancellation is exercised");
     expect(custom.body.indexOf("### Coverage")).toBeLessThan(
       custom.body.indexOf("<details><summary>Review details</summary>"),
@@ -865,7 +865,38 @@ describe("submission plan", () => {
     });
     const plan = planSubmission(source, config({ submit: { display: { pipeline: true } } }));
     expect(plan.body).toContain("2 findings: 1 major, 1 minor (1 blocking)");
-    expect(plan.body).toContain("2 confirmed, 1 refuted, 0 unverified, 1 deduplicated");
+    expect(plan.body).toContain(
+      "- **Pipeline:** 2 finders, 3 candidates, 2 confirmed, 1 refuted, 0 unverified, 1 reconciliation duplicate",
+    );
+  });
+
+  it("shows merged sources and agreement in review details and findings", () => {
+    const source = payload();
+    const anchored = source.findings[0]!;
+    anchored.sources = [
+      { finder: 1, findingId: anchored.id },
+      { finder: 2, findingId: "F-aaaaaaaaaaaa" },
+    ];
+    const plan = planSubmission(
+      source,
+      config({ submit: { display: { pipeline: true, refuted: true } } }),
+    );
+    expect(plan.comments[0]!.body).toContain("· raised by 2 of 2 finders");
+    expect(plan.body).toContain(
+      "- **Pipeline:** 2 finders, 3 candidates → 2 after dedupe (1 merged), 1 confirmed, 1 refuted, 0 unverified, 0 reconciliation duplicates",
+    );
+    expect(plan.body).toContain("  - No test covers cancelled retries · finder 2");
+
+    const unanchored = payload();
+    unanchored.findings[1]!.sources = [
+      { finder: 1, findingId: unanchored.findings[1]!.id },
+      { finder: 2, findingId: "F-bbbbbbbbbbbb" },
+    ];
+    unanchored.verifications[1]!.status = "confirmed";
+    const unanchoredPlan = planSubmission(unanchored, config());
+    expect(unanchoredPlan.body).toContain(
+      "- **minor** · tests · No test covers cancelled retries — unanchored · confirmed · raised by 2 of 2 finders",
+    );
   });
 
   it("omits inline comments when disabled and only posts confirmed anchored findings", () => {

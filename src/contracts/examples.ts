@@ -80,6 +80,7 @@ export const REVIEW_PAYLOAD_EXAMPLE = {
           "for (let attempt = 0; attempt < retries; attempt += 1) {\n  if (Date.now() >= deadline) break;\n  // ...\n}",
         rationale: "Check the deadline at the top of each retry.",
       },
+      sources: [{ finder: 1, findingId: findingId(anchored) }],
     },
     {
       id: findingId(unanchored),
@@ -98,6 +99,7 @@ export const REVIEW_PAYLOAD_EXAMPLE = {
         },
       ],
       suggestion: null,
+      sources: [{ finder: 2, findingId: findingId(unanchored) }],
     },
   ],
   verifications: [

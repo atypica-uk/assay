@@ -83,11 +83,12 @@ GitHub review.
 GitHub Action / local runner
   ├─ access and policy checks
   ├─ checkout and deterministic PR prefetch
-  ├─ Foundry workflow (isolated)
-  │    ├─ find
-  │    ├─ verify / refute
-  │    ├─ dedupe and summarize
-  │    └─ optional author / vet suggestions
+  ├─ Foundry find workflow (isolated)
+  │    ├─ concurrent finders
+  │    ├─ host dedupe (near-duplicates merged once)
+  │    └─ verify / refute
+  ├─ optional suggestion workflow
+  ├─ summary workflow
   └─ deterministic submit, annotations and telemetry
 ```
 
@@ -317,9 +318,12 @@ host. The model never chooses the review event, comments or labels:
   posted inline. Coverage is shown only when it was reduced (skipped files,
   failed finders, degraded prefetch, truncated context); residual risks are not
   included in the posted body. `submit.display` can opt into cost, models,
-  pipeline counts and a refuted list in one collapsed `Review details` block.
-  Full detail stays in the JSON payload; the job summary keeps the bounded
-  overview, counts, coverage and usage.
+  pipeline counts (candidates → merged findings, confirmed/refuted/unverified
+  and reconciliation duplicates) and a refuted list in one collapsed
+  `Review details` block; merged findings show `raised by N of M finders` and
+  refuted candidates list their finder indices. Full detail, including
+  per-finding `sources` attribution, stays in the JSON payload; the job summary
+  keeps the bounded overview, counts, coverage and usage.
 - Confirmed anchored findings become concise inline comments with severity,
   criterion, title, the finding statement, a collapsed `Why` block with the
   verifier's reasoning, collapsible `Evidence (n)` and the suggestion;
@@ -454,8 +458,12 @@ review payload. A payload is rejected when:
 - a `request_changes` verdict has no blocking findings.
 
 Findings without an anchor are kept and reported through
-`partitionFindings`, never silently dropped. `REVIEW_PAYLOAD_EXAMPLE` is the
-shared valid fixture for parser tests and future prompt examples.
+`partitionFindings`, never silently dropped. Findings emitted by the workflow
+carry optional `sources` entries `{ finder, findingId }` recording each
+original finder candidate merged into the final finding; merged inline
+comments expose the same attribution as `raised by N of M finders`.
+`REVIEW_PAYLOAD_EXAMPLE` is the shared valid fixture for parser tests and
+future prompt examples.
 
 ## GitHub Action
 

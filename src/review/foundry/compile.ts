@@ -184,6 +184,10 @@ export function compileFindings(
       ...group.draft,
       evidence: group.draft.evidence,
       ...(group.draft.suggestion === undefined ? {} : { suggestion: group.draft.suggestion }),
+      sources: group.sources.map((source) => ({
+        finder: source.finder,
+        findingId: source.findingId,
+      })),
     };
     const verifierConfidence = verdict.confidence ?? 0;
     let status = verdict.status;

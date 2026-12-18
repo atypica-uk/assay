@@ -90,10 +90,17 @@ function refineFinding(
 /** A finder's finding before the host assigns an id and verification. */
 export const findingDraftSchema = findingBaseSchema.superRefine(refineFinding);
 
+/** One original finder candidate merged into a review finding. */
+export const findingSourceSchema = z.strictObject({
+  finder: z.number().int().min(1).max(32),
+  findingId: z.string().regex(findingIdPattern, "must look like F-<12 hex characters>"),
+});
+
 /** One review finding, anchored or explicitly unanchored. */
 export const findingSchema = findingBaseSchema
   .extend({
     id: z.string().regex(findingIdPattern, "must look like F-<12 hex characters>"),
+    sources: z.array(findingSourceSchema).min(1).max(800).optional(),
   })
   .superRefine(refineFinding);
 
@@ -332,6 +339,8 @@ export type Suggestion = z.infer<typeof suggestionSchema>;
 /** One review finding. */
 /** A finder draft before normalization. */
 export type FindingDraft = z.infer<typeof findingDraftSchema>;
+/** One original finder candidate merged into a finding. */
+export type FindingSource = z.infer<typeof findingSourceSchema>;
 
 /** One review finding. */
 export type Finding = z.infer<typeof findingSchema>;

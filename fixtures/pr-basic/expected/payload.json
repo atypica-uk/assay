@@ -36,7 +36,13 @@
         "replacement": "for (let attempt = 0; attempt < retries; attempt += 1) {\n  if (Date.now() >= deadline) break;\n  // fetch attempt\n}",
         "rationale": "Stop retrying once the deadline has passed."
       },
-      "id": "F-9084dbacf24f"
+      "id": "F-9084dbacf24f",
+      "sources": [
+        {
+          "finder": 1,
+          "findingId": "F-9084dbacf24f"
+        }
+      ]
     }
   ],
   "verifications": [

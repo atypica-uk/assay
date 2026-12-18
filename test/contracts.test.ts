@@ -35,6 +35,27 @@ describe("review contract", () => {
     expect(reviewPayloadSchema.safeParse(parsed).success).toBe(true);
   });
 
+  it("accepts optional finder sources and rejects malformed attribution", () => {
+    const source = payload();
+    source.findings[0]!.sources = [
+      { finder: 1, findingId: source.findings[0]!.id },
+      { finder: 2, findingId: "F-000000000000" },
+    ];
+    expect(parseReviewPayload(source).findings[0]!.sources).toHaveLength(2);
+
+    const empty = payload();
+    empty.findings[0]!.sources = [];
+    invalid(empty);
+
+    const badFinder = payload();
+    badFinder.findings[0]!.sources = [{ finder: 0, findingId: badFinder.findings[0]!.id }];
+    invalid(badFinder);
+
+    const badId = payload();
+    badId.findings[0]!.sources = [{ finder: 1, findingId: "not-an-id" }];
+    invalid(badId);
+  });
+
   it("rejects unknown fields anywhere", () => {
     invalid({ ...payload(), extra: true });
     const withExtraFinding = payload();
