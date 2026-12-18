@@ -75,8 +75,8 @@ Rules:
   section in `docs/followups.md` with the PR number, so the audit trail
   survives.
 - IDs are unique within `docs/followups.md` and are never reused.
-- Release-gating deferrals belong in a tracked GitHub issue (named in
-  `docs/followups.md` or the release notes), not in PR comments alone.
+- Release-gating deferrals belong in a tracked GitHub issue linked from
+  `docs/followups.md`, not in PR comments alone.
 - Do not invent a new follow-up file per task; extend `docs/followups.md`.
 - The rule applies to documentation gaps, test gaps, security residuals and
   "nice to have" items equally.
@@ -89,14 +89,17 @@ the authoritative checklist; run it in full, including:
 ```sh
 mise run check
 npm run test:fixtures   # when fixtures or golden traces changed
+npm run eval            # when review/eval behaviour, corpus, thresholds or baseline changed
 npm run smoke:pack      # when packaging, CLI, Action or public API changed
+npm run release:check   # when version, changelog or release metadata changed
 ```
 
-Plus: behaviour changes have tests, public API/config/CLI/Action changes carry
-JSDoc and updated docs, affected `docs/` pages are updated, any deferred item is
-persisted as above, and the PR has an independent review pass with an explicit
-reviewer verdict recorded on the PR as described under "Independent review
-before merge".
+Plus: behaviour changes have tests; new or changed public API exports carry
+JSDoc; config/CLI/Action changes update their schema, usage/help or description
+documentation and affected `docs/` pages; any deferred item is persisted as
+above; and the PR has an independent review pass with an explicit reviewer
+verdict recorded on the PR as described under "Independent review before
+merge".
 
 ## Code conventions
 
@@ -121,7 +124,7 @@ before merge".
 - `test/` — offline unit, scripted workflow, CLI and GitHub tests;
   `test/live/*.live.test.ts` are opt-in and skipped by default.
 - `fixtures/` — PR and review-plan golden fixtures; expected output lives in
-  `fixtures/pr-basic/expected/` and `fixtures/review-plans/`.
+  `fixtures/pr-basic/expected/` and `fixtures/review-plans/*/expected/plan.json`.
 - `docs/` — hand-written guides; `docs/followups.md` tracks known gaps,
   `docs/testing.md` describes test layers and live gates, and
   `docs/release.md` covers releases. `docs/superpowers/specs/` and

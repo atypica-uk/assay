@@ -23,7 +23,7 @@ Run tasks with `mise run <task>`:
 | `test`             | `vitest run` (unit and golden fixture suites).            |
 | `build`            | Bundle with tsup.                                         |
 | `check`            | Typecheck, full test suite, build and `docs-check`.       |
-| `example`          | Build, then run a keyless fixture dry run.                |
+| `example`          | Build, then run a keyless fixture dry run (verdict exits 10; mise may report an error). |
 
 Additional scripts:
 
@@ -32,6 +32,7 @@ npm run test:unit      # unit tests without the golden fixture suite
 npm run test:fixtures  # golden fixture payload, telemetry and event trace
 npm run fixtures:update # intentionally regenerate golden expectations
 npm run docs-check     # links, anchors and documentation JSON/YAML examples
+npm run eval           # build, then replay evaluation corpus against thresholds/baseline
 npm run smoke:pack     # pack and clean-install smoke test
 npm run release:check  # version, changelog and release metadata agreement
 ```
@@ -39,7 +40,9 @@ npm run release:check  # version, changelog and release metadata agreement
 `mise run check` runs typecheck, the full test suite, build and `docs-check`.
 Test layers, fixture updates and opt-in live checks are described in
 [docs/testing.md](docs/testing.md). Live tests are opt-in and are not part of
-the default checks.
+the default checks. The fixture dry run returns verdict exit code `10`
+(`comment`), so mise may label `mise run example` as failed even when the run
+itself succeeds.
 
 ## Definition of done
 
@@ -47,11 +50,11 @@ A change is ready to merge when:
 
 - [ ] `mise run check` passes.
 - [ ] `npm run test:fixtures` passes when fixtures or golden expectations changed; review intentional `npm run fixtures:update` diffs.
+- [ ] `npm run eval` passes when review/eval behaviour, corpus, thresholds or baseline changes.
 - [ ] `npm run smoke:pack` passes when packaging, CLI, Action or public API changes.
 - [ ] `npm run release:check` passes when version, changelog or release metadata changes.
 - [ ] Behaviour changes have tests.
-- [ ] New or changed public API, config fields, CLI flags or Action inputs have JSDoc and updated documentation.
-- [ ] Affected `docs/` pages and fixtures/examples are updated.
+- [ ] New or changed public API exports have JSDoc; config fields, CLI flags and Action inputs have updated schema, usage/help or description documentation and affected `docs/` pages.
 - [ ] Deferred findings are fixed, or persisted in `docs/followups.md` or a tracked issue with the location named (see `AGENTS.md`).
 - [ ] No credentials, `.env` files, machine-specific paths or customer/repository names are in the diff.
 - [ ] Independent review completed and an explicit `approve` verdict recorded on the PR (see `AGENTS.md`).
