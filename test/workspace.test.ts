@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,6 +10,7 @@ import { noopReviewEngine, type ReviewEngineOptions } from "../src/review/engine
 import { createFoundryReviewEngine } from "../src/review/foundry/engine.js";
 import { runReview } from "../src/review/run.js";
 import { checkWorkspaceHead } from "../src/review/workspace.js";
+import { runGit } from "./helpers/git.js";
 
 const repoRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const fixture = path.join(repoRoot, "fixtures/pr-basic");
@@ -42,11 +42,7 @@ function gitEnv(): NodeJS.ProcessEnv {
 }
 
 function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-C", cwd, ...args], {
-    encoding: "utf8",
-    env: gitEnv(),
-    stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
+  return runGit(cwd, gitEnv(), ...args);
 }
 
 function makeRepo(name = "repo"): { dir: string; sha: string } {

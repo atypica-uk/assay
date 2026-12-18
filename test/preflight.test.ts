@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -50,6 +49,7 @@ import {
   hiddenCredentialsWarning,
   prepareIsolatedWorkspace,
 } from "../src/review/preflight.js";
+import { runGit } from "./helpers/git.js";
 
 const repoRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const fixture = path.join(repoRoot, "fixtures/pr-basic");
@@ -79,17 +79,17 @@ function write(file: string, content = "secret-value"): void {
 }
 
 function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-C", cwd, ...args], {
-    encoding: "utf8",
-    env: {
+  return runGit(
+    cwd,
+    {
       ...process.env,
       GIT_AUTHOR_NAME: "Assay Test",
       GIT_AUTHOR_EMAIL: "assay@example.test",
       GIT_COMMITTER_NAME: "Assay Test",
       GIT_COMMITTER_EMAIL: "assay@example.test",
     },
-    stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
+    ...args,
+  );
 }
 
 function snapshot(root: string): Record<string, string> {
@@ -854,6 +854,13 @@ describe("tracked files in dependency directories", () => {
     } finally {
       view.cleanup();
     }
+  });
+
+  it("runs Git commands with auto-maintenance disabled", () => {
+    const dir = temp();
+    git(dir, "init", "-q");
+    expect(git(dir, "config", "--type=int", "--get", "gc.auto")).toBe("0");
+    expect(git(dir, "config", "--type=bool", "--get", "maintenance.auto")).toBe("false");
   });
 
   it("reports tracked symlinks omitted from skipped directories", () => {

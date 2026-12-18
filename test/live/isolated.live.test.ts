@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -22,6 +22,7 @@ import { parseReviewPayload } from "../../src/contracts/review.js";
 import { loadContext } from "../../src/context/context.js";
 import { createFoundryReviewEngine } from "../../src/review/foundry/engine.js";
 import { resolveReviewProfile } from "../../src/review/profile.js";
+import { runGit } from "../helpers/git.js";
 
 const repoRoot = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const live = process.env.ASSAY_LIVE === "1";
@@ -37,17 +38,17 @@ afterEach(() => {
 });
 
 function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-C", cwd, ...args], {
-    encoding: "utf8",
-    env: {
+  return runGit(
+    cwd,
+    {
       ...process.env,
       GIT_AUTHOR_NAME: "Assay Live",
       GIT_AUTHOR_EMAIL: "assay@example.test",
       GIT_COMMITTER_NAME: "Assay Live",
       GIT_COMMITTER_EMAIL: "assay@example.test",
     },
-    stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
+    ...args,
+  );
 }
 
 function ipcRoots(): string[] {
