@@ -43,6 +43,7 @@
     "fixtures:update": "UPDATE_FIXTURES=1 vitest run test/golden.test.ts",
     "test:watch": "vitest",
     "eval": "npm run build && node dist/cli.js eval run --thresholds eval/thresholds.json --baseline eval/baseline.json",
+    "risk:eval": "node scripts/evaluate-risk.mjs",
     "docs-check": "node scripts/check-docs.mjs",
     "release:check": "node scripts/check-release.mjs",
     "smoke:pack": "node scripts/smoke-pack.mjs",

@@ -101,3 +101,17 @@ Keep evaluation inputs out of the repository if they contain private content, an
 - Combining risk with finding severity/confidence.
 - Automatic policy gating in the first iteration.
 - Full per-file risk listings.
+
+## Prototype mechanism
+
+The unintegrated evaluation mechanism is available now:
+
+- `assessChangeRisk` (`src/review/risk.ts`, exported from the package root) is a pure deterministic function over `ReviewContext`-compatible fields; it has no config, prompt, payload or verdict wiring.
+- `scripts/evaluate-risk.mjs` (also `npm run risk:eval -- ...`) fetches bounded context for accessible PRs with a read-only token, runs the assessor and prints one JSON result per PR. It disables optional linked-issue, template and prior-review reads, performs no writes and prints neither token nor diff content.
+
+```sh
+npm run build
+GITHUB_TOKEN=... npm run risk:eval -- owner/repo#123 "https://github.com/owner/repo/pull/124"
+```
+
+The evaluator accepts `owner/repo#number` refs, PR URLs or `--input <file>` (one ref per line) and `--token-env <name>` for a different token variable. Use it to collect the sample results described above before deciding whether to integrate risk into config, payloads, display or telemetry.
