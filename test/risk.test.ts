@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ChangedFile } from "../src/context/context.js";
-import { assessChangeRisk, changeRiskKinds } from "../src/review/risk.js";
+import {
+  assessChangeRisk,
+  changeRiskKinds,
+  changeRiskRulesSchema,
+} from "../src/review/risk.js";
 
 function file(path: string, overrides: Partial<ChangedFile> = {}): ChangedFile {
   return {
@@ -382,6 +386,249 @@ describe("change-risk assessment", () => {
       for (const kind of assessChangeRisk({ files }).dimensions.change) emitted.add(kind);
     }
     expect([...emitted].sort()).toEqual([...changeRiskKinds].sort());
+  });
+
+  it("applies ordered repository rules for blast radius and test expectations", () => {
+    const files = [
+      file("apps/web-kiosk/init-db.tf", { additions: 1, deletions: 1 }),
+      file("apps/web-kiosk/variables.tf", { additions: 6 }),
+      file("apps/web-prism/README.md", { additions: 1 }),
+    ];
+    const terraformRules = changeRiskRulesSchema.parse({
+      version: 1,
+      rules: [
+        {
+          paths: ["**/*.md", "docs/**"],
+          kind: "docs",
+          blastRadius: "low",
+          testExpectation: "not-expected",
+          reason: "Documentation change",
+        },
+        {
+          paths: ["**/*.tf"],
+          kind: "infrastructure",
+          blastRadius: "medium",
+          testExpectation: "not-expected",
+          reason: "Terraform change; tests not expected for IaC",
+        },
+      ],
+    });
+    expect(assessChangeRisk({ files }, terraformRules)).toMatchObject({
+      status: "complete",
+      level: "medium",
+      dimensions: {
+        change: ["docs", "infrastructure"],
+        blastRadius: "medium",
+        tests: "not-expected",
+      },
+      reasons: expect.arrayContaining([
+        "Terraform change; tests not expected for IaC",
+        "changed infrastructure or migration files",
+      ]),
+    });
+
+    const testEnvironmentRules = changeRiskRulesSchema.parse({
+      version: 1,
+      rules: [
+        {
+          paths: ["apps/**/*.tf"],
+          blastRadius: "low",
+          testExpectation: "not-expected",
+          reason: "Test-environment Terraform",
+        },
+        {
+          paths: ["**/*.tf"],
+          kind: "infrastructure",
+          blastRadius: "medium",
+          testExpectation: "not-expected",
+        },
+        { paths: ["**/*.md"], kind: "docs", blastRadius: "low" },
+      ],
+    });
+    expect(assessChangeRisk({ files }, testEnvironmentRules)).toMatchObject({
+      status: "complete",
+      level: "low",
+      dimensions: {
+        change: ["docs", "infrastructure"],
+        blastRadius: "low",
+        tests: "not-expected",
+      },
+      reasons: expect.arrayContaining(["Test-environment Terraform"]),
+    });
+
+    const productionRules = changeRiskRulesSchema.parse({
+      version: 1,
+      rules: [
+        {
+          paths: ["prod/**"],
+          blastRadius: "high",
+          testExpectation: "not-expected",
+          reason: "Production infrastructure path",
+        },
+        {
+          paths: ["**/*.tf"],
+          kind: "infrastructure",
+          blastRadius: "medium",
+          testExpectation: "not-expected",
+        },
+      ],
+    });
+    expect(
+      assessChangeRisk({ files: [file("prod/main.tf")] }, productionRules),
+    ).toMatchObject({
+      level: "high",
+      dimensions: {
+        change: ["infrastructure"],
+        blastRadius: "high",
+        tests: "not-expected",
+      },
+      reasons: expect.arrayContaining(["Production infrastructure path"]),
+    });
+  });
+
+  it("resolves renames per path without dropping unmatched defaults", () => {
+    const appRules = changeRiskRulesSchema.parse({
+      version: 1,
+      rules: [
+        {
+          paths: ["apps/**/*.tf"],
+          blastRadius: "low",
+          testExpectation: "not-expected",
+          reason: "Test-environment Terraform",
+        },
+      ],
+    });
+    expect(
+      assessChangeRisk(
+        {
+          files: [file("apps/test/main.tf", { previousPath: "infra/main.tf" })],
+        },
+        appRules,
+      ),
+    ).toMatchObject({
+      status: "complete",
+      level: "high",
+      dimensions: {
+        change: ["infrastructure"],
+        blastRadius: "high",
+        tests: "not-touched",
+      },
+      reasons: expect.arrayContaining([
+        "Test-environment Terraform",
+        "changed infrastructure or migration files",
+        "behavioral change without test-file changes",
+      ]),
+    });
+
+    const docsRules = changeRiskRulesSchema.parse({
+      version: 1,
+      rules: [
+        {
+          paths: ["**/*.md"],
+          kind: "docs",
+          blastRadius: "low",
+          testExpectation: "not-expected",
+          reason: "Documentation change",
+        },
+      ],
+    });
+    expect(
+      assessChangeRisk(
+        { files: [file("docs/guide.md", { previousPath: "infra/main.tf" })] },
+        docsRules,
+      ),
+    ).toMatchObject({
+      status: "complete",
+      level: "high",
+      dimensions: {
+        change: ["docs", "infrastructure"],
+        blastRadius: "high",
+        tests: "not-touched",
+      },
+      reasons: expect.arrayContaining([
+        "changed infrastructure or migration files",
+        "behavioral change without test-file changes",
+      ]),
+    });
+  });
+
+  it("prioritizes sensitive and core reasons over rule reasons when capped", () => {
+    const rules = changeRiskRulesSchema.parse({
+      version: 1,
+      rules: [
+        {
+          paths: [".env"],
+          kind: "configuration",
+          blastRadius: "low",
+          testExpectation: "not-expected",
+          reason: "rule reason 1",
+        },
+        { paths: [".env"], reason: "rule reason 2" },
+        { paths: [".env"], reason: "rule reason 3" },
+        { paths: [".env"], reason: "rule reason 4" },
+        { paths: [".env"], reason: "rule reason 5" },
+      ],
+    });
+    const result = assessChangeRisk({ files: [file(".env")] }, rules);
+    expect(result.dimensions).toMatchObject({
+      change: ["configuration"],
+      blastRadius: "high",
+      tests: "not-expected",
+    });
+    expect(result.level).toBe("high");
+    expect(result.reasons).toHaveLength(5);
+    expect(result.reasons[0]).toBe("changed sensitive path (environment file)");
+    expect(result.reasons).toContain("changed configuration files");
+    expect(result.reasons).toContain("rule reason 1");
+  });
+
+  it("supports repository thresholds and validates the rules schema", () => {
+    const rules = changeRiskRulesSchema.parse({
+      version: 1,
+      rules: [
+        {
+          paths: ["src/**"],
+          kind: "application",
+          blastRadius: "medium",
+          testExpectation: "expected",
+        },
+      ],
+      thresholds: { largeLines: 100, largeFiles: 10 },
+    });
+    const result = assessChangeRisk(
+      {
+        files: [file("src/app.ts", { additions: 120 }), file("test/app.test.ts")],
+      },
+      rules,
+    );
+    expect(result).toMatchObject({
+      status: "complete",
+      level: "high",
+      dimensions: {
+        change: ["tests", "application"],
+        blastRadius: "high",
+        tests: "touched",
+      },
+      reasons: expect.arrayContaining(["large change (2 files, 130 changed lines)"]),
+    });
+
+    expect(changeRiskRulesSchema.safeParse({ version: 2, rules: [] }).success).toBe(false);
+    expect(
+      changeRiskRulesSchema.safeParse({ version: 1, rules: [{ paths: [] }] }).success,
+    ).toBe(false);
+    expect(
+      changeRiskRulesSchema.safeParse({
+        version: 1,
+        rules: [{ paths: ["**/*.tf"], extra: true }],
+      }).success,
+    ).toBe(false);
+    expect(
+      changeRiskRulesSchema.safeParse({
+        version: 1,
+        rules: [],
+        thresholds: { largeLines: 0 },
+      }).success,
+    ).toBe(false);
   });
 
   it("bounds reasons to five entries", () => {

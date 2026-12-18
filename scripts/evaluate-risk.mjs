@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFile } from "node:fs/promises";
+import { parse as parseYaml } from "yaml";
 
 const HELP = `Assay change-risk evaluation prototype
 
@@ -10,6 +11,8 @@ Options:
   --token-env <name>   Environment variable containing a read-only GitHub token
                        (default: GITHUB_TOKEN)
   --api-url <url>      GitHub REST API origin (default: https://api.github.com)
+  --rules <file>       JSON/YAML repository-specific risk rules applied to all
+                       refs in this invocation (optional)
   --input <file>       Read PR refs from a file, one per line
   --help, -h           Show this help
 
@@ -44,12 +47,18 @@ async function parseArgs(argv) {
   const options = {
     tokenEnv: "GITHUB_TOKEN",
     apiUrl: undefined,
+    rulesFile: undefined,
     inputFiles: [],
     refs: [],
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
-    if (arg === "--token-env" || arg === "--api-url" || arg === "--input") {
+    if (
+      arg === "--token-env" ||
+      arg === "--api-url" ||
+      arg === "--rules" ||
+      arg === "--input"
+    ) {
       const value = argv[index + 1];
       if (value === undefined || value.startsWith("--")) {
         throw new Error(`${arg} requires a value`);
@@ -57,6 +66,7 @@ async function parseArgs(argv) {
       index += 1;
       if (arg === "--token-env") options.tokenEnv = value;
       else if (arg === "--api-url") options.apiUrl = value;
+      else if (arg === "--rules") options.rulesFile = value;
       else options.inputFiles.push(value);
     } else if (arg.startsWith("-")) {
       throw new Error(`Unknown option: ${arg}`);
@@ -91,6 +101,21 @@ async function main() {
     throw new Error(`Missing GitHub token: set ${options.tokenEnv}`);
   }
 
+  let rawRules;
+  if (options.rulesFile !== undefined) {
+    let rulesText;
+    try {
+      rulesText = await readFile(options.rulesFile, "utf8");
+    } catch {
+      throw new Error(`Rules file could not be read: ${options.rulesFile}`);
+    }
+    try {
+      rawRules = parseYaml(rulesText);
+    } catch {
+      throw new Error(`Rules file is not valid JSON/YAML: ${options.rulesFile}`);
+    }
+  }
+
   let assay;
   try {
     assay = await import(new URL("../dist/index.js", import.meta.url).href);
@@ -106,6 +131,17 @@ async function main() {
       prefetch: { template: false, linkedIssues: false, priorThreads: false },
     },
   });
+  let rules;
+  if (rawRules !== undefined) {
+    const parsedRules = assay.changeRiskRulesSchema.safeParse(rawRules);
+    if (!parsedRules.success) {
+      const issue = parsedRules.error.issues[0];
+      throw new Error(
+        `Rules file is invalid: ${(issue?.path ?? []).join(".") || "rules"}: ${issue?.message ?? "invalid schema"}`,
+      );
+    }
+    rules = parsedRules.data;
+  }
 
   const results = [];
   let failed = 0;
@@ -117,7 +153,7 @@ async function main() {
         number: ref.number,
         env: process.env,
       });
-      const assessment = assay.assessChangeRisk(context);
+      const assessment = assay.assessChangeRisk(context, rules);
       results.push({ pr: ref.label, ...assessment });
       process.stderr.write(
         `[${index + 1}/${refs.length}] ${ref.label}: ${assessment.level} (${assessment.dimensions.change.join("+") || "none"}; tests ${assessment.dimensions.tests})\n`,
