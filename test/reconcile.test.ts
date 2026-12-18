@@ -143,6 +143,9 @@ describe("prior-thread reconciliation", () => {
     );
 
     expect(reconciled.findings).toHaveLength(1);
+    expect(reconciled.findings[0]!.sources).toEqual([
+      { finder: 1, findingId: finding.id },
+    ]);
     expect(reconciled.reconciliation).toEqual([
       expect.objectContaining({
         threadIndex: 0,

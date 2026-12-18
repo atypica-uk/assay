@@ -76,7 +76,13 @@ The host owns all writes:
   JSON payload while the job summary keeps the bounded overview, counts,
   coverage and usage. `submit.display` can add cost (shown as `unknown` when
   the runtime reports tokens without a cost), models, pipeline counts
-  and a refuted-candidate list in a single collapsed `Review details` block.
+  (`N candidates → M after dedupe (K merged)` when finder candidates merged,
+  plus confirmed/refuted/unverified and reconciliation duplicate counts; counts
+  derive from retained payload findings after `review.maxFindings` truncation)
+  and a refuted-candidate list (finder attribution appears when the payload
+  carries `sources`) in a single collapsed `Review details` block. Findings
+  merged from multiple finders show `raised by N of M finders` on their inline
+  comment or body line.
 - Confirmed anchored findings become concise inline comments: severity,
   criterion (unless `submit.display.category` is off), title, the finding
   statement, a collapsed `Why` block with the verifier's reasoning, a

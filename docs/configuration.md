@@ -449,8 +449,8 @@ See [action and access policy](action.md#access-policy) for the decision rules.
 | --- | --- | --- | --- |
 | `submit.display.cost` | no | `false` | Boolean. Show the total model cost (USD) in the collapsed `Review details` block of the posted body; shows `unknown (runtime reported no cost)` when tokens were used without a reported cost. |
 | `submit.display.models` | no | `false` | Boolean. Show the model used per stage (`find`, `verify`, `summarize`) in `Review details`, falling back to the configured chain head when no runtime model was reported. |
-| `submit.display.pipeline` | no | `false` | Boolean. Show pipeline counts in `Review details`: finders, confirmed, refuted, unverified and deduplicated candidates. |
-| `submit.display.refuted` | no | `false` | Boolean. Show refuted candidate titles in a nested collapsed list in `Review details`. |
+| `submit.display.pipeline` | no | `false` | Boolean. Show pipeline counts in `Review details`: finders, candidate and merged counts derived from retained payload findings after `review.maxFindings` truncation (when finder sources merged), confirmed, refuted, unverified and reconciliation duplicates. |
+| `submit.display.refuted` | no | `false` | Boolean. Show refuted candidate titles in a nested collapsed list in `Review details`, with finder attribution when `sources` are present. |
 | `submit.display.confidence` | no | `false` | Boolean. Show the finding's confidence (and the verifier's when present) on each inline finding. |
 | `submit.display.evidence` | no | `"collapsed"` | `"collapsed"`, `"open"` or `"hidden"`. Render inline finding evidence as a `<details>` block, visibly, or not at all. |
 | `submit.display.category` | no | `true` | Boolean. Show the finding criterion on inline findings and non-inline body findings (`**minor** · correctness · <title>`). |

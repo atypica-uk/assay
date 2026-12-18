@@ -222,6 +222,25 @@ function plural(count: number, singular: string, pluralForm = `${singular}s`): s
   return count === 1 ? singular : pluralForm;
 }
 
+function findingFinders(finding: Finding): number[] {
+  if (finding.sources === undefined || finding.sources.length === 0) return [];
+  return Array.from(new Set(finding.sources.map((source) => source.finder))).sort(
+    (left, right) => left - right,
+  );
+}
+
+function agreementLabel(finding: Finding, finderCount: number): string | undefined {
+  const finders = findingFinders(finding);
+  if (finders.length < 2) return undefined;
+  return `raised by ${finders.length} of ${Math.max(finderCount, finders.length)} finders`;
+}
+
+function finderAttribution(finding: Finding): string | undefined {
+  const finders = findingFinders(finding);
+  if (finders.length === 0) return undefined;
+  return `${plural(finders.length, "finder")} ${finders.join(", ")}`;
+}
+
 function severitySummary(
   confirmed: ReadonlyArray<{ finding: Finding }>,
   blockingFindingIds: readonly string[],
@@ -301,17 +320,27 @@ function reviewDetailsBlock(
         .filter((outcome) => outcome.status === "duplicate")
         .flatMap((outcome) => (outcome.findingId === null ? [] : [outcome.findingId])),
     );
+    const active = payload.findings.filter((finding) => !duplicateIds.has(finding.id));
     const counts = { confirmed: 0, refuted: 0, unverified: 0 };
-    for (const finding of payload.findings) {
-      if (duplicateIds.has(finding.id)) continue;
+    for (const finding of active) {
       const status = verificationOf(finding, verifications)?.status ?? "unknown";
       if (status === "confirmed") counts.confirmed += 1;
       else if (status === "refuted") counts.refuted += 1;
       else counts.unverified += 1;
     }
+    const candidates = payload.findings.reduce(
+      (total, finding) => total + Math.max(1, finding.sources?.length ?? 1),
+      0,
+    );
+    const deduped = payload.findings.length;
+    const merged = Math.max(0, candidates - deduped);
+    const candidateText =
+      merged > 0
+        ? `${candidates} candidates → ${deduped} after dedupe (${merged} merged)`
+        : `${candidates} ${plural(candidates, "candidate")}`;
     const duplicates = duplicateIds.size;
     lines.push(
-      `- **Pipeline:** ${payload.summary.coverage.finders} ${plural(payload.summary.coverage.finders, "finder")}, ${counts.confirmed} confirmed, ${counts.refuted} refuted, ${counts.unverified} unverified, ${duplicates} deduplicated`,
+      `- **Pipeline:** ${payload.summary.coverage.finders} ${plural(payload.summary.coverage.finders, "finder")}, ${candidateText}, ${counts.confirmed} confirmed, ${counts.refuted} refuted, ${counts.unverified} unverified, ${duplicates} reconciliation ${plural(duplicates, "duplicate")}`,
     );
   }
   if (display.refuted) {
@@ -320,7 +349,11 @@ function reviewDetailsBlock(
     );
     if (refuted.length > 0) {
       const titles = refuted
-        .map((finding) => `    - ${escapeHtml(sanitizeUntrusted(firstSentence(finding.title)))}`)
+        .map((finding) => {
+          const attribution = finderAttribution(finding);
+          const suffix = attribution === undefined ? "" : ` · ${attribution}`;
+          return `    - ${escapeHtml(sanitizeUntrusted(firstSentence(finding.title)))}${suffix}`;
+        })
         .join("\n");
       lines.push(
         `- **Refuted candidates (${refuted.length}):**\n  <details><summary>Show ${refuted.length} ${plural(refuted.length, "title")}</summary>\n\n${titles}\n\n  </details>`,
@@ -386,8 +419,10 @@ function reviewBody(
       const category = display.category
         ? ` · ${sanitizeUntrusted(criterionLabel(finding.criterion))}`
         : "";
+      const agreement = agreementLabel(finding, payload.summary.coverage.finders);
+      const attribution = agreement === undefined ? "" : ` · ${agreement}`;
       findingLines.push(
-        `- **${finding.severity}**${category} · ${sanitizeUntrusted(finding.title)} — ${sanitizeUntrusted(findingLocation(finding))} · confirmed${blocking}`,
+        `- **${finding.severity}**${category} · ${sanitizeUntrusted(finding.title)} — ${sanitizeUntrusted(findingLocation(finding))} · confirmed${blocking}${attribution}`,
       );
       if (finding.anchor === null) {
         findingLines.push("  - Unanchored; not posted as an inline comment.");
@@ -481,6 +516,7 @@ function buildInlineCommentBody(
   allowCommittable: boolean,
   verification: Verification | undefined,
   display: SubmitDisplay,
+  finderCount: number,
 ): { body: string; committable: boolean } {
   const marker = `${FINDING_MARKER_PREFIX}${finding.id} -->`;
   const category = display.category
@@ -493,8 +529,10 @@ function buildInlineCommentBody(
           : ` (verified ${percent(verification.confidence)})`
       }`
     : "";
+  const agreement = agreementLabel(finding, finderCount);
+  const attribution = agreement === undefined ? "" : ` · ${agreement}`;
   const sections: string[] = [
-    `**${finding.severity}**${category} · ${escapeHtml(sanitizeUntrusted(finding.title))}${confidence}`,
+    `**${finding.severity}**${category} · ${escapeHtml(sanitizeUntrusted(finding.title))}${confidence}${attribution}`,
     "",
     escapeHtml(sanitizeUntrusted(finding.body)),
   ];
@@ -596,6 +634,7 @@ function inlineComments(
       canUseSuggestionRange,
       verification,
       display,
+      payload.summary.coverage.finders,
     );
     const startLine =
       built.committable && suggestion !== null

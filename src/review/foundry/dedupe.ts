@@ -4,6 +4,7 @@ import {
   findingId,
   type FindingDraft,
   type FindingSeverity,
+  type FindingSource,
 } from "../../contracts/review.js";
 import { AssayError } from "../../errors.js";
 import { contentTokens, tokenSimilarity } from "../text.js";
@@ -14,17 +15,11 @@ export interface FinderResult {
   drafts?: unknown;
 }
 
-/** One original finder candidate that was merged into a draft group. */
-export interface DraftSource {
-  finder: number;
-  findingId: string;
-}
-
 /** One group of duplicate finder candidates that will be verified once. */
 export interface DraftGroup {
   key: string;
   draft: FindingDraft;
-  sources: DraftSource[];
+  sources: FindingSource[];
   originKeys: string[];
   candidates: FindingDraft[];
 }
@@ -156,7 +151,7 @@ export function groupFinderResults(finders: readonly FinderResult[]): DraftGroup
     const finderIndex = finderNumber(finder.id, position + 1);
     for (const [index, draft] of parsed.data.entries()) {
       const originKey = `${finder.id}:${index}`;
-      const source: DraftSource = {
+      const source: FindingSource = {
         finder: finderIndex,
         findingId: findingId(draft),
       };
