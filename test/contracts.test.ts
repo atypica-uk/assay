@@ -54,6 +54,26 @@ describe("review contract", () => {
     const badId = payload();
     badId.findings[0]!.sources = [{ finder: 1, findingId: "not-an-id" }];
     invalid(badId);
+
+    const highFinder = payload();
+    highFinder.findings[0]!.sources = [
+      { finder: 33, findingId: highFinder.findings[0]!.id },
+    ];
+    invalid(highFinder);
+
+    const extraKey = payload();
+    (extraKey.findings[0]!.sources as unknown as Array<Record<string, unknown>>) = [
+      { finder: 1, findingId: extraKey.findings[0]!.id, extra: true },
+    ];
+    invalid(extraKey);
+
+    const tooMany = payload();
+    tooMany.findings[0]!.sources = Array.from({ length: 801 }, () => ({
+      finder: 1,
+      findingId: tooMany.findings[0]!.id,
+    }));
+    expect(tooMany.findings[0]!.sources).toHaveLength(801);
+    invalid(tooMany);
   });
 
   it("rejects unknown fields anywhere", () => {

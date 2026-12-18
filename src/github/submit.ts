@@ -328,14 +328,15 @@ function reviewDetailsBlock(
       else if (status === "refuted") counts.refuted += 1;
       else counts.unverified += 1;
     }
-    const candidates = active.reduce(
+    const candidates = payload.findings.reduce(
       (total, finding) => total + Math.max(1, finding.sources?.length ?? 1),
       0,
     );
-    const merged = Math.max(0, candidates - active.length);
+    const deduped = payload.findings.length;
+    const merged = Math.max(0, candidates - deduped);
     const candidateText =
       merged > 0
-        ? `${candidates} candidates → ${active.length} after dedupe (${merged} merged)`
+        ? `${candidates} candidates → ${deduped} after dedupe (${merged} merged)`
         : `${candidates} ${plural(candidates, "candidate")}`;
     const duplicates = duplicateIds.size;
     lines.push(

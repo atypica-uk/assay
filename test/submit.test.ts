@@ -866,7 +866,19 @@ describe("submission plan", () => {
     const plan = planSubmission(source, config({ submit: { display: { pipeline: true } } }));
     expect(plan.body).toContain("2 findings: 1 major, 1 minor (1 blocking)");
     expect(plan.body).toContain(
-      "- **Pipeline:** 2 finders, 3 candidates, 2 confirmed, 1 refuted, 0 unverified, 1 reconciliation duplicate",
+      "- **Pipeline:** 2 finders, 4 candidates, 2 confirmed, 1 refuted, 0 unverified, 1 reconciliation duplicate",
+    );
+
+    source.findings[source.findings.length - 1]!.sources = [
+      { finder: 1, findingId: "F-dddddddddddd" },
+      { finder: 2, findingId: "F-eeeeeeeeeeee" },
+    ];
+    const mergedDuplicate = planSubmission(
+      source,
+      config({ submit: { display: { pipeline: true } } }),
+    );
+    expect(mergedDuplicate.body).toContain(
+      "- **Pipeline:** 2 finders, 5 candidates → 4 after dedupe (1 merged), 2 confirmed, 1 refuted, 0 unverified, 1 reconciliation duplicate",
     );
   });
 
@@ -897,6 +909,18 @@ describe("submission plan", () => {
     expect(unanchoredPlan.body).toContain(
       "- **minor** · tests · No test covers cancelled retries — unanchored · confirmed · raised by 2 of 2 finders",
     );
+
+    const legacy = payload();
+    for (const finding of legacy.findings) delete finding.sources;
+    const legacyPlan = planSubmission(
+      legacy,
+      config({ submit: { display: { pipeline: true, refuted: true } } }),
+    );
+    expect(legacyPlan.body).toContain(
+      "- **Pipeline:** 2 finders, 2 candidates, 1 confirmed, 1 refuted, 0 unverified, 0 reconciliation duplicates",
+    );
+    expect(legacyPlan.body).toContain("  - No test covers cancelled retries\n");
+    expect(legacyPlan.body).not.toContain("· finder ");
   });
 
   it("omits inline comments when disabled and only posts confirmed anchored findings", () => {

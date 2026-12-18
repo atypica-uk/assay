@@ -318,6 +318,10 @@ describe("foundry compile", () => {
     );
     expect(compiled.findings).toHaveLength(1);
     expect(compiled.findings[0]!.title).toBe("Retry loop ignores deadline");
+    expect(compiled.findings[0]!.sources).toEqual([
+      { finder: 1, findingId: findingId(left) },
+      { finder: 1, findingId: findingId(right) },
+    ]);
 
     const distinct = draft({ title: "Changelog omits the retry limit", anchor: null });
     distinct.body = "The changelog does not describe the new retry limit or its default value.";
