@@ -55,7 +55,13 @@ describe("risk evaluation script", () => {
   });
 
   it("rejects bad options and option values", () => {
-    for (const args of [["--bogus"], ["--input"], ["--token-env"], ["--api-url"]]) {
+    for (const args of [
+      ["--bogus"],
+      ["--input"],
+      ["--token-env"],
+      ["--api-url"],
+      ["--rules"],
+    ]) {
       const result = run(args);
       expect(result.status).toBe(2);
       expect(result.stderr).toContain(args[0] === "--bogus" ? "Unknown option" : "requires a value");

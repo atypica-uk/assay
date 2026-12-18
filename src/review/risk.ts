@@ -1,4 +1,5 @@
 import path from "node:path";
+import { z } from "zod";
 import type { ChangedFile } from "../context/context.js";
 import { detectSensitiveFiles, isAutomationPath } from "../context/risk.js";
 
@@ -22,10 +23,11 @@ export type ChangeRiskStatus = "complete" | "partial" | "unknown";
 /** Coarse change-risk level derived from the assessed dimensions. */
 export type ChangeRiskLevel = "low" | "medium" | "high" | "unknown";
 
-/** Whether the change touches test files relative to behavioral changes. */
+/** Whether the change touches test files or repository rules expect tests. */
 export type ChangeRiskTestState =
   | "touched"
   | "not-touched"
+  | "not-expected"
   | "not-applicable"
   | "unknown";
 
@@ -36,6 +38,52 @@ export interface ChangeRiskInput {
   truncations?: readonly string[];
   degraded?: readonly string[];
 }
+
+/** One ordered repository-specific path rule for change-risk evaluation. */
+export interface ChangeRiskRule {
+  paths: string[];
+  kind?: ChangeRiskKind;
+  blastRadius?: "low" | "medium" | "high";
+  testExpectation?: "expected" | "not-expected";
+  reason?: string;
+}
+
+/** Repository-specific change-risk rules accepted by the evaluation assessor. */
+export interface ChangeRiskRules {
+  version: 1;
+  rules: ChangeRiskRule[];
+  thresholds?: {
+    largeLines?: number;
+    largeFiles?: number;
+    untestedApplicationLines?: number;
+    untestedApplicationFiles?: number;
+  };
+}
+
+/** Validates repository-specific change-risk rules for evaluation. */
+export const changeRiskRulesSchema: z.ZodType<ChangeRiskRules> = z.strictObject({
+  version: z.literal(1),
+  rules: z
+    .array(
+      z.strictObject({
+        paths: z.array(z.string().min(1).max(1024)).min(1).max(50),
+        kind: z.enum(changeRiskKinds).optional(),
+        blastRadius: z.enum(["low", "medium", "high"]).optional(),
+        testExpectation: z.enum(["expected", "not-expected"]).optional(),
+        reason: z.string().min(1).max(200).optional(),
+      }),
+    )
+    .max(200)
+    .default([]),
+  thresholds: z
+    .strictObject({
+      largeLines: z.number().int().min(1).max(1_000_000).optional(),
+      largeFiles: z.number().int().min(1).max(100_000).optional(),
+      untestedApplicationLines: z.number().int().min(1).max(1_000_000).optional(),
+      untestedApplicationFiles: z.number().int().min(1).max(100_000).optional(),
+    })
+    .optional(),
+});
 
 /** Deterministic PR-level change-risk dimensions and bounded reasons. */
 export interface ChangeRiskAssessment {
@@ -167,11 +215,15 @@ const BEHAVIOR_KINDS: ReadonlySet<ChangeRiskKind> = new Set([
   "dependencies",
 ]);
 
-const LARGE_CHANGED_LINES = 800;
-const LARGE_FILES = 40;
-const UNTESTED_APP_CHANGED_LINES = 100;
-const UNTESTED_APP_FILES = 5;
+const DEFAULT_LARGE_CHANGED_LINES = 800;
+const DEFAULT_LARGE_FILES = 40;
+const DEFAULT_UNTESTED_APP_CHANGED_LINES = 100;
+const DEFAULT_UNTESTED_APP_FILES = 5;
 const MAX_REASONS = 5;
+
+type BlastRadius = "low" | "medium" | "high";
+
+const BLAST_RANK: Record<BlastRadius, number> = { low: 0, medium: 1, high: 2 };
 
 function countLabel(count: number, singular: string): string {
   return `${count} ${count === 1 ? singular : `${singular}s`}`;
@@ -181,8 +233,12 @@ function matchesAny(filePath: string, patterns: readonly string[]): boolean {
   return patterns.some((pattern) => path.matchesGlob(filePath, pattern));
 }
 
+function normalizePath(filePath: string): string {
+  return filePath.replace(/^\.\//, "");
+}
+
 function classifyPath(filePath: string): ChangeRiskKind {
-  const normalized = filePath.replace(/^\.\//, "");
+  const normalized = normalizePath(filePath);
   if (isAutomationPath(normalized)) return "automation";
   if (matchesAny(normalized, INFRASTRUCTURE_PATTERNS)) return "infrastructure";
   if (matchesAny(normalized, TEST_PATTERNS)) return "tests";
@@ -192,17 +248,95 @@ function classifyPath(filePath: string): ChangeRiskKind {
   return "application";
 }
 
-function fileKinds(file: ChangedFile): Set<ChangeRiskKind> {
-  const kinds = new Set<ChangeRiskKind>();
-  for (const candidate of [file.path, file.previousPath]) {
-    if (candidate === undefined) continue;
-    kinds.add(classifyPath(candidate));
+function maxBlast(values: readonly BlastRadius[]): BlastRadius {
+  let result: BlastRadius = "low";
+  for (const value of values) {
+    if (BLAST_RANK[value] > BLAST_RANK[result]) result = value;
   }
-  return kinds;
+  return result;
+}
+
+function assessPath(filePath: string, rules: ChangeRiskRules | undefined): {
+  kind: ChangeRiskKind;
+  blastRadius?: BlastRadius;
+  testExpectation?: "expected" | "not-expected";
+} {
+  const normalized = normalizePath(filePath);
+  let kind: ChangeRiskKind | undefined;
+  let blastRadius: BlastRadius | undefined;
+  let testExpectation: "expected" | "not-expected" | undefined;
+  for (const rule of rules?.rules ?? []) {
+    if (!matchesAny(normalized, rule.paths)) continue;
+    if (kind === undefined && rule.kind !== undefined) kind = rule.kind;
+    if (blastRadius === undefined && rule.blastRadius !== undefined) {
+      blastRadius = rule.blastRadius;
+    }
+    if (testExpectation === undefined && rule.testExpectation !== undefined) {
+      testExpectation = rule.testExpectation;
+    }
+  }
+  return {
+    kind: kind ?? classifyPath(filePath),
+    ...(blastRadius === undefined ? {} : { blastRadius }),
+    ...(testExpectation === undefined ? {} : { testExpectation }),
+  };
+}
+
+interface FileRisk {
+  kinds: Set<ChangeRiskKind>;
+  blastRadius: BlastRadius;
+  testExpectation: "expected" | "not-expected";
+}
+
+function assessFile(file: ChangedFile, rules: ChangeRiskRules | undefined): FileRisk {
+  const candidates = [file.path, ...(file.previousPath === undefined ? [] : [file.previousPath])];
+  const paths = candidates.map((candidate) => assessPath(candidate, rules));
+  const kinds = new Set(paths.map((entry) => entry.kind));
+  const sensitive = detectSensitiveFiles([file]).length > 0;
+  const builtInBlast: BlastRadius =
+    sensitive || kinds.has("automation") || kinds.has("infrastructure")
+      ? "high"
+      : kinds.has("application") || kinds.has("configuration") || kinds.has("dependencies")
+        ? "medium"
+        : "low";
+  const ruleBlasts = paths
+    .map((entry) => entry.blastRadius)
+    .filter((entry): entry is BlastRadius => entry !== undefined);
+  const blastRadius: BlastRadius = sensitive
+    ? "high"
+    : ruleBlasts.length > 0
+      ? maxBlast(ruleBlasts)
+      : builtInBlast;
+  const testExpectation =
+    paths.find((entry) => entry.testExpectation !== undefined)?.testExpectation ?? "expected";
+  return { kinds, blastRadius, testExpectation };
+}
+
+function matchingRuleReasons(
+  files: readonly ChangedFile[],
+  rules: ChangeRiskRules | undefined,
+): string[] {
+  if (rules === undefined) return [];
+  const reasons: string[] = [];
+  for (const rule of rules.rules) {
+    if (rule.reason === undefined || reasons.includes(rule.reason)) continue;
+    const matched = files.some((file) =>
+      [file.path, ...(file.previousPath === undefined ? [] : [file.previousPath])].some(
+        (candidate) =>
+          matchesAny(normalizePath(candidate), rule.paths),
+      ),
+    );
+    if (matched) reasons.push(rule.reason);
+  }
+  return reasons;
 }
 
 /** Returns a deterministic change-risk assessment without config, model or network input. */
-export function assessChangeRisk(input: ChangeRiskInput): ChangeRiskAssessment {
+export function assessChangeRisk(
+  input: ChangeRiskInput,
+  rules?: ChangeRiskRules,
+): ChangeRiskAssessment {
+  const parsedRules = rules === undefined ? undefined : changeRiskRulesSchema.parse(rules);
   const files = input.files;
   const filesSkipped = input.filesSkipped ?? 0;
   const truncations = input.truncations ?? [];
@@ -214,21 +348,25 @@ export function assessChangeRisk(input: ChangeRiskInput): ChangeRiskAssessment {
       : "partial"
     : "complete";
 
+  const risks = files.map((file) => assessFile(file, parsedRules));
   const kinds = new Set<ChangeRiskKind>();
-  for (const file of files) {
-    for (const kind of fileKinds(file)) kinds.add(kind);
+  for (const risk of risks) {
+    for (const kind of risk.kinds) kinds.add(kind);
   }
   const change = CHANGE_KIND_ORDER.filter((kind) => kinds.has(kind));
   const hasBehavior = change.some((kind) => BEHAVIOR_KINDS.has(kind));
   const hasTests = kinds.has("tests");
+  const behaviorExpectations = risks
+    .filter((risk) => [...risk.kinds].some((kind) => BEHAVIOR_KINDS.has(kind)))
+    .map((risk) => risk.testExpectation);
   const tests: ChangeRiskTestState = incomplete
     ? "unknown"
-    : files.length === 0
+    : files.length === 0 || !hasBehavior
       ? "not-applicable"
-      : !hasBehavior
-        ? "not-applicable"
-        : hasTests
-          ? "touched"
+      : hasTests
+        ? "touched"
+        : behaviorExpectations.every((expectation) => expectation === "not-expected")
+          ? "not-expected"
           : "not-touched";
 
   const sensitive = detectSensitiveFiles(files);
@@ -243,28 +381,35 @@ export function assessChangeRisk(input: ChangeRiskInput): ChangeRiskAssessment {
     0,
   );
   const fileCount = files.length;
-  const large =
-    hasBehavior && (changedLines >= LARGE_CHANGED_LINES || fileCount >= LARGE_FILES);
+  const thresholds = parsedRules?.thresholds ?? {};
+  const largeLines = thresholds.largeLines ?? DEFAULT_LARGE_CHANGED_LINES;
+  const largeFiles = thresholds.largeFiles ?? DEFAULT_LARGE_FILES;
+  const untestedLines =
+    thresholds.untestedApplicationLines ?? DEFAULT_UNTESTED_APP_CHANGED_LINES;
+  const untestedFiles =
+    thresholds.untestedApplicationFiles ?? DEFAULT_UNTESTED_APP_FILES;
+  const large = hasBehavior && (changedLines >= largeLines || fileCount >= largeFiles);
   const untestedApplication =
     hasApplication &&
     tests === "not-touched" &&
-    (changedLines >= UNTESTED_APP_CHANGED_LINES || fileCount >= UNTESTED_APP_FILES);
+    (changedLines >= untestedLines || fileCount >= untestedFiles);
   const blastRadius: ChangeRiskAssessment["dimensions"]["blastRadius"] = incomplete
     ? "unknown"
-    : hasSensitive || hasInfrastructure || hasAutomation || large
+    : large
       ? "high"
-      : hasApplication || hasConfiguration || hasDependencies
-        ? "medium"
-        : "low";
+      : maxBlast(risks.map((risk) => risk.blastRadius));
 
   let level: ChangeRiskLevel;
   if (incomplete) level = "unknown";
   else if (files.length === 0) level = "low";
-  else if (hasSensitive || hasInfrastructure || hasAutomation || large) level = "high";
-  else if (hasConfiguration || hasDependencies) {
-    level = tests === "touched" ? "medium" : "high";
-  } else if (hasApplication) {
-    level = untestedApplication ? "high" : "medium";
+  else if (blastRadius === "high") level = "high";
+  else if (
+    tests === "not-touched" &&
+    (hasConfiguration || hasDependencies || untestedApplication)
+  ) {
+    level = "high";
+  } else if (blastRadius === "medium") {
+    level = "medium";
   } else level = "low";
 
   const reasons: string[] = [];
@@ -275,11 +420,12 @@ export function assessChangeRisk(input: ChangeRiskInput): ChangeRiskAssessment {
   if (truncations.length > 0) addReason("review context incomplete: truncated context");
   if (degraded.length > 0) addReason("review context incomplete: degraded prefetch");
   if (files.length === 0 && !incomplete) addReason("no changed files reported");
+  for (const reason of matchingRuleReasons(files, parsedRules)) addReason(reason);
   const sensitiveReasons = Array.from(
     new Set(
       sensitive
         .map((entry) => ({
-          path: entry.path.replace(/^\.\//, ""),
+          path: normalizePath(entry.path),
           reason: entry.reason,
         }))
         .filter(

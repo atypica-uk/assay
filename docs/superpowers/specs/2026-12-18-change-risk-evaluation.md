@@ -26,7 +26,7 @@ Per-PR, separate dimensions, with an optional derived display level:
 
 - `change`: one or more concrete categories from `docs`, `tests`, `application`, `configuration`, `infrastructure`, `automation`, `dependencies` (multiple categories are listed directly, e.g. `application` + `automation`).
 - `blastRadius`: `low`, `medium` or `high` from sensitive/shared paths, cross-cutting scope, size and configuration/infrastructure involvement; `unknown` when the context is incomplete.
-- `tests`: `touched`, `not-touched`, `not-applicable` (for example docs-only changes) or `unknown` when the context is incomplete. "Tests touched" must not be presented as "covered".
+- `tests`: `touched`, `not-touched`, `not-expected`, `not-applicable` (for example docs-only changes) or `unknown` when the context is incomplete. "Tests touched" must not be presented as "covered".
 - `level`: `low`, `medium`, `high` or `unknown` derived from the dimensions for compact display.
 - `status`: `complete`, `partial` or `unknown` for context completeness.
 - `reasons`: a small bounded list of fixed explanations, for example "changed automation/CI configuration" or "application code changed without test-file changes".
@@ -38,7 +38,7 @@ Avoid a numeric 0–100 score until calibration data exists. It implies precisio
 Deterministic host heuristics first:
 
 - Pure function over `ReviewContext` (bounded changed-file metadata, diff statistics and truncation/degraded markers), reusing existing risk helpers and path categories.
-- Repository-specific path categories belong in config or policy classifiers rather than hardcoded universal rules. Generic defaults should cover common documentation, test, dependency-lockfile, IaC/migration and CI paths, but projects vary.
+- Repository-specific path categories belong in config or repo-specific rules rather than hardcoded universal rules. Generic defaults should cover common documentation, test, dependency-lockfile, IaC/migration and CI paths, but projects vary.
 - No extra model call or prompt in v1: deterministic output is explainable, testable, cheap and has no new prompt-injection surface.
 - If the context is truncated or degraded (for example `filesSkipped > 0`, diff truncation or `degraded` entries), set `status` to `partial`, `level` and `blastRadius` to `unknown` and `tests` to `unknown` with an "incomplete review context" reason, and avoid definitive docs/test-only reasons; if no usable metadata exists use `status: "unknown"`. Missing files must not look safe.
 - Keep PR size as a separate input/reason, not the risk score itself: a large docs-only PR is not high risk.
@@ -114,4 +114,46 @@ npm run build
 GITHUB_TOKEN=... npm run risk:eval -- owner/repo#123 "https://github.com/owner/repo/pull/124"
 ```
 
-The evaluator accepts `owner/repo#number` refs, PR URLs or `--input <file>` (one ref per line) and `--token-env <name>` for a different token variable. Use it to collect the sample results described above before deciding whether to integrate risk into config, payloads, display or telemetry.
+The evaluator accepts `owner/repo#number` refs, PR URLs or `--input <file>` (one ref per line), `--token-env <name>` for a different token variable and `--rules <file>` for external repository-specific rules. Use it to collect the sample results described above before deciding whether to integrate risk into config, payloads, display or telemetry.
+
+### Repository-specific rules experiment
+
+Rules are modeled as an external JSON/YAML file per repository for evaluation (`--rules <file>`); they are not loaded from the reviewed repository yet. If the model proves useful, the product version would load rules from the trusted base ref like the policy file, never from the PR head.
+
+```json
+{
+  "version": 1,
+  "rules": [
+    {
+      "paths": ["apps/**/*.tf"],
+      "blastRadius": "low",
+      "testExpectation": "not-expected",
+      "reason": "Test-environment Terraform"
+    },
+    {
+      "paths": ["**/*.tf"],
+      "kind": "infrastructure",
+      "blastRadius": "medium",
+      "testExpectation": "not-expected",
+      "reason": "Terraform change; tests not expected for IaC"
+    },
+    {
+      "paths": ["**/*.md", "docs/**"],
+      "kind": "docs",
+      "blastRadius": "low",
+      "testExpectation": "not-expected"
+    }
+  ],
+  "thresholds": {
+    "largeLines": 800,
+    "largeFiles": 40,
+    "untestedApplicationLines": 100,
+    "untestedApplicationFiles": 5
+  }
+}
+```
+
+- Rules are ordered path globs; the first matching rule per field sets `kind`, `blastRadius` or `testExpectation` for a changed path, and all matching rule `reason` strings are included. Put more specific rules before broader ones.
+- Unmatched paths keep the built-in classification and blast-radius defaults. Sensitive path detection still forces high blast radius.
+- `testExpectation` defaults to `expected` for behavioral changes. `not-expected` means missing tests do not raise risk and yields `tests: "not-expected"` when all behavioral files share it.
+- Optional `thresholds` override the large/untested defaults per repository.
