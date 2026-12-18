@@ -25,6 +25,7 @@ import {
   type CredentialFinding,
   type IsolatedWorkspaceView,
 } from "../preflight.js";
+import { DETERMINISTIC_SUMMARY_NOTE } from "../notes.js";
 import { resolveReviewProfile, type ResolvedAssayConfig } from "../profile.js";
 import { reconcileCompiled } from "../reconcile.js";
 import type { ReviewTelemetry } from "../../telemetry/collector.js";
@@ -398,14 +399,14 @@ async function reviewWithFoundry(
       if (parsed.success) {
         summary = parsed.data;
       } else {
-        compiled.notes.push("summary step failed; used deterministic overview");
+        compiled.notes.push(DETERMINISTIC_SUMMARY_NOTE);
         compiled.residualRisks.push(
           "The review narrative was generated without a summary model.",
         );
       }
     } catch (error) {
       if (engineOptions.signal?.aborted) throw error;
-      compiled.notes.push("summary step failed; used deterministic overview");
+      compiled.notes.push(DETERMINISTIC_SUMMARY_NOTE);
       compiled.residualRisks.push(
         "The review narrative was generated without a summary model.",
       );

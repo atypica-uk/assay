@@ -353,8 +353,8 @@ export function summarizerPrompt(input: SummaryInput): string {
   return `Summarize the review below for the pull-request author.
 
 Write a concise overview of what changed and the outcome in at most 3 sentences and 500
-characters. When there are no confirmed findings, state that briefly; otherwise mention only
-confirmed findings. Do not restate coverage counts or residual risks in the overview, do not
+characters. When there are no confirmed findings, say so briefly in the first sentence;
+otherwise mention only confirmed findings. Do not restate coverage counts or residual risks in the overview, do not
 invent findings, do not state a verdict, and do not claim that code was run.
 List only distinct residual risks that are not already findings or the pull request description.
 

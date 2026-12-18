@@ -14,6 +14,7 @@ import {
 } from "../../contracts/review.js";
 import type { ReviewContext } from "../../context/context.js";
 import { AssayError } from "../../errors.js";
+import { DETERMINISTIC_SUMMARY_NOTE } from "../notes.js";
 import { boundOverview } from "../text.js";
 import { groupFinderResults, type FinderResult } from "./dedupe.js";
 import type { SummaryInput } from "./prompts.js";
@@ -383,8 +384,8 @@ export function buildPayload(
         filesSkipped: compiled.counts.filesSkipped,
         notes: [
           ...new Set([
+            ...(usedFallback ? [DETERMINISTIC_SUMMARY_NOTE] : []),
             ...compiled.notes,
-            ...(usedFallback ? ["summary step failed; used deterministic overview"] : []),
           ]),
         ].slice(0, 20),
       },

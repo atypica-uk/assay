@@ -143,8 +143,10 @@ set:
   include every candidate preserved in the payload (confirmed, refuted, unknown
   and low-confidence confirmations) for debugging and evaluation. The posted
   GitHub review body is intentionally concise: first sentence of the bounded
-  overview, one-line outcome, verdict (with policy outcome in plain words),
-  non-inline confirmed findings and reduced-coverage notes only. Inline
+  overview, a one-line outcome when there are confirmed findings or the
+  deterministic fallback overview is used, verdict (with policy outcome in
+  plain words), non-inline confirmed findings and reduced-coverage notes only.
+  Inline
   comments collapse verifier reasoning and evidence; full detail remains in the
   JSON payload; the job summary keeps the bounded overview, counts, coverage
   and usage. The body separately discloses the counts of unknown candidates

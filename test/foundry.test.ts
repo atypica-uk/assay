@@ -595,7 +595,7 @@ describe("foundry compile", () => {
     expect(prompt).not.toContain("Refuted issue");
     expect(prompt).not.toContain("Unverified issue");
     expect(prompt).not.toContain("Low confidence issue");
-    expect(prompt).toContain("When there are no confirmed findings, state that briefly");
+    expect(prompt).toContain("When there are no confirmed findings, say so briefly in the first sentence");
     expect(compiled.counts.lowConfidence).toBe(1);
   });
 
@@ -615,6 +615,28 @@ describe("foundry compile", () => {
     expect(payload.summary.overview).not.toContain("unverified");
     expect(payload.summary.coverage.notes).toContain(
       "summary step failed; used deterministic overview",
+    );
+  });
+
+  it("keeps the deterministic fallback marker within the coverage note cap", () => {
+    const compiled = compileFindings(
+      context,
+      config(),
+      [{ id: "finder-1", drafts: [draft({ title: "Refuted issue" })] }],
+      {
+        verifications: confirmedMap([{ id: "finder-1", count: 1 }], "refuted"),
+        verificationFailures: Array.from({ length: 20 }, (_, index) => `finder-1:${index}`),
+      },
+    );
+    expect(compiled.notes).toHaveLength(20);
+    const payload = parseReviewPayload(buildPayload(context, compiled, undefined));
+    expect(payload.summary.coverage.notes).toHaveLength(20);
+    expect(payload.summary.coverage.notes).toContain(
+      "summary step failed; used deterministic overview",
+    );
+    const plan = planSubmission(payload, config());
+    expect(plan.body).toContain(
+      `${payload.summary.overview}\n\nNo confirmed findings.\n\n**Verdict:** approve`,
     );
   });
 

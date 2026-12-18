@@ -9,6 +9,7 @@ import {
 import type { ReviewContext } from "../context/context.js";
 import { AssayError } from "../errors.js";
 import { parseDiffChangedLines, suggestionAnchorValid } from "../review/diff.js";
+import { DETERMINISTIC_SUMMARY_NOTE } from "../review/notes.js";
 import { formatPolicyOutcome } from "../review/policy.js";
 import { boundOverview, isRepetitiveDetail } from "../review/text.js";
 import { GitHubApiError, GitHubClient, type GitHubResponse } from "./client.js";
@@ -388,8 +389,8 @@ function reviewBody(
   const policy = payload.summary.policy;
   const verdictSuffix =
     policy === undefined ? "" : ` (${formatPolicyOutcome(policy)})`;
-  const deterministicFallback = payload.summary.coverage.notes.some((note) =>
-    note.startsWith("summary step failed"),
+  const deterministicFallback = payload.summary.coverage.notes.includes(
+    DETERMINISTIC_SUMMARY_NOTE,
   );
   const blocks: string[] = [
     sanitizeUntrusted(shortOverview === "" ? "Review completed." : shortOverview),
