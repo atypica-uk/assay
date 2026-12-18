@@ -856,10 +856,59 @@ describe("submission plan", () => {
     held.summary.verdict = "comment";
     held.summary.blockingFindingIds = [];
     const heldPlan = planSubmission(held, config({ submit: { display: { held: true } } }));
+    expect(heldPlan.body).toContain("**Low-confidence candidates (1):**");
     expect(heldPlan.body).toContain("Held &lt;/details&gt; title");
+    expect(heldPlan.body).not.toContain("**Unverified candidates");
     expect(heldPlan.body.split("<details>").length).toBe(
       heldPlan.body.split("</details>").length,
     );
+
+    const emptyHeld = planSubmission(payload(), config({ submit: { display: { held: true } } }));
+    expect(emptyHeld.body).not.toContain("**Low-confidence candidates");
+    expect(emptyHeld.body).not.toContain("**Unverified candidates");
+  });
+
+  it("lists multiple held candidates with plural summaries and neutral unverified confidence", () => {
+    const source = payload();
+    source.verifications[0] = {
+      ...source.verifications[0]!,
+      status: "low_confidence",
+      confidence: 0.42,
+    };
+    source.verifications[1] = {
+      ...source.verifications[1]!,
+      status: "low_confidence",
+      confidence: 0.22,
+    };
+    delete source.findings[1]!.sources;
+    const unknown = {
+      ...structuredClone(source.findings[1]!),
+      id: "F-bbbbbbbbbbbb",
+      title: "Unverified candidate",
+      sources: [{ finder: 1, findingId: "F-cccccccccccc" }],
+    };
+    source.findings.push(unknown);
+    source.verifications.push({
+      findingId: unknown.id,
+      status: "unknown",
+      confidence: 0.3,
+      reason: "Verifier was uncertain.",
+      evidence: [],
+    });
+    source.summary.verdict = "comment";
+    source.summary.blockingFindingIds = [];
+    const plan = planSubmission(source, config({ submit: { display: { held: true } } }));
+    expect(plan.body).toContain("**Low-confidence candidates (2):**");
+    expect(plan.body).toContain("<details><summary>Show 2 titles</summary>");
+    expect(plan.body).toContain(
+      "  - Retry loop can exceed the configured deadline · finder 1 · verified 42%",
+    );
+    expect(plan.body).toContain(
+      "  - No test covers cancelled retries · verified 22%",
+    );
+    expect(plan.body).toContain("**Unverified candidates (1):**");
+    expect(plan.body).toContain("  - Unverified candidate · finder 1 · confidence 30%");
+    expect(plan.body).not.toContain("verified 30%");
   });
 
   it("shows blocking counts and excludes deduplicated candidates from pipeline unverified", () => {
@@ -899,11 +948,31 @@ describe("submission plan", () => {
     expect(plan.body).toContain(
       "- **Pipeline:** 2 finders, 4 candidates, 2 confirmed, 0 low-confidence, 0 unverified, 1 refuted, 1 reconciliation duplicate",
     );
+    expect(plan.body).not.toContain("could not be verified");
     const heldPlan = planSubmission(
       source,
       config({ submit: { display: { pipeline: true, held: true } } }),
     );
     expect(heldPlan.body).not.toContain("**Unverified candidates");
+
+    source.verifications[source.verifications.length - 1] = {
+      ...source.verifications[source.verifications.length - 1]!,
+      status: "low_confidence",
+      confidence: 0.2,
+    };
+    const duplicateLow = planSubmission(
+      source,
+      config({ submit: { display: { pipeline: true, held: true } } }),
+    );
+    expect(duplicateLow.body).not.toContain("had low-confidence confirmation");
+    expect(duplicateLow.body).not.toContain("**Low-confidence candidates");
+    expect(duplicateLow.body).toContain(
+      "2 confirmed, 0 low-confidence, 0 unverified, 1 refuted, 1 reconciliation duplicate",
+    );
+    source.verifications[source.verifications.length - 1] = {
+      ...source.verifications[source.verifications.length - 1]!,
+      status: "unknown",
+    };
 
     source.findings[source.findings.length - 1]!.sources = [
       { finder: 1, findingId: "F-dddddddddddd" },

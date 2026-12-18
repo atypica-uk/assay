@@ -1,11 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config/config.js";
 import { AssayError } from "../src/errors.js";
 import { resolveReviewProfile } from "../src/review/profile.js";
 
+const repoRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 let root: string | undefined;
 
 afterEach(() => {
@@ -504,5 +506,13 @@ describe("config", () => {
     expect(loadConfig(writeConfig("outside.json", outside), dir).config.runtime.vertex?.keyFilename).toBe(
       outside,
     );
+  });
+
+  it("keeps assay.example.json submit.display complete with current defaults", () => {
+    const example = JSON.parse(
+      readFileSync(path.join(repoRoot, "assay.example.json"), "utf8"),
+    ) as { submit?: { display?: Record<string, unknown> } };
+    const parsed = loadConfig("assay.example.json", repoRoot).config;
+    expect(example.submit?.display).toEqual(parsed.submit.display);
   });
 });
