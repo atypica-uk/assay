@@ -79,10 +79,12 @@ The host owns all writes:
   coverage and usage. `submit.display` can add cost (shown as `unknown` when
   the runtime reports tokens without a cost), models, pipeline counts
   (`N candidates → M after dedupe (K merged)` when finder candidates merged,
-  plus confirmed/refuted/unverified and reconciliation duplicate counts; counts
-  derive from retained payload findings after `review.maxFindings` truncation)
-  and a refuted-candidate list (finder attribution appears when the payload
-  carries `sources`) in a single collapsed `Review details` block. Findings
+  plus confirmed/low-confidence/unverified/refuted and reconciliation duplicate
+  counts; counts derive from retained payload findings after
+  `review.maxFindings` truncation), a refuted-candidate list and held-back
+  lists (`submit.display.held`) for low-confidence and unverified candidates
+  (finder attribution and verifier confidence appear when present) in a single
+  collapsed `Review details` block. Findings
   merged from multiple finders show `raised by N of M finders` on their inline
   comment or body line.
 - Confirmed anchored findings become concise inline comments: severity,
@@ -100,7 +102,8 @@ The host owns all writes:
   payload/telemetry but are not published. If any candidate could not be
   verified, one line reports the count and the verdict cannot approve;
   low-confidence confirmations are disclosed in a separate line and likewise
-  cannot approve or publish. Annotations list only confirmed findings.
+  cannot approve or publish; `submit.display.held` lists those candidate titles
+  in `Review details`. Annotations list only confirmed findings.
 - Reviews contain a deterministic payload marker. Retries check existing
   reviews by marker, so a lost response or repeated run does not duplicate the
   review or comments.

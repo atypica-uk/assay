@@ -242,6 +242,37 @@ function finderAttribution(finding: Finding): string | undefined {
   return `${plural(finders.length, "finder")} ${finders.join(", ")}`;
 }
 
+function reconciliationDuplicateIds(payload: ReviewPayload): Set<string> {
+  return new Set(
+    (payload.reconciliation?.outcomes ?? [])
+      .filter((outcome) => outcome.status === "duplicate")
+      .flatMap((outcome) => (outcome.findingId === null ? [] : [outcome.findingId])),
+  );
+}
+
+function candidateSection(
+  label: string,
+  findings: readonly Finding[],
+  verifications: ReadonlyMap<string, Verification>,
+  confidenceLabel: "verified" | "confidence" | undefined,
+): string | undefined {
+  if (findings.length === 0) return undefined;
+  const titles = findings
+    .map((finding) => {
+      const parts: string[] = [];
+      const attribution = finderAttribution(finding);
+      if (attribution !== undefined) parts.push(attribution);
+      const confidence = verifications.get(finding.id)?.confidence;
+      if (confidenceLabel !== undefined && confidence !== undefined) {
+        parts.push(`${confidenceLabel} ${percent(confidence)}`);
+      }
+      const suffix = parts.length === 0 ? "" : ` · ${parts.join(" · ")}`;
+      return `    - ${escapeHtml(sanitizeUntrusted(firstSentence(finding.title)))}${suffix}`;
+    })
+    .join("\n");
+  return `- **${label} (${findings.length}):**\n  <details><summary>Show ${findings.length} ${plural(findings.length, "title")}</summary>\n\n${titles}\n\n  </details>`;
+}
+
 function severitySummary(
   confirmed: ReadonlyArray<{ finding: Finding }>,
   blockingFindingIds: readonly string[],
@@ -299,6 +330,7 @@ function reviewDetailsBlock(
   const verifications = new Map(
     payload.verifications.map((entry) => [entry.findingId, entry]),
   );
+  const duplicateIds = reconciliationDuplicateIds(payload);
   const lines: string[] = [];
   if (display.cost) {
     if (data?.costSource === "unknown") {
@@ -316,16 +348,12 @@ function reviewDetailsBlock(
     if (stageLine.length > 0) lines.push(`- **Models:** ${stageLine.join(", ")}`);
   }
   if (display.pipeline) {
-    const duplicateIds = new Set(
-      (payload.reconciliation?.outcomes ?? [])
-        .filter((outcome) => outcome.status === "duplicate")
-        .flatMap((outcome) => (outcome.findingId === null ? [] : [outcome.findingId])),
-    );
     const active = payload.findings.filter((finding) => !duplicateIds.has(finding.id));
-    const counts = { confirmed: 0, refuted: 0, unverified: 0 };
+    const counts = { confirmed: 0, lowConfidence: 0, unverified: 0, refuted: 0 };
     for (const finding of active) {
       const status = verificationOf(finding, verifications)?.status ?? "unknown";
       if (status === "confirmed") counts.confirmed += 1;
+      else if (status === "low_confidence") counts.lowConfidence += 1;
       else if (status === "refuted") counts.refuted += 1;
       else counts.unverified += 1;
     }
@@ -341,25 +369,48 @@ function reviewDetailsBlock(
         : `${candidates} ${plural(candidates, "candidate")}`;
     const duplicates = duplicateIds.size;
     lines.push(
-      `- **Pipeline:** ${payload.summary.coverage.finders} ${plural(payload.summary.coverage.finders, "finder")}, ${candidateText}, ${counts.confirmed} confirmed, ${counts.refuted} refuted, ${counts.unverified} unverified, ${duplicates} reconciliation ${plural(duplicates, "duplicate")}`,
+      `- **Pipeline:** ${payload.summary.coverage.finders} ${plural(payload.summary.coverage.finders, "finder")}, ${candidateText}, ${counts.confirmed} confirmed, ${counts.lowConfidence} low-confidence, ${counts.unverified} unverified, ${counts.refuted} refuted, ${duplicates} reconciliation ${plural(duplicates, "duplicate")}`,
     );
   }
   if (display.refuted) {
     const refuted = payload.findings.filter(
-      (finding) => verificationOf(finding, verifications)?.status === "refuted",
+      (finding) =>
+        !duplicateIds.has(finding.id) &&
+        verificationOf(finding, verifications)?.status === "refuted",
     );
-    if (refuted.length > 0) {
-      const titles = refuted
-        .map((finding) => {
-          const attribution = finderAttribution(finding);
-          const suffix = attribution === undefined ? "" : ` · ${attribution}`;
-          return `    - ${escapeHtml(sanitizeUntrusted(firstSentence(finding.title)))}${suffix}`;
-        })
-        .join("\n");
-      lines.push(
-        `- **Refuted candidates (${refuted.length}):**\n  <details><summary>Show ${refuted.length} ${plural(refuted.length, "title")}</summary>\n\n${titles}\n\n  </details>`,
-      );
-    }
+    const section = candidateSection(
+      "Refuted candidates",
+      refuted,
+      verifications,
+      undefined,
+    );
+    if (section !== undefined) lines.push(section);
+  }
+  if (display.held) {
+    const lowConfidence = payload.findings.filter(
+      (finding) =>
+        !duplicateIds.has(finding.id) &&
+        verificationOf(finding, verifications)?.status === "low_confidence",
+    );
+    const lowSection = candidateSection(
+      "Low-confidence candidates",
+      lowConfidence,
+      verifications,
+      "verified",
+    );
+    if (lowSection !== undefined) lines.push(lowSection);
+    const unverified = payload.findings.filter((finding) => {
+      if (duplicateIds.has(finding.id)) return false;
+      const status = verificationOf(finding, verifications)?.status;
+      return status === undefined || status === "unknown";
+    });
+    const unverifiedSection = candidateSection(
+      "Unverified candidates",
+      unverified,
+      verifications,
+      "confidence",
+    );
+    if (unverifiedSection !== undefined) lines.push(unverifiedSection);
   }
   if (lines.length === 0) return undefined;
   return `<details><summary>Review details</summary>\n\n${lines.join("\n")}\n\n</details>`;
@@ -375,11 +426,13 @@ function reviewBody(
   const verifications = new Map(
     payload.verifications.map((entry) => [entry.findingId, entry]),
   );
+  const duplicateIds = reconciliationDuplicateIds(payload);
   const confirmed = confirmedFindings(payload);
   const nonInline = confirmed.filter(({ finding }) => !inlineFindingIds.has(finding.id));
   let unknownCandidates = 0;
   let lowConfidenceCandidates = 0;
   for (const finding of payload.findings) {
+    if (duplicateIds.has(finding.id)) continue;
     const status = verificationOf(finding, verifications)?.status ?? "unknown";
     if (status === "unknown") unknownCandidates += 1;
     else if (status === "low_confidence") lowConfidenceCandidates += 1;

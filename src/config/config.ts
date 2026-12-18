@@ -285,6 +285,7 @@ const displaySchema = z.strictObject({
   models: z.boolean().default(false),
   pipeline: z.boolean().default(false),
   refuted: z.boolean().default(false),
+  held: z.boolean().default(false),
   confidence: z.boolean().default(false),
   evidence: z.enum(["collapsed", "open", "hidden"]).default("collapsed"),
   category: z.boolean().default(true),
